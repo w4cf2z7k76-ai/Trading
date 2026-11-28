@@ -12,7 +12,7 @@
 //   ANTHROPIC_API_KEY  (Secret)  für die Claude-Analyse in der App (console.anthropic.com)
 //   ALLOWED_ORIGIN     (Text)    https://w4cf2z7k76-ai.github.io
 
-const VERSION = '2.6';
+const VERSION = '2.7';
 const HOSTS = { demo: 'https://api-demo.bybit.com', live: 'https://api.bybit.com' };
 const RECV = '10000';
 
@@ -178,7 +178,7 @@ function makeEngine(ctx) {
   // Server führt nur Bots und deren Positionen – deine Hand-Trades bleiben bei der App
   const mine = o => o.key === pkey() && !o.replay && (AC.bots.includes(o) || o.bot != null);
   // ---- ab hier: Code aus der App ----
-  const TFMS={'15m':9e5,'1h':36e5,'4h':144e5,'1D':864e5};
+  const TFMS={'15m':9e5,'1h':36e5,'4h':144e5,'1D':864e5,'1W':6048e5,'1M':26298e5};
   const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
   function fmt(p){if(p==null||!isFinite(p))return '–';const a=Math.abs(p);const d=a>=1000?1:a>=10?2:a>=2?3:a>=0.1?4:6;return p.toLocaleString('de-DE',{minimumFractionDigits:d,maximumFractionDigits:d})}
   const pct=v=>(v*100).toFixed(1).replace('.',',')+' %';
@@ -824,6 +824,8 @@ async function bxSpotRun(env, bx, p, now, ev, log) {
   if (hits > (p.hits || 0)) { p.hits = hits; if (rem > 0) ev.push({ title: `🟠 Bybit Demo: ${p.base} Ziel ${hits} erreicht`, body: `Rest ${deNum(rem)} ${p.base}${p.be ? ' · Stop auf Einstand' : ''}`, sym: p.sym }); }
   const dust = rem < Math.max(p.min || 0, p.step) || rem * (p.lastPx || p.entry) < (p.minAmt || 1);
   if (dust || p.sold) { // fertig → buchen
+    // Bybit listet Verkäufe manchmal erst mit Verzögerung: bis zu 5 Min. warten, sonst fehlt der Erlös in der Buchung
+    if (p.sold && !dust && f.sq < (p.qtyNet || 0) - p.step) { if (!p.soldT) p.soldT = now; if (now - p.soldT < 5 * 60e3) return; const miss = (p.qtyNet || 0) - f.sq, px = p.lastPx || p.entry; f.sv += miss * px; f.sq += miss; log(`${p.label}: Verkauf nach 5 Min. nicht in Bybit-Liste – mit Kurs ${deNum(px)} gebucht`); }
     const pnl = f.sv - f.sfee - (p.entry * (f.bq || p.qtyNet)) + (f.bq ? 0 : 0), exit = f.sq ? f.sv / f.sq : (p.lastPx || p.entry);
     const why = p.closing || (p.hits >= p.tps.filter(t => !t.skip).length && p.tps.length ? 'Ziele erreicht' : p.hits ? 'Ziel 1 + Rest verkauft' : 'Verkauft');
     bx.hist.unshift({ id: p.id, hand: true, mode: 'spot', label: p.label, sym: p.sym, dir: 1, entry: p.entry, exit, qty: p.qtyNet, pnl, R: p.risk$ ? pnl / p.risk$ : null, why, t0: p.t0, t1: now, ex: 'bybit' }); if (bx.hist.length > 100) bx.hist.length = 100;
@@ -928,7 +930,7 @@ async function bxRun(env, opt = {}) {
   const now = opt.now || Date.now(), t0run = Date.now();
   const { bx, cfg } = await bxLoad(KV);
   const run = Object.values(cfg.bots).filter(b => b.state === 'run' && b.type === 'elliott');
-  if (!run.length && !bx.pos.length) return { skip: 'nobots' };
+  if (!run.length && !bx.pos.length && !bx.hist.some(e => e.mode === 'spot' && !e.fix && e.entry > 0 && e.qty > 0 && e.pnl < -0.5 * e.entry * e.qty)) return { skip: 'nobots' };
   // flüchtige Werte (letzter Kurs, nachgezogener Stop – den kennt Bybit selbst) lösen kein Speichern aus
   const sig = () => JSON.stringify(bx, (k, v) => (k === 'lastPx' || k === 'sl' || k === 'w') ? undefined : v);
   const before = sig(), ev = [], res = { pos: [], ent: [] };
@@ -961,6 +963,10 @@ async function bxRun(env, opt = {}) {
       ev.push({ title: `🛑 Tagesverlust-Grenze erreicht (−${loss.toFixed(1).replace('.', ',')} %)`, body: `${bxMoney(equity - bx.day.eq0)} heute · Bybit-Bots gestoppt und Bot-Positionen geschlossen · keine neuen Handorders bis Mitternacht`, sym: null });
     }
     if (cdirty) await KV.put('bxcfg', JSON.stringify(cfg)); }
+  // Alte Spot-Buchungen mit fehlendem Verkaufserlös nachträglich korrigieren (max. 2 pro Lauf)
+  { let nfix = 0; for (const e of bx.hist) { if (nfix >= 2) break; if (e.mode !== 'spot' || e.fix || !(e.entry > 0) || !(e.qty > 0) || !(e.pnl < -0.5 * e.entry * e.qty) || now - (e.t1 || 0) > 6 * 864e5) continue;
+      nfix++; e.fix = 1; try { const code = (cfg.map && cfg.map[e.sym]) || String(e.sym || '').replace('/', ''), f = await bxSpotFills(env, { id: e.id, code, t0: e.t0, base: String(e.sym || '').split('/')[0] });
+        if (f.sq > 0) { const old = e.pnl, np = f.sv - f.sfee - e.entry * (f.bq || e.qty); e.pnl = np; e.exit = f.sv / f.sq; if (e.R != null && old) e.R = e.R * np / old; e.fixed = true; log(`Spot-Buchung ${e.sym} korrigiert: ${bxMoney(old)} → ${bxMoney(np)}`); } } catch (_) {} } }
   const bpos = {}; (pl.list || []).forEach(x => { if (bxNum(x.size, 0) > 0) bpos[x.symbol] = x; });
   const pref = 'bybit';
   // 1) laufende Positionen: ausgeführt? geschlossen? Stop nachziehen? Bot gestoppt / Not-Aus?
