@@ -542,7 +542,7 @@ function drawSeps(a,b){const B=S.bars,tf=S.custom?null:S.tf,ms=S.tfms||0;if(!B.l
 // Chartart: Kerzen / Heikin-Ashi / Linie / Balken (nur Darstellung – Analyse nutzt echte Kurse)
 const CT=Object.assign({t:'candle'},store('wdesk_ctype')||{});
 function haBars(B,a,b){const out=[];let po=null,pc=null;const s0=Math.max(0,a-60);for(let i=s0;i<=b;i++){const k=B[i],c=(k.o+k.h+k.l+k.c)/4,o=po==null?(k.o+k.c)/2:(po+pc)/2;po=o;pc=c;if(i>=a)out.push({o,c,h:Math.max(k.h,o,c),l:Math.min(k.l,o,c)})}return out}
-function ctHTML(){return `<label class="row" style="font-size:13px;margin:0 0 4px"><input type="checkbox" ${OV2.htf?'checked':''} onchange="window.__ov2('htf',this.checked)"> 📐 Hoch/Tief von Vortag, Vorwoche, Vormonat</label><label class="row" style="font-size:13px;margin:0 0 4px"><input type="checkbox" ${OV2.trd?'checked':''} onchange="window.__ov2('trd',this.checked)"> 🎯 Meine Trades im Chart (Einstieg/Ausstieg)</label><label class="row" style="font-size:13px;margin:0 0 4px"><input type="checkbox" ${CDV.on?'checked':''} onchange="window.__cd(this.checked)"> ⏱️ Countdown bis Kerzenschluss</label><label class="row" style="font-size:13px;margin:0 0 8px"><input type="checkbox" id="sepOn" ${SEPV.on?'checked':''} onchange="window.__sep&&window.__sep(this.checked)"> Trennlinien (Tag/Woche/Monat/Jahr)</label><div style="font-size:13px;margin:0 0 4px">Chartart</div><div class="chips" style="margin:0 0 10px">${[['candle','🕯️ Kerzen'],['ha','Heikin-Ashi'],['line','📈 Linie'],['bar','Balken']].map(([k,l])=>`<button data-ct="${k}" class="${CT.t===k?'on':''}">${l}</button>`).join('')}</div>`}
+function ctHTML(){return `<label class="row" style="font-size:13px;margin:0 0 4px"><input type="checkbox" ${OV2.cal?'checked':''} onchange="window.__ov2('cal',this.checked)"> 📅 Wirtschaftstermine im Chart</label><label class="row" style="font-size:13px;margin:0 0 4px"><input type="checkbox" ${OV2.vp?'checked':''} onchange="window.__ov2('vp',this.checked)"> 📊 Volumenprofil (POC)</label><label class="row" style="font-size:13px;margin:0 0 4px"><input type="checkbox" ${OV2.liq?'checked':''} onchange="window.__ov2('liq',this.checked)"> 🔥 Liquidations-Zonen (geschätzt)</label><label class="row" style="font-size:13px;margin:0 0 4px"><input type="checkbox" ${OV2.htf?'checked':''} onchange="window.__ov2('htf',this.checked)"> 📐 Hoch/Tief von Vortag, Vorwoche, Vormonat</label><label class="row" style="font-size:13px;margin:0 0 4px"><input type="checkbox" ${OV2.trd?'checked':''} onchange="window.__ov2('trd',this.checked)"> 🎯 Meine Trades im Chart (Einstieg/Ausstieg)</label><label class="row" style="font-size:13px;margin:0 0 4px"><input type="checkbox" ${CDV.on?'checked':''} onchange="window.__cd(this.checked)"> ⏱️ Countdown bis Kerzenschluss</label><label class="row" style="font-size:13px;margin:0 0 8px"><input type="checkbox" id="sepOn" ${SEPV.on?'checked':''} onchange="window.__sep&&window.__sep(this.checked)"> Trennlinien (Tag/Woche/Monat/Jahr)</label><div style="font-size:13px;margin:0 0 4px">Chartart</div><div class="chips" style="margin:0 0 10px">${[['candle','🕯️ Kerzen'],['ha','Heikin-Ashi'],['line','📈 Linie'],['bar','Balken']].map(([k,l])=>`<button data-ct="${k}" class="${CT.t===k?'on':''}">${l}</button>`).join('')}</div>`}
 window.__sep=v=>{SEPV.on=!!v;store('wdesk_sep',SEPV);req()};
 document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('[data-ct]');if(!b)return;CT.t=b.dataset.ct;store('wdesk_ctype',CT);document.querySelectorAll('[data-ct]').forEach(x=>x.classList.toggle('on',x.dataset.ct===CT.t));req()});
 // Skala: auto (linear) / log / % – gespeichert
@@ -962,7 +962,7 @@ function draw(){LB=[];if(S.selD&&!S.drawings.includes(S.selD))selBar();
  const clean=S.tab==='heat'&&!HM.over;
  if(!clean){if(VIS.draw)S.drawings.forEach(d=>{if(!d.hidden)renderDrawing(d,false)});if(S.cur)renderDrawing(S.cur,true);
  if(S.btShow)drawTrades(a,b);stratDraw(a,b);aiDraw(a,b);
- drawDiv(a,b);if(OV2.htf)drawHTF(a,b);if(OV2.trd)drawMyTrades(a,b);drawPos();drawAlerts()}
+ if(OV2.liq&&S.tab!=='heat')drawLiqZ();if(OV2.vp&&S.tab!=='heat')drawVP(a,b);if(OV2.cal)drawCalM(a,b);drawDiv(a,b);if(OV2.htf)drawHTF(a,b);if(OV2.trd)drawMyTrades(a,b);drawPos();drawAlerts()}
  // last price
  const last=B[B.length-1];const ly=yOf(last.c);const lc=last.c>=last.o?TH.up:TH.dn;
  ctx.setLineDash([2,3]);ctx.strokeStyle=lc;ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(0,ly);ctx.lineTo(PW,ly);ctx.stroke();ctx.setLineDash([]);
@@ -1010,7 +1010,7 @@ function selBar(){let el=$('#selBar');const d=S.selD&&S.drawings.includes(S.selD
  el.querySelector('[data-sd]').onclick=()=>{const i=S.drawings.indexOf(d);if(i>=0)S.drawings.splice(i,1);S.selD=null;save();selBar();renderSheet&&renderSheet();req();toast('Zeichnung gelöscht')};
  el.querySelector('[data-sx]').onclick=()=>{S.selD=null;selBar();req()}}
 // 📐 Marken der höheren Zeiteinheit + 🎯 eigene Trades im Chart
-const OV2=Object.assign({htf:true,trd:true},store('wdesk_ov2')||{});
+const OV2=Object.assign({htf:true,trd:true,cal:true,vp:false,liq:false},store('wdesk_ov2')||{});
 window.__ov2=(k,v)=>{OV2[k]=!!v;store('wdesk_ov2',OV2);req()};
 function drawHTF(a,b){const B=S.bars,ms=S.tfms||0;if(S.custom||B.length<20||!ms||isRp()&&!B.length)return;
  const D=t=>{const d=new Date(t);return d.getFullYear()*1e4+d.getMonth()*100+d.getDate()},W=t=>Math.floor((t/864e5+3)/7),M=t=>{const d=new Date(t);return d.getFullYear()*100+d.getMonth()},Y=t=>new Date(t).getFullYear();
@@ -1028,6 +1028,30 @@ function drawMyTrades(a,b){if(S.custom||isRp()||S.tab==='heat')return;const k=pk
    ctx.fillStyle=t.dir>0?TH.up:TH.dn;ctx.beginPath();if(t.dir>0){ctx.moveTo(x0,y0+3);ctx.lineTo(x0-5,y0+11);ctx.lineTo(x0+5,y0+11)}else{ctx.moveTo(x0,y0-3);ctx.lineTo(x0-5,y0-11);ctx.lineTo(x0+5,y0-11)}ctx.closePath();ctx.fill()}
   if(!isFinite(y1))return;ctx.fillStyle='#0d1117';ctx.strokeStyle=col;ctx.lineWidth=2;ctx.beginPath();ctx.arc(x1,y1,4,0,7);ctx.fill();ctx.stroke();
   const tx=`${win?'+':''}${money(t.pnl).replace(',00','')}${isFinite(t.R)?' · '+(t.R>=0?'+':'')+t.R.toFixed(1).replace('.',',')+'R':''}`,ty=clamp(t.dir>0===win?y1-9:y1+16,12,PH-4),tw=ctx.measureText(tx).width,cx=clamp(x1,tw/2+6,PW-tw/2-6);ctx.fillStyle='rgba(13,17,23,.78)';ctx.fillRect(cx-tw/2-3,ty-11,tw+6,13);ctx.fillStyle=col;ctx.textBaseline='alphabetic';ctx.fillText(tx,cx,ty)});ctx.restore()}
+// 📅 Wirtschaftstermine im Chart
+let CALM=[];
+function drawCalM(a,b){CALM=[];if(S.custom||isRp()||S.tab==='heat'||!S.tfms)return;if(!CAL.ev&&!CAL.busy&&!CAL.tried){CAL.tried=1;calLoad().then(()=>req()).catch(()=>{})}if(!CAL.ev)return;
+ const B=S.bars,L=B.length-1,st=CAL.stars||[3,2],cc=CAL.cc||[],x0=0,now=Date.now();let nextShown=false;
+ ctx.save();ctx.font='bold 9px system-ui,sans-serif';ctx.textAlign='left';ctx.textBaseline='top';
+ CAL.ev.slice().sort((p,q)=>p.t-q.t).forEach(e=>{if(!st.includes(e.s)||(cc.length&&!cc.includes(e.cc)))return;if(e.t>now){if(nextShown)return;nextShown=true}
+  const fi=e.t<=B[L].t+S.tfms?barIdxAt(e.t)+((e.t-B[Math.max(0,barIdxAt(e.t))].t)/S.tfms):L+(e.t-B[L].t)/S.tfms;if(fi<a-1||fi>b+40)return;const x=Math.round(xOf(fi-.5))+.5;if(x<x0||x>PW-2)return;
+  const col=e.s>=3?'#ff6b6b':'#e3b341';ctx.strokeStyle=col;ctx.globalAlpha=.55;ctx.setLineDash([3,3]);ctx.beginPath();ctx.moveTo(x,14);ctx.lineTo(x,PH);ctx.stroke();ctx.setLineDash([]);ctx.globalAlpha=1;
+  const t=lbFit((e.s>=3?'★★★ ':'★★ ')+(e.cc?e.cc+' ':'')+e.title,110),tw=ctx.measureText(t).width+6,tx=Math.min(x+2,PW-tw-2),ty=46+(CALM.length%3)*13;ctx.fillStyle='rgba(13,17,23,.85)';ctx.fillRect(tx,ty,tw,12);ctx.fillStyle=col;ctx.fillText(t,tx+3,ty+1.5);CALM.push({x:tx,y:ty,w:tw,e})});ctx.restore()}
+// 📊 Volumenprofil (sichtbarer Bereich)
+function drawVP(a,b){const B=S.bars;if(b-a<10)return;const N=48,st=(yMax-yMin)/N;if(!(st>0))return;const V=new Float64Array(N);let tot=0;
+ for(let i=Math.max(0,a);i<=Math.min(B.length-1,b);i++){const k=B[i],v=k.v||0;if(!v)continue;const r0=Math.max(0,Math.floor((k.l-yMin)/st)),r1=Math.min(N-1,Math.floor((k.h-yMin)/st));if(r1<r0)continue;const per=v/(r1-r0+1);for(let r=r0;r<=r1;r++)V[r]+=per;tot+=v}
+ if(!tot)return;let mx=0,poc=0;for(let r=0;r<N;r++)if(V[r]>mx){mx=V[r];poc=r}
+ // Hauptbereich 70 % um den POC
+ let lo=poc,hi=poc,acc=V[poc];while(acc<tot*.7&&(lo>0||hi<N-1)){const dn=lo>0?V[lo-1]:-1,up=hi<N-1?V[hi+1]:-1;if(up>=dn){hi++;acc+=V[hi]}else{lo--;acc+=V[lo]}}
+ const W=PW*.24;ctx.save();for(let r=0;r<N;r++){if(!V[r])continue;const w=V[r]/mx*W,y1=yOf(yMin+(r+1)*st),y2=yOf(yMin+r*st);ctx.fillStyle=r>=lo&&r<=hi?'rgba(88,166,255,.30)':'rgba(139,148,158,.16)';ctx.fillRect(PW-w,y1+.5,w,Math.max(1,y2-y1-1))}
+ const pp=yMin+(poc+.5)*st,py=Math.round(yOf(pp))+.5;ctx.strokeStyle='#e3b341';ctx.lineWidth=1.2;ctx.beginPath();ctx.moveTo(PW-W*1.1,py);ctx.lineTo(PW,py);ctx.stroke();ctx.restore();AXM.push({p:pp,c:'#e3b341'});
+ ctx.save();ctx.font='bold 9px system-ui,sans-serif';ctx.textAlign='right';ctx.textBaseline='bottom';ctx.fillStyle='#e3b341';ctx.fillText('POC '+fmt(pp),PW-4,py-2);ctx.restore()}
+// 🔥 Liquidations-Zonen (aktuelle stärkste Cluster aus der Heatmap-Schätzung)
+function drawLiqZ(){const H=heatData();if(!H||!H.snaps||!H.snaps.length)return;const s=H.snaps[H.snaps.length-1];if(!s)return;const C=[];
+ for(let r=1;r<H.R-1;r++){const v=s[r];if(v>0&&v>=s[r-1]&&v>=s[r+1])C.push({r,v})}if(!C.length)return;C.sort((x,y)=>y.v-x.v);const top=[];
+ for(const c of C){if(top.length>=6)break;if(top.some(t=>Math.abs(t.r-c.r)<4))continue;top.push(c)}const mx=top[0].v;
+ ctx.save();ctx.font='bold 9px system-ui,sans-serif';ctx.textAlign='right';ctx.textBaseline='middle';
+ top.forEach(c=>{const p1=H.lo+(c.r-1)*H.step,p2=H.lo+(c.r+2)*H.step,y1=yOf(p2),y2=yOf(p1);if(y2<0||y1>PH)return;const t=Math.sqrt(c.v/mx);ctx.fillStyle=`rgba(255,140,40,${(.08+.22*t).toFixed(3)})`;ctx.fillRect(0,y1,PW,Math.max(2,y2-y1));ctx.fillStyle=`rgba(255,170,80,${(.5+.5*t).toFixed(2)})`;ctx.fillText('Liq.',PW-4,(y1+y2)/2)});ctx.restore()}
 // 📏 Messwerkzeug und 📈/📉 Positionswerkzeug (wie TradingView)
 function durTxt(ms){const h=ms/36e5;return h>=48?Math.round(h/24)+' T':h>=1?Math.round(h)+' Std':Math.round(ms/6e4)+' Min'}
 function posCalc(d){const P=d.pts;if(P.length<3)return null;const e=P[0].p,sl=P[1].p,tp=P[2].p,dir=d.type==='lpos'?1:-1,ok=dir>0?sl<e&&tp>e:sl>e&&tp<e,risk=TKB().bal*(TK.risk||1)/100,qty=Math.abs(e-sl)>0?risk/Math.abs(e-sl):0;
@@ -1132,7 +1156,7 @@ function undo(){if(S.cur&&S.cur.pts.length){S.cur.pts.pop();updHint()}else if(S.
 function snap(x,y){let i=Math.round(iOf(x));i=Math.max(0,i);let p=pOf(y);
  if(S.magnet&&i<S.bars.length){const b=S.bars[i];let best=b.h;[b.h,b.l,b.o,b.c].forEach(c=>{if(Math.abs(yOf(c)-y)<Math.abs(yOf(best)-y))best=c});if(Math.abs(yOf(best)-y)<70)p=best}
  return{i,p}}
-function onTap(x,y){if(x>=PW&&y>=H-AXB){SCL.m={auto:'log',log:'pct',pct:'auto'}[SCL.m]||'auto';store('wdesk_scale',{m:SCL.m});toast('Skala: '+{auto:'Automatisch (linear)',log:'Logarithmisch',pct:'Prozent'}[SCL.m]);req();return}if(S.cross&&x>=PW&&Math.abs(y-S.cross.y)<14&&FEAT.alarm&&!isRp()){lpOpen({kind:'none',p:pOf(S.cross.y)});return}if(y>PH){if(S.cur||S.pick)return;}
+function onTap(x,y){{const cm=CALM.find(m=>x>=m.x&&x<=m.x+m.w&&y>=m.y-3&&y<=m.y+15);if(cm){const e=cm.e;toast(`${'★'.repeat(e.s)} ${e.cc||''} ${e.title} · ${new Date(e.t).toLocaleString('de-DE',{weekday:'short',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})}`);return}}if(x>=PW&&y>=H-AXB){SCL.m={auto:'log',log:'pct',pct:'auto'}[SCL.m]||'auto';store('wdesk_scale',{m:SCL.m});toast('Skala: '+{auto:'Automatisch (linear)',log:'Logarithmisch',pct:'Prozent'}[SCL.m]);req();return}if(S.cross&&x>=PW&&Math.abs(y-S.cross.y)<14&&FEAT.alarm&&!isRp()){lpOpen({kind:'none',p:pOf(S.cross.y)});return}if(y>PH){if(S.cur||S.pick)return;}
  if(x>PW||y>PH)return;
  if(S.pick){const f=S.pick.field;S.pick=null;updHint();
   if(f==='replay'){rpStart(Math.round(iOf(x)));return}
