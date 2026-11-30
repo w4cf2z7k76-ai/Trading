@@ -163,6 +163,7 @@ button.danger{border-color:var(--dn);color:var(--dn)}
 .as{font-variant-numeric:tabular-nums}.as .tot{font-size:26px;font-weight:700;margin:2px 0}.as .gr{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;font-size:12px;margin:8px 0}.as .gr div{background:var(--inp);border-radius:8px;padding:6px}.as .gr span{display:block;color:var(--mut);font-size:10.5px}
 .as .cr{display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--line);font-size:13px}.as .cr small{color:var(--mut)}.as .bar{height:4px;border-radius:2px;background:var(--acc,#58a6ff);margin-top:3px}
 html.is-live .pc.bx{border-color:rgba(255,92,122,.75)}.ba table{width:100%;font-size:12px;border-collapse:collapse}.ba td{padding:4px 2px;border-bottom:1px solid var(--line)}.ba td.n{text-align:right;white-space:nowrap}.ba .br{height:5px;border-radius:3px;margin-top:2px}.ba .sg{font-size:12.5px;padding:7px 8px;border-radius:8px;margin:5px 0;display:flex;gap:6px;align-items:center}.ba .sg.r{background:rgba(239,83,80,.13)}.ba .sg.g{background:rgba(38,166,154,.13)}.ba .sg button{margin-left:auto;font-size:11.5px;padding:4px 8px;flex:none}.ba h5{margin:10px 0 3px;font-size:12.5px;color:var(--mut);font-weight:600}
+.mkr .bl{flex:none;background:none;border:none;padding:0 2px;font-size:13px;opacity:.35}.mkr .bl.on{opacity:1}
 </style>
 </head>
 <body>
@@ -299,6 +300,7 @@ html.is-live .pc.bx{border-color:rgba(255,92,122,.75)}.ba table{width:100%;font-
 <div class="modal" id="mTrade"><div class="box" id="tkBox">
   <h3 id="tkTitle">💼 Neue Order <small class="mut" id="tkSym"></small></h3>
   <div id="tkHead"></div>
+  <div class="tkRow" id="tkTplR"><span class="mut" style="font-size:12px">Vorlage</span><select id="tkTpl" class="tkSel"></select><button id="tkTplS" class="tkPill">💾</button><button id="tkTplD" class="tkPill">🗑</button></div>
   <div class="seg" id="tkMode"><button data-v="spot">🪙 Spot</button><button data-v="fut" class="on">📈 Futures</button></div>
   <div class="seg" id="tkDir" style="display:none"><button data-v="1" class="on lg">Long</button><button data-v="-1">Short</button></div>
   <div class="seg" id="tkType" style="display:none"><button data-v="market" class="on">Market</button><button data-v="limit">Limit</button><button data-v="stop">Stop</button><button data-v="trail">Trailing</button></div>
@@ -344,6 +346,7 @@ html.is-live .pc.bx{border-color:rgba(255,92,122,.75)}.ba table{width:100%;font-
 
 <div class="modal" id="mPE"><div class="box" style="width:min(96%,460px)"><h3 id="peT">TP/SL</h3><div id="peOut"></div><div class="row"><button id="peOk" class="on">Übernehmen</button><button data-close>Abbrechen</button></div></div></div>
 <div class="modal" id="mLC"><div class="box" style="width:min(96%,420px)"><h3 id="lcT">Limit-Schließen</h3><div id="lcOut"></div><div class="row"><button id="lcOk" class="on">Order setzen</button><button data-close>Abbrechen</button></div></div></div>
+<div class="modal" id="mMA" style="z-index:12"><div class="box" style="width:min(96%,420px)"><h3 id="maT">🔔 Alarm</h3><div id="maOut"></div><div class="row"><button id="maOk" class="on">Alarm setzen</button><button data-close>Abbrechen</button></div></div></div>
 <div class="modal" id="mAcct"><div class="box" style="width:min(96%,540px)">
   <h3>📒 Konto & Journal <small class="mut" id="acSub">(Spielgeld)</small></h3>
   <div id="acOut"></div>
@@ -2327,7 +2330,7 @@ const syMeta=()=>store('wdesk_sync',{on:SY.on,v:SY.v,h:SY.h,pushT:SY.pushT,last:
 const DEVID=store('wdesk_devid')||(()=>{const d=Math.random().toString(36).slice(2,10);store('wdesk_devid',d);return d})();
 const DEVN=/iPhone/.test(navigator.userAgent)?'iPhone':/iPad/.test(navigator.userAgent)?'iPad':/Android/.test(navigator.userAgent)?'Android':'PC';
 const SYEX=new Set(['wdesk_sync','wdesk_devid','wdesk_lvtok','wdesk_live','wdesk_seen']);
-const syKeys=()=>Object.keys(localStorage).filter(k=>k.startsWith('wdesk_')&&!SYEX.has(k)&&!k.startsWith('wdesk_lvrem')&&!k.startsWith('wdesk_pc_')&&!k.startsWith('wdesk_xc_'));
+const syKeys=()=>Object.keys(localStorage).filter(k=>k.startsWith('wdesk_')&&!SYEX.has(k)&&!k.startsWith('wdesk_lq_')&&k!=='wdesk_bylist'&&!k.startsWith('wdesk_lvrem')&&!k.startsWith('wdesk_pc_')&&!k.startsWith('wdesk_xc_'));
 function syHash(s){let h=5381;for(let i=0;i<s.length;i++)h=(h*33)^s.charCodeAt(i);return(h>>>0).toString(36)+s.length}
 function svMap(){const m={},add=k=>{const y=bgSym(k);if(y&&BIN[y])m[y]=BIN[y]};AC.bots.forEach(b=>{if(!b.replay&&b.state!=='stopped'&&b.state!=='done')add(b.key)});AC.pos.forEach(p=>{if(!p.replay&&p.bot!=null)add(p.key)});LA.forEach(e=>{if(e.src==='binance')add('binance:'+e.sym)});return m}
 function sySnap(){const d={};syKeys().forEach(k=>{let v=localStorage.getItem(k);if(k==='wdesk_acct'){try{const a=JSON.parse(v);(a.pos||[]).forEach(p=>delete p.lpx);v=JSON.stringify(a)}catch(_){}}d[k]=v});d.wdesk_srvmap=JSON.stringify(svMap());return d}
@@ -2752,7 +2755,7 @@ function svBind(){const t=$('#svTog');if(t)t.onclick=async()=>{SV.on=!SV.on;svSa
 const PU=Object.assign({on:false,wh:null,wt:0},store('wdesk_push')||{});const puSave=()=>store('wdesk_push',{on:PU.on,wh:PU.wh,wt:PU.wt});
 const puOK=()=>'serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window;
 const symOf=key=>{const m=/^binance:(.+)$/.exec(key||'');return m&&BIN[m[1]]?{y:m[1],b:BIN[m[1]]}:null};
-function puItems(){const it=[],add=(id,y,cond,p,title,body,tf)=>{const s=BIN[y];if(!s||!fin(p))return;it.push({id,sym:s,cond,p:+p,title,body:body||'',nav:{sym:y,tf:tf||null}})};
+function puItems(){const it=[...maItems()],add=(id,y,cond,p,title,body,tf)=>{const s=BIN[y];if(!s||!fin(p))return;it.push({id,sym:s,cond,p:+p,title,body:body||'',nav:{sym:y,tf:tf||null}})};
  AL.forEach(a=>{const s=symOf(a.key);if(!s)return;const ap=alP(a);if(a.tl){add('al:'+a.id,s.y,a.last!=null&&a.last>ap?'below':'above',ap,`🔔 ${a.label} hat deine Trendlinie durchbrochen`,'Trendlinie');const it0=it[it.length-1];if(it0&&it0.id==='al:'+a.id)it0.tl=a.tl;return}add('al:'+a.id,s.y,a.last!=null&&a.last>a.p?'below':'above',a.p,`🔔 ${a.label} hat ${fmt(a.p)} erreicht`,a.note)});
  AC.pos.filter(p=>!p.replay&&!(p.bot!=null&&svAct())).forEach(p=>{const s=symOf(p.key);if(!s)return;const L=p.dir>0,nm=`${p.label} ${pmode(p)==='spot'?'Spot':L?'Long':'Short'}`;
   if(fin(p.sl))add(`sl:${p.id}:${p.sl}`,s.y,L?'below':'above',p.sl,`🛑 ${nm}: ${whySL(p)} bei ${fmt(p.sl)}`,'wird beim Öffnen der App gebucht');
@@ -2767,7 +2770,7 @@ let puT=null;function puSched(){clearTimeout(puT);puT=setTimeout(puSync,4000)}
 async function puSync(){if(!PU.on||!lvTokOK()||SY.ro)return;const items=puItems(),h=syHash(JSON.stringify(items));if(h===PU.wh&&Date.now()-PU.wt<6*36e5)return;
  try{await lvApi('/watch',{dev:DEVID,items});PU.wh=h;PU.wt=Date.now();puSave()}catch(_){}}
 // Beim Öffnen: was hat der Server schon gemeldet? → Alarme still abhaken, Live-Analyse-Marken übernehmen
-async function puCatchUp(){if(!PU.on||!lvTokOK()||SY.ro)return;try{const r=await lvApi('/watch');const sent=r.sent||{};let ch=false;
+async function puCatchUp(){if(!PU.on||!lvTokOK()||SY.ro)return;try{const r=await lvApi('/watch');const sent=r.sent||{};let ch=false;{const fired=MA.filter(a=>!a.rep&&sent['ma:'+a.id]);if(fired.length){fired.forEach(a=>inbAdd('alarm','🔔 '+a.y+' '+maTxt(a),'per Push gemeldet'));MA=MA.filter(a=>!fired.includes(a));store('wdesk_mal',MA)}}
   AL.slice().forEach(a=>{if(sent['al:'+a.id]){inbAdd('alarm',`🔔 ${a.label} hat ${fmt(a.p)} erreicht`,(a.note?a.note+' · ':'')+'per Push gemeldet');AL.splice(AL.indexOf(a),1);ch=true}});if(ch)alSave();
   LA.forEach(e=>[['cur'],['skc']].forEach(([f])=>{const c=e[f];if(!c||c.none)return;if(!c.dead&&sent[`la:${e.id}:${f}:inv:${c.inv}`]){c.dead=true;e.lastT=null;ch=true}if(!c.hit&&sent[`la:${e.id}:${f}:tgt:${c.tgt}`]){c.hit=true;ch=true}}));
   if(ch){laSave();req()}}catch(_){}}
@@ -2903,6 +2906,25 @@ async function spkLoad(code,cat){const k=cat+':'+code,c=SPK[k];if(c&&(c.busy||Da
  const el=document.querySelector(`#symList [data-spk="${k}"]`);if(el)el.outerHTML=spkSVG(k)}
 function spkSVG(k){const c=SPK[k]&&SPK[k].c;if(!c||c.length<2)return `<svg data-spk="${k}" width="54" height="22"></svg>`;let lo=Math.min(...c),hi=Math.max(...c);if(hi===lo)hi=lo+1;const pts=c.map((v,i)=>`${(i/(c.length-1)*52+1).toFixed(1)},${(21-(v-lo)/(hi-lo)*20).toFixed(1)}`).join(' ');return `<svg data-spk="${k}" width="54" height="22"><polyline points="${pts}" fill="none" stroke="${c[c.length-1]>=c[0]?'var(--up)':'var(--dn)'}" stroke-width="1.4"/></svg>`}
 const fmtVol=v=>!fin(v)?'':v>=1e9?ff((v/1e9).toFixed(2))+' Mrd':v>=1e6?ff((v/1e6).toFixed(1))+' Mio':v>=1e3?ff((v/1e3).toFixed(0))+'k':ff(v.toFixed(0));
+/* ---------- 🔔 Markt-Alarme (Server-Push, auch wenn die App zu ist) ---------- */
+let MA=store('wdesk_mal')||[];const maSave=()=>{store('wdesk_mal',MA);try{PU.wh=null;puSync()}catch(_){}};
+const maTxt=a=>a.kind==='above'?`über ${fmt(a.p)}`:a.kind==='below'?`unter ${fmt(a.p)}`:a.kind==='pct24'?`24h ${a.side==='up'?'+':a.side==='dn'?'−':'±'}${ff(a.p)} %`:`${a.side==='up'?'+':a.side==='dn'?'−':'±'}${ff(a.p)} % in ${a.win} Min`;
+function maOpen(code,name){const tk=(MK.tk.lin||{})[code]||{},px=tk.p||(BIN[S.sym]===code?lastP():null);if(!(MK.tk.lin||{})[code]&&!(BYL.lin||[]).some(x=>x[0]===code)){toast('Alarme gehen nur für Futures-Paare (Kurs vom Server)');return}
+ let kind='above',side='both';$('#maT').textContent='🔔 Alarm · '+name;
+ const draw=()=>{$('#maOut').innerHTML=`<div class="seg" style="margin:0 0 8px">${[['above','Preis ↑'],['below','Preis ↓'],['pct24','24h %'],['move','Schnell']].map(([k,t])=>`<button data-mak="${k}" class="${kind===k?'on':''}">${t}</button>`).join('')}</div>
+  ${kind==='above'||kind==='below'?`<div class="mut" style="font-size:12px">Kurs jetzt ${px?fmt(px):'–'}</div><div class="fld"><label>${kind==='above'?'Steigt über':'Fällt unter'}</label><input id="maP" class="inp" inputmode="decimal" value="${px?nstr(px*(kind==='above'?1.02:.98)):''}"></div><div class="chips" style="margin:2px 0 6px">${[1,2,5,10].map(v=>`<button data-map="${v}">${kind==='above'?'+':'−'}${v} %</button>`).join('')}</div>`
+  :`<div class="fld"><label>Ab</label><input id="maP" class="inp" inputmode="decimal" value="${kind==='pct24'?5:2}"><span>%</span></div>${kind==='move'?`<div class="fld"><label>Innerhalb</label><select id="maW" class="tkSel">${[5,15,30,60].map(v=>`<option value="${v}" ${v===15?'selected':''}>${v} Min</option>`).join('')}</select></div>`:''}<div class="seg" style="margin:4px 0">${[['both','± beide'],['up','nur +'],['dn','nur −']].map(([k,t])=>`<button data-mas="${k}" class="${side===k?'on':''}">${t}</button>`).join('')}</div>`}
+  <label class="row" style="font-size:13px"><input type="checkbox" id="maR" ${kind==='pct24'||kind==='move'?'checked':''}> Wiederholen (frühestens nach 60 Min erneut)</label>
+  ${PU.on?'<div class="mut" style="font-size:11px">Kommt als Push vom Server – auch wenn die App zu ist (Prüfung jede Minute).</div>':'<div class="warn" style="font-size:12px">Push ist aus – unter Menü → Mitteilungen einschalten, sonst kommt der Alarm nicht.</div>'}`;
+  $('#maOut').querySelectorAll('[data-mak]').forEach(b=>b.onclick=()=>{kind=b.dataset.mak;draw()});$('#maOut').querySelectorAll('[data-mas]').forEach(b=>b.onclick=()=>{side=b.dataset.mas;draw()});
+  $('#maOut').querySelectorAll('[data-map]').forEach(b=>b.onclick=()=>{if(px)$('#maP').value=nstr(px*(1+(kind==='above'?1:-1)*b.dataset.map/100))})};draw();
+ $('#maOk').onclick=()=>{const p=num($('#maP').value);if(!fin(p)||p<=0){toast('Wert eingeben');return}if(kind==='above'&&px&&p<=px){toast('Muss über dem Kurs liegen');return}if(kind==='below'&&px&&p>=px){toast('Muss unter dem Kurs liegen');return}
+  const a={id:Date.now(),code,y:name,kind,p,side,win:kind==='move'?+$('#maW').value:null,rep:$('#maR').checked,t:Date.now()};MA.push(a);maSave();$('#mMA').classList.remove('open');toast('🔔 Alarm gesetzt: '+name+' '+maTxt(a));if($('#mSym').classList.contains('open'))renderSymList()};
+ $('#mMA').classList.add('open')}
+function maItems(){return MA.map(a=>{const nm=a.y.replace(/\/USDT?$/,''),y=Object.keys(BIN).find(k=>BIN[k]===a.code);return{id:'ma:'+a.id,sym:a.code,cond:a.kind,p:a.p,side:a.side,win:a.win,rep:a.rep,title:a.kind==='above'||a.kind==='below'?`🔔 ${nm} ${a.kind==='above'?'über':'unter'} ${fmt(a.p)}`:a.kind==='pct24'?`🔔 ${nm}: 24h-Bewegung ab ${ff(a.p)} %`:`🔔 ${nm}: ${ff(a.p)} % in ${a.win} Min`,body:a.rep?'wiederholt sich':'',nav:y?{sym:y,tf:null,tab:'chart'}:null}})}
+function maListHTML(){if(!MA.length)return '<div class="mut" style="padding:10px 2px;font-size:13px">Keine Alarme. In „Alle“ oder „Favoriten“ auf 🔔 neben einem Paar tippen.</div>';
+ return MA.slice().reverse().map(a=>`<div class="mkr" style="cursor:default"><span style="flex:none">🔔</span><div class="nm">${a.y.replace(/\/USDT?$/,'')}<small>${maTxt(a)}${a.rep?' · 🔁 wiederholen':' · einmal'}</small></div><button class="bl on" data-mad="${a.id}" style="font-size:15px">✕</button></div>`).join('')}
+
 function mkRows(){const cat=MK.cat,tk=MK.tk[cat]||{},myC={};Object.keys(BIN).forEach(y=>{const c=cat==='sp'?spCode(y):(isLin(y)?BIN[y]:null);if(c)myC[c]=y});
  const meta={};if(BYL.lin)BYL.lin.forEach(([c,b,g])=>{meta['lin:'+c]={b,g}});if(BYL.sp)BYL.sp.forEach(([c,b])=>{meta['sp:'+c]={b,g:''}});
  const all=Object.keys(tk).map(c=>({c,y:myC[c]||null,b:(meta[cat+':'+c]||{}).b||c.replace(/USDT$/,''),g:(meta[cat+':'+c]||{}).g||'',...tk[c]}));
@@ -2913,17 +2935,19 @@ function mkRows(){const cat=MK.cat,tk=MK.tk[cat]||{},myC={};Object.keys(BIN).for
  if(T==='up')L.sort((a,b)=>(b.ch||0)-(a.ch||0));else if(T==='dn')L.sort((a,b)=>(a.ch||0)-(b.ch||0));else if(T==='vol'||T==='all'||T==='tf')L.sort((a,b)=>(b.to||0)-(a.to||0));
  if(T==='up'||T==='dn')L=L.filter(x=>(x.to||0)>2e5);return L.slice(0,T==='fav'?400:80)}
 function mkHTML(){const cat=MK.cat,ok=!!MK.tk[cat],L=mkRows();
- const tabs=[['fav','⭐ Favoriten'],['all','Alle'],['up','🚀 Gewinner'],['dn','📉 Verlierer'],['vol','🔥 Volumen'],['tf','🛢 Rohstoffe & Aktien']];
+ const tabs=[['fav','⭐ Favoriten'],['al','🔔 Alarme'+(MA.length?' ('+MA.length+')':'')],['all','Alle'],['up','🚀 Gewinner'],['dn','📉 Verlierer'],['vol','🔥 Volumen'],['tf','🛢 Rohstoffe & Aktien']];
  $('#mkTabs').innerHTML=`<div class="seg"><button data-mkc="lin" class="${cat==='lin'?'on':''}">Futures</button><button data-mkc="sp" class="${cat==='sp'?'on':''}">Spot</button></div><div class="mkt">${tabs.filter(t=>cat==='lin'||t[0]!=='tf').map(([k,t])=>`<button data-mkt="${k}" class="${MK.tab===k?'on':''}">${t}</button>`).join('')}</div>`;
  $('#mkTabs').querySelectorAll('[data-mkc]').forEach(b=>b.onclick=()=>{MK.cat=b.dataset.mkc;if(MK.cat==='sp'&&MK.tab==='tf')MK.tab='all';mkSave();mkLoad(MK.cat).then(()=>renderSymList());renderSymList()});
  $('#mkTabs').querySelectorAll('[data-mkt]').forEach(b=>b.onclick=()=>{MK.tab=b.dataset.mkt;mkSave();$('#symList').scrollTop=0;renderSymList()});
+ if(MK.tab==='al')return maListHTML();
  if(!ok)return '<div class="mut" style="padding:10px 2px">Lade Kurse von Bybit …</div>';
  if(!L.length)return `<div class="mut" style="padding:10px 2px">${MK.tab==='fav'?'Noch keine Favoriten – oben suchen oder bei „Alle“ auf ☆ tippen.':'Nichts gefunden'}</div>`;
  return `<div class="mkh"><span>Name / Vol 24h</span><span>Kurs</span><span>24h</span></div>`+L.map((x,i)=>{const k=cat+':'+x.c,on=!S.custom&&x.y&&x.y===S.sym,nm=x.y?(TFG[x.y]==='forex'?x.y:x.y.replace(/\/USDT?$/,'')):(x.c==='XAUTUSDT'?'XAUT (Gold)':x.b);if(i<30)setTimeout(()=>spkLoad(x.c,cat),20+i*40);
-  return `<div class="mkr ${on?'on':''}" data-mkr="${x.c}" ${x.y?`data-y="${x.y}"`:''}><button class="st" data-mks="${x.c}">${x.y?'⭐':'☆'}</button><div class="nm">${nm}${x.y?actMark(x.y):''}<small>${fin(x.to)?'Vol $'+fmtVol(x.to):''}${cat==='lin'&&x.fr!=null?' · FR '+ff((x.fr*100).toFixed(4))+' %':''}</small></div>${spkSVG(k)}<div class="px">${fin(x.p)?fmt(x.p):'–'}</div><div class="ch ${(x.ch||0)>=0?'u':'d'}">${fin(x.ch)?((x.ch>=0?'+':'')+ff(x.ch.toFixed(2))+' %'):'–'}</div></div>`}).join('')}
+  return `<div class="mkr ${on?'on':''}" data-mkr="${x.c}" ${x.y?`data-y="${x.y}"`:''}><button class="st" data-mks="${x.c}">${x.y?'⭐':'☆'}</button><div class="nm">${nm}${x.y?actMark(x.y):''}${cat==='lin'?`<button class="bl ${MA.some(a=>a.code===x.c)?'on':''}" data-mka="${x.c}" data-mkn="${x.y||x.b+'/USDT'}">🔔</button>`:''}<small>${fin(x.to)?'Vol $'+fmtVol(x.to):''}${cat==='lin'&&x.fr!=null?' · FR '+ff((x.fr*100).toFixed(4))+' %':''}</small></div>${spkSVG(k)}<div class="px">${fin(x.p)?fmt(x.p):'–'}</div><div class="ch ${(x.ch||0)>=0?'u':'d'}">${fin(x.ch)?((x.ch>=0?'+':'')+ff(x.ch.toFixed(2))+' %'):'–'}</div></div>`}).join('')}
 function mkEntry(code){const cat=MK.cat,L=BYL.lin?BYL.lin.find(x=>x[0]===code):null,P=BYL.sp?BYL.sp.find(x=>x[0]===code):null;if(!L&&!P)return cat==='sp'?{c:code,b:code.replace(/USDT$/,''),g:'',lin:null,sp:code}:{c:code,b:code.replace(/USDT$/,''),g:'',lin:code,sp:null};return{c:code,b:(L||P)[1],g:L?L[2]||'':'',lin:L?code:null,sp:P?code:null}}
 function mkBind(){const el=$('#symList'),pick=v=>{$('#mSym').classList.remove('open');const s=$('#sym');buildSym();s.value=v;s.onchange({target:s})};
  el.querySelectorAll('[data-mks]').forEach(b=>b.onclick=e=>{e.stopPropagation();const r=b.closest('[data-mkr]'),y=r.dataset.y;if(y){if(mysDel(y)){buildSym();toast(y+' aus Favoriten entfernt');renderSymList()}}else{const n=mysAdd(mkEntry(b.dataset.mks));buildSym();toast(n+' zu Favoriten');renderSymList()}});
+ el.querySelectorAll('[data-mka]').forEach(b=>b.onclick=e=>{e.stopPropagation();maOpen(b.dataset.mka,b.dataset.mkn)});el.querySelectorAll('[data-mad]').forEach(b=>b.onclick=()=>{MA=MA.filter(a=>String(a.id)!==b.dataset.mad);maSave();renderSymList();toast('Alarm gelöscht')});
  el.querySelectorAll('[data-mkr]').forEach(r=>r.onclick=()=>{let y=r.dataset.y;if(!y){y=mysAdd(mkEntry(r.dataset.mkr));toast(y+' zu Favoriten hinzugefügt')}pick(y)})}
 function mkTimer(){clearInterval(MK.t);MK.t=setInterval(()=>{if(!$('#mSym').classList.contains('open')){clearInterval(MK.t);return}if(($('#symQ').value||'').trim()||SYE)return;mkLoad(MK.cat).then(()=>{if(!($('#symQ').value||'').trim()&&!SYE){const st=$('#symList').scrollTop;renderSymList();$('#symList').scrollTop=st}})},5000)}
 let SYE=false;
@@ -3193,7 +3217,7 @@ function tkOpen(keep){const inP=tkPlace();
  $('#tkSym').textContent=(S.custom||S.sym)+(isRp()?' · Replay':S.src==='binance'?' · Live':' · Demo');
  $('#tkTitle').firstChild.textContent=inP?(TK.mode==='spot'?'🪙 Spot ':'📈 Futures '):'💼 Neue Order ';
  tkChips();if(BYm()&&(!BXS||Date.now()-BXS.t>20000))bxRefresh(true);
- segSet('#tkMode',TK.mode);segSet('#tkDir',TK.dir);segSet('#tkType',TK.type);if(!keep){TK.pct=0;$('#tkQty').value='';TK.oc='open'}tkUpd();if(!inP)$('#mTrade').classList.add('open');setTimeout(tkOBStart,50)}
+ segSet('#tkMode',TK.mode);segSet('#tkDir',TK.dir);segSet('#tkType',TK.type);if(!keep){TK.pct=0;$('#tkQty').value='';TK.oc='open';TK.tpl=null}tplFill();tkUpd();if(!inP)$('#mTrade').classList.add('open');setTimeout(tkOBStart,50)}
 function tkRead(){const tps=[1,2,3].map(k=>({p:num($('#tkTP'+k).value),pct:num($('#tkTP'+k+'p').value)||0})).filter(t=>fin(t.p));
  return{mode:TK.mode,dir:TK.mode==='spot'?1:TK.dir,type:TK.type,price:TK.type==='market'?lastP():num($('#tkPrice').value),sl:num($('#tkSL').value),tps,be:$('#tkBE').checked,trail:+$('#tkTrail').value,ttp:+$('#tkTTP').value,csl:$('#tkCSL').checked,tpct:num($('#tkTpct').value),stake:num($('#tkStake').value),riskPct:TK.risk,lev:TK.lev,amtPct:TK.amt,strat:TK.strat||null,qin:num($('#tkQty').value),qu:TK.qu,po:TK.po&&TK.type==='limit',tif:TK.tif,trig:TK.trig}}
 function tkRef(o){return o.type==='market'?lastP():o.type==='trail'?(fin(o.price)?o.price:lastP()):o.price}
@@ -3241,6 +3265,20 @@ function tkUI(o){if(TK._m!==TK.mode+S.sym){TK._m=TK.mode+S.sym;if(TK.oc==='close
  $('#tkGoS').style.display=sp||cl?'none':'';$('#tkGoL').textContent=cl?'Schließen':sp?(o.type==='market'?'Kaufen':'Kauf-Order'):'Long';$('#tkGoL').className='tkGo '+(cl?'sh':'lg')+(!sp&&!cl&&TK.dir>0?' cur':'');$('#tkGoS').className='tkGo sh'+(TK.dir<0?' cur':'');$('#tkGoS').textContent='Short';
  $('#tkPrev').style.display=cl?'none':'';$('#tkAdv').style.display=cl?'none':'';$('#tkSK').style.display=cl?'none':'';
  if(cl){const p=tkPos();$('#tkCost').innerHTML=p?`Schließt <b>${Math.round(TK.pct||0)} %</b> der ${sp?'Spot-Position':(p.dir>0?'Long':'Short')+'-Position'} auf ${S.sym} zum Marktpreis (Reduce-Only).`:`<span class="warn">Auf ${S.sym} ist ${sp?'kein Spot-Bestand':'keine Position'} offen.</span>`;$('#tkGoL').disabled=!p||!(TK.pct>0)}else $('#tkGoL').disabled=false}
+/* ---------- 📋 Order-Vorlagen ---------- */
+const TPLD=[{n:'Scalp',lev:10,type:'market',risk:.5,pct:0,sl:.6,tpR:[1,2],tpS:[50,50],be:true,trail:0,po:false,tif:'GTC',trig:'LastPrice'},
+ {n:'Swing',lev:5,type:'limit',risk:1,pct:0,sl:3,tpR:[1.5,3,5],tpS:[50,30,20],be:true,trail:0,po:true,tif:'GTC',trig:'MarkPrice'},
+ {n:'SK-Setup',lev:5,type:'limit',risk:1,pct:0,sl:null,tpR:[1,2],tpS:[50,50],be:true,trail:0,po:false,tif:'GTC',trig:'LastPrice',sk:true}];
+let TPL=store('wdesk_tpl')||TPLD.slice();const tplSave=()=>store('wdesk_tpl',TPL);
+function tplFill(){const s=$('#tkTpl');if(!s)return;s.innerHTML='<option value="">– keine –</option>'+TPL.map((t,i)=>`<option value="${i}" ${TK.tpl===t.n?'selected':''}>${t.n}</option>`).join('')}
+function tplApply(t,dir){if(!t)return;TK.tpl=t.n;TK.lev=t.lev||TK.lev;TK.type=t.type||TK.type;TK.risk=t.risk||TK.risk;TK.po=!!t.po;TK.tif=t.tif||'GTC';TK.trig=t.trig||'LastPrice';if(TK.mode!=='spot'&&dir)TK.dir=dir;segSet('#tkType',TK.type);segSet('#tkDir',TK.dir);
+ $('#tkBE').checked=!!t.be;$('#tkTrail').value=String(t.trail||0);if(t.sk){try{tkFromSK()}catch(_){}tkUpd();return}
+ const d=TK.mode==='spot'?1:TK.dir,ref=TK.type==='market'?lastP():(num($('#tkPrice').value)||lastP());if(TK.type!=='market')$('#tkPrice').value=nstr(ref);
+ if(t.sl){const sl=ref*(1-d*t.sl/100),dist=Math.abs(ref-sl);$('#tkSL').value=nstr(sl);[1,2,3].forEach(k=>{const r=(t.tpR||[])[k-1];$('#tkTP'+k).value=r?nstr(ref+d*r*dist):'';$('#tkTP'+k+'p').value=r?String((t.tpS||[])[k-1]||0):''})}
+ if(t.pct>0)tkPctSet(t.pct);else{$('#tkQty').value='';TK.pct=0}tkUpd()}
+function tplFromForm(n){const o=tkRead(),ref=tkRef(o),d=o.mode==='spot'?1:o.dir,dist=fin(o.sl)&&fin(ref)?Math.abs(ref-o.sl):null;
+ return{n,lev:o.lev,type:o.type==='trail'?'market':o.type,risk:o.riskPct,pct:TK.pct||0,sl:dist?+(dist/ref*100).toFixed(3):null,tpR:dist?o.tps.map(t=>+(Math.abs(t.p-ref)/dist).toFixed(2)):[],tpS:o.tps.map(t=>t.pct),be:o.be,trail:o.trail,po:TK.po,tif:TK.tif,trig:TK.trig}}
+
 function tkCost(o,err){const el=$('#tkCost');if(!el||TK.oc==='close')return;const ref=tkRef(o),B=TKB(),sp=o.mode==='spot',lev=sp?1:o.lev;if(!fin(ref)){el.innerHTML='';return}
  let z=null;try{z=fin(o.sl)||sp||(fin(o.qin)&&o.qin>0)?sizeOf(o,ref):null}catch(_){}const fee=z?z.notional*.00055:0;
  el.innerHTML=`${z?`Kosten <b>${money(z.margin+fee)}</b> · Wert <b>${money(z.notional)}</b><br>`:''}Max. <b>${money(B.av*lev)}</b>${sp?'':` (${lev}×)`} · frei ${money(B.av)}${z&&!sp?` · Liq. <b style="color:#ffa657">${fmt(liqPrice(o.dir,ref,lev))}</b>`:''}${fin(o.qin)&&o.qin>0?'':'<br><span style="font-size:10.5px">Größe nach Risiko '+ff(o.riskPct)+' % (Erweitert)</span>'}`}
@@ -3263,7 +3301,7 @@ function tkOBDraw(){const d=TKOB.data,t=TKOB.tk;if(!d)return;const N=7,A=(d.a||[
 async function tkClose(){const p=tkPos(),pc=Math.max(1,Math.min(100,TK.pct||0));if(!p){toast('Keine offene Position auf '+S.sym);return}
  if(p.bx){if(!confirm(`${pc} % der Position ${p.label} bei Bybit zum Marktpreis schließen?`))return;try{const r=await lvApi('/bx/hand',Object.assign(pc>=100?{op:'close'}:{op:'part',pct:pc/100},{id:p.id,code:(tkCode()||{}).c,mode:TK.mode==='spot'?'spot':'fut'}),30000);(r.events||[]).forEach(e=>{const[t,...b]=e.split(' · ');notify('trade',t,b.join(' · '),{tab:TK.mode==='spot'?'spot':'fut'})});toast(r.events&&r.events[0]?r.events[0]:'An Bybit gesendet');BXS=Object.assign(BXS||{},{t:0});bxRefresh(true)}catch(e){toast('Bybit: '+e.message)}return}
  const px=lastP();if(pc>=100)closePart(p,px,p.qty,'Von Hand geschlossen');else closePart(p,px,p.qty*pc/100,'Teil geschlossen');toast(pc>=100?'Position geschlossen':pc+' % geschlossen');TK.pct=0;renderPanel&&renderPanel();tkUpd();req()}
-function tkGo(dir){if(TK.oc==='close'){tkClose();return}if(TK.mode!=='spot'){TK.dir=dir;segSet('#tkDir',dir)}tkUpd();if(TK.err){toast(TK.err);return}$('#tkSend').onclick()}
+function tkGo(dir){if(TK.oc==='close'){tkClose();return}if(TK.tpl&&TK.mode!=='spot'&&dir!==TK.dir){const t=TPL.find(x=>x.n===TK.tpl);if(t&&!t.sk){const q=$('#tkQty').value,pc=TK.pct;tplApply(t,dir);if(!(t.pct>0)){$('#tkQty').value=q;TK.pct=pc}}}if(TK.mode!=='spot'){TK.dir=dir;segSet('#tkDir',dir)}tkUpd();if(TK.err){toast(TK.err);return}$('#tkSend').onclick()}
 
 
 /* ---------- Konfluenz-Check ---------- */
@@ -3817,6 +3855,9 @@ $('#tkQU').onclick=()=>{const o=tkRead(),ref=tkRef(o),v=num($('#tkQty').value);T
 $('#tkPO').onchange=e=>{TK.po=e.target.checked};$('#tkTIF').oninput=$('#tkTIF').onchange=e=>{TK.tif=e.target.value;tkSave()};$('#tkTrig').oninput=$('#tkTrig').onchange=e=>{TK.trig=e.target.value;tkSave()};$('#tkPO').oninput=e=>{TK.po=e.target.checked};
 document.querySelectorAll('[data-pm]').forEach(b=>b.onclick=()=>{const[id,d]=b.dataset.pm.split(':'),el=$('#'+id),t=tkTick(),v=num(el.value);el.value=nstr(tkRound((fin(v)?v:lastP())+(+d)*t,t));tkUpd()});
 $('#tkGoL').onclick=()=>tkGo(1);$('#tkGoS').onclick=()=>tkGo(-1);
+$('#tkTpl').onchange=e=>{const t=TPL[+e.target.value];if(e.target.value===''){TK.tpl=null;return}tplApply(t,TK.dir);toast('Vorlage „'+t.n+'“ geladen')};
+$('#tkTplS').onclick=()=>{const n=(prompt('Name der Vorlage (gleicher Name = überschreiben):',TK.tpl||'')||'').trim();if(!n)return;const t=tplFromForm(n),i=TPL.findIndex(x=>x.n===n);if(i>=0)TPL[i]=t;else TPL.push(t);TK.tpl=n;tplSave();tplFill();toast('Vorlage „'+n+'“ gespeichert'+(t.sl?'':' (ohne Stop – trag einen Stop ein, damit Abstände mitgespeichert werden)'))};
+$('#tkTplD').onclick=()=>{const i=+$('#tkTpl').value;if($('#tkTpl').value===''||!TPL[i]){toast('Erst eine Vorlage auswählen');return}if(!confirm('Vorlage „'+TPL[i].n+'“ löschen?'))return;TPL.splice(i,1);TK.tpl=null;tplSave();tplFill()};
 $('#tkSend').onclick=()=>{if(BYm()){bxTicket();return}if(LIVE.mode!=='app'){toast('Live-Handel ist gesperrt – unter Menü → Börse & Live-Konto mit Face ID freischalten');return}const o=tkRead();const err=tkCheck(o);if(err){toast(err);return}const go=()=>{$('#mTrade').classList.remove('open');TKV=null;placeOrder(o);req()};if(FEAT.check&&!isRp())ckOpen(o,go);else go()};
 $('#bType').onclick=e=>{const b=e.target.closest('button');if(!b)return;BT.type=b.dataset.v;renderBots()};
 $('#pBots').addEventListener('input',e=>{if(BT.type!=='elliott')botUpd()});$('#eTestB').onclick=()=>{$('#eRes').innerHTML='<div class="mut">Rechne …</div>';setTimeout(()=>eTest(),30)};$('#eTP').onchange=e=>{EB.tp=e.target.checked};$('#eHTF').onchange=e=>{EB.htf=e.target.checked};$('#bStart').onclick=botStart;$('#bSug').onclick=botSuggest;

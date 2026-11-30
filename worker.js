@@ -12,7 +12,7 @@
 //   ANTHROPIC_API_KEY  (Secret)  für die Claude-Analyse in der App (console.anthropic.com)
 //   ALLOWED_ORIGIN     (Text)    https://w4cf2z7k76-ai.github.io
 
-const VERSION = '3.4';
+const VERSION = '3.5';
 const HOSTS = { demo: 'https://api-demo.bybit.com', live: 'https://api.bybit.com' };
 const RECV = '10000';
 
@@ -149,14 +149,25 @@ async function hiLo(sym) {
 async function watchRun(env) {
   const KV = env.WDESK; if (!KV || !vapidJwk(env)) return { skip: 'setup' };
   const w = await KV.get('watch', 'json'); if (!w || !w.items || !w.items.length) return { skip: 'empty' };
-  const sent = (await KV.get('sent', 'json')) || {}; const syms = [...new Set(w.items.filter(x => !sent[x.id]).map(x => x.sym))].slice(0, 12); if (!syms.length) return { skip: 'done' };
+  const now = Date.now(), sent = (await KV.get('sent', 'json')) || {};
+  const live = x => !sent[x.id] || (x.rep && now - sent[x.id] > Math.max(15, +x.cd || 60) * 6e4); // Wiederholen: nach Pause erneut
+  const act = w.items.filter(live), syms = [...new Set(act.filter(x => x.cond === 'above' || x.cond === 'below').map(x => x.sym))].slice(0, 20); const ext = act.filter(x => x.cond === 'pct24' || x.cond === 'move').slice(0, 20);
+  if (!syms.length && !ext.length) return { skip: 'done' };
   const px = {}; await Promise.all(syms.map(async s => { px[s] = await hiLo(s); }));
-  // Trendlinien-Alarm: Linienpreis jetzt aus zwei Punkten (Zeit, Preis) berechnen
-  const lp = x => { const L = x.tl; if (!L || !isFinite(+L.t1) || !isFinite(+L.t2) || +L.t2 === +L.t1) return x.p; return +L.p1 + (+L.p2 - +L.p1) * (Date.now() - +L.t1) / (+L.t2 - +L.t1); };
-  const hits = w.items.filter(x => { if (sent[x.id] || !px[x.sym] || px[x.sym].err) return false; const p = lp(x); if (!isFinite(p)) return false; x.pNow = p; return x.cond === 'above' ? px[x.sym].h >= p : px[x.sym].l <= p; });
+  // 24h-Änderung (Bybit-Ticker) und schnelle Bewegung (1-Min-Kerzen über X Minuten)
+  const xi = {}; await Promise.all(ext.map(async x => { try {
+    if (x.cond === 'pct24') { const r = await kFetch(`https://api.bybit.com/v5/market/tickers?category=linear&symbol=${x.sym}`); const j = await r.json(); const t = j && j.result && (j.result.list || [])[0]; if (t) xi[x.id] = { ch: +t.price24hPcnt * 100, c: +t.lastPrice }; }
+    else { const n = Math.max(2, Math.min(240, +x.win || 15)); const r = await kFetch(`https://api.bybit.com/v5/market/kline?category=linear&symbol=${x.sym}&interval=1&limit=${n + 1}`); const j = await r.json(); const k = j && j.result && j.result.list; if (Array.isArray(k) && k.length > 1) { const c = +k[0][4], o = +k[k.length - 1][1]; xi[x.id] = { ch: (c - o) / o * 100, c }; } }
+  } catch (_) {} }));
+  const lp = x => { const L = x.tl; if (!L || !isFinite(+L.t1) || !isFinite(+L.t2) || +L.t2 === +L.t1) return x.p; return +L.p1 + (+L.p2 - +L.p1) * (now - +L.t1) / (+L.t2 - +L.t1); };
+  const hits = act.filter(x => {
+    if (x.cond === 'pct24' || x.cond === 'move') { const i = xi[x.id]; if (!i || !isFinite(i.ch)) return false; const lim = Math.abs(+x.p); if (!(lim > 0)) return false; const ok = x.side === 'up' ? i.ch >= lim : x.side === 'dn' ? i.ch <= -lim : Math.abs(i.ch) >= lim; if (ok) { x.chNow = i.ch; x.cNow = i.c; } return ok; }
+    if (!px[x.sym] || px[x.sym].err) return false; const p = lp(x); if (!isFinite(p)) return false; x.pNow = p; return x.cond === 'above' ? px[x.sym].h >= p : px[x.sym].l <= p; });
   if (!hits.length) return { hits: 0 };
-  for (const x of hits.slice(0, 5)) { sent[x.id] = Date.now(); const c = px[x.sym].c; await pushAll(env, { title: x.tl ? x.title + ' (' + (x.cond === 'above' ? 'nach oben' : 'nach unten') + ' bei ' + deNum(x.pNow) + ')' : x.title, body: (x.body ? x.body + ' · ' : '') + 'Kurs ' + deNum(c), tag: x.id, nav: x.nav || null }, true); }
-  const cut = Date.now() - 14 * 864e5; for (const k in sent) if (sent[k] < cut) delete sent[k];
+  for (const x of hits.slice(0, 6)) { sent[x.id] = now;
+    if (x.chNow != null) { await pushAll(env, { title: x.title + ` (${x.chNow >= 0 ? '+' : ''}${x.chNow.toFixed(2).replace('.', ',')} %)`, body: (x.body ? x.body + ' · ' : '') + 'Kurs ' + deNum(x.cNow), tag: x.id + '-' + now, nav: x.nav || null }, true); continue; }
+    const c = px[x.sym].c; await pushAll(env, { title: x.tl ? x.title + ' (' + (x.cond === 'above' ? 'nach oben' : 'nach unten') + ' bei ' + deNum(x.pNow) + ')' : x.title, body: (x.body ? x.body + ' · ' : '') + 'Kurs ' + deNum(c), tag: x.rep ? x.id + '-' + now : x.id, nav: x.nav || null }, true); }
+  const cut = now - 14 * 864e5; for (const k in sent) if (sent[k] < cut) delete sent[k];
   await KV.put('sent', JSON.stringify(sent));
   return { hits: hits.length };
 }
