@@ -3491,7 +3491,7 @@ $('#tkMode').onclick=e=>{const b=e.target.closest('button');if(!b)return;TK.mode
 $('#tkBox').addEventListener('input',()=>{tkUpd();if(TKV)req()});$('#tkBox').addEventListener('change',tkUpd);
 document.querySelectorAll('[data-pick]').forEach(b=>b.onclick=()=>{S.pick={field:b.dataset.pick};$('#mTrade').classList.remove('open');updHint()});
 $('#tkSK').onclick=tkFromSK;
-$('#tkTypeSel').onchange=e=>{TK.type=e.target.value;segSet('#tkType',TK.type);if(TK.type!=='market'&&!$('#tkPrice').value)$('#tkPrice').value=nstr(lastP());tkUpd()};
+$('#tkTypeSel').oninput=$('#tkTypeSel').onchange=e=>{if(TK.type===e.target.value)return;TK.type=e.target.value;segSet('#tkType',TK.type);if(TK.type!=='market'&&!$('#tkPrice').value)$('#tkPrice').value=nstr(lastP());tkUpd()};
 $('#tkOC').onclick=e=>{const b=e.target.closest('button');if(!b)return;TK.oc=b.dataset.v;TK.pct=TK.oc==='close'?100:0;if(TK.oc==='open')$('#tkQty').value='';tkUpd()};
 $('#tkLevB').onclick=()=>{const b=$('#tkLevBox');b.style.display=b.style.display==='none'?'block':'none'};
 $('#tkLevR').oninput=e=>{TK.lev=+e.target.value;tkSave();if(TK.pct>0)tkPctSet(TK.pct)};
@@ -3499,7 +3499,7 @@ $('#tkPctR').oninput=e=>tkPctSet(+e.target.value);
 $('#tkTicks').onclick=e=>{const b=e.target.closest('[data-pc]');if(b)tkPctSet(+b.dataset.pc)};
 $('#tkQty').addEventListener('input',()=>{TK.pct=0});
 $('#tkQU').onclick=()=>{const o=tkRead(),ref=tkRef(o),v=num($('#tkQty').value);TK.qu=TK.qu==='coin'?'usdt':'coin';tkSave();if(fin(v)&&v>0&&fin(ref))$('#tkQty').value=TK.qu==='coin'?String(+(v/ref).toPrecision(5)):String(Math.floor(v*ref*100)/100);tkUpd()};
-$('#tkPO').onchange=e=>{TK.po=e.target.checked};$('#tkTIF').onchange=e=>{TK.tif=e.target.value;tkSave()};$('#tkTrig').onchange=e=>{TK.trig=e.target.value;tkSave()};
+$('#tkPO').onchange=e=>{TK.po=e.target.checked};$('#tkTIF').oninput=$('#tkTIF').onchange=e=>{TK.tif=e.target.value;tkSave()};$('#tkTrig').oninput=$('#tkTrig').onchange=e=>{TK.trig=e.target.value;tkSave()};$('#tkPO').oninput=e=>{TK.po=e.target.checked};
 document.querySelectorAll('[data-pm]').forEach(b=>b.onclick=()=>{const[id,d]=b.dataset.pm.split(':'),el=$('#'+id),t=tkTick(),v=num(el.value);el.value=nstr(tkRound((fin(v)?v:lastP())+(+d)*t,t));tkUpd()});
 $('#tkGoL').onclick=()=>tkGo(1);$('#tkGoS').onclick=()=>tkGo(-1);
 $('#tkSend').onclick=()=>{if(LIVE.mode==='bdemo'){bxTicket();return}if(LIVE.mode!=='app'){toast('Bybit Live mit echtem Geld kommt in einem eigenen Schritt – zum Üben „Bybit-Demo“ oder „DEMO“ wählen.');return}const o=tkRead();const err=tkCheck(o);if(err){toast(err);return}const go=()=>{$('#mTrade').classList.remove('open');TKV=null;placeOrder(o);req()};if(FEAT.check&&!isRp())ckOpen(o,go);else go()};
