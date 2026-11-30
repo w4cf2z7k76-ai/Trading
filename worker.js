@@ -12,7 +12,7 @@
 //   ANTHROPIC_API_KEY  (Secret)  für die Claude-Analyse in der App (console.anthropic.com)
 //   ALLOWED_ORIGIN     (Text)    https://w4cf2z7k76-ai.github.io
 
-const VERSION = '2.9';
+const VERSION = '3.0';
 const HOSTS = { demo: 'https://api-demo.bybit.com', live: 'https://api.bybit.com' };
 const RECV = '10000';
 
@@ -899,7 +899,33 @@ async function bxHand(env, b, opt = {}) {
     }
   } else {
     const p = find(); if (!p) throw new Error('Position/Order nicht gefunden – evtl. schon geschlossen');
-    if (p.mode === 'spot') {
+    const cat = p.mode === 'spot' ? 'spot' : 'linear';
+    if (op === 'amend') { // Preis einer wartenden Einstiegs-Order ändern
+      if (p.filled) throw new Error('Order ist schon ausgeführt');
+      const tick = p.tick || (cat === 'spot' ? (await bxInstrSpot(env, p.code)).tick : (await bxInstr(env, p.code)).tick), px = bxRnd(+b.price, tick, 0); if (!(px > 0)) throw new Error('Preis fehlt');
+      const body = { category: cat, symbol: p.code, orderId: p.oid }; if (p.type === 'stop') body.triggerPrice = bxS(px, tick); else body.price = bxS(px, tick);
+      await bxCall(env, 'POST', '/v5/order/amend', body); p.entry = px; ev.push({ title: `🟠 Bybit Demo: Order ${p.label} geändert`, body: 'neuer Preis ' + deNum(px), sym: p.sym });
+    } else if (op === 'lclose') { // Position per Limit-Order (Reduce-Only) schließen
+      if (!p.filled && p.kind === 'hand') throw new Error('Order ist noch nicht ausgeführt');
+      const pct = Math.min(1, Math.max(.05, +b.pct || 1)); p.lcs = p.lcs || []; const n = (p.lcn = (p.lcn || 0) + 1);
+      if (cat === 'linear') {
+        const pl = await bxCall(env, 'GET', '/v5/position/list', { category: 'linear', symbol: p.code }); const x = (pl.list || []).find(y => bxNum(y.size, 0) > 0); if (!x) throw new Error('Keine offene Position bei Bybit');
+        const ins = await bxInstr(env, p.code), dir = x.side === 'Buy' ? 1 : -1, px = bxRnd(+b.price, ins.tick, 0), q = bxFloor(bxNum(x.size, 0) * pct, ins.step); if (!(q >= ins.min)) throw new Error('Menge zu klein'); if (!(px > 0)) throw new Error('Preis fehlt');
+        let r; try { r = await bxCall(env, 'POST', '/v5/order/create', { category: 'linear', symbol: p.code, side: dir > 0 ? 'Sell' : 'Buy', orderType: 'Limit', qty: bxS(q, ins.step), price: bxS(px, ins.tick), timeInForce: 'GTC', reduceOnly: true, positionIdx: 0, orderLinkId: 'wl' + p.id + 'n' + n }); }
+        catch (e) { throw new Error(/reduce|110017|exceed/i.test(e.message) ? 'Zusammen mit den Zielen wäre das mehr als die Position – kleineren Anteil wählen oder erst Ziele ändern' : e.message); }
+        p.lcs.push({ oid: r.orderId, p: px, q });
+      } else {
+        const f = await bxSpotFills(env, p), rem = bxFloor(Math.max(0, p.qtyNet - f.sq), p.step), q = bxFloor(rem * pct, p.step), px = bxRnd(+b.price, p.tick, 0); if (!(q > 0) || q * px < (p.minAmt || 0)) throw new Error('Menge zu klein für Bybit');
+        if ((p.tps || []).some(t => t.oid && !t.hit)) { await bxCancelTPs(env, p); p.tps = []; res.warn = ['Deine Ziele wurden dafür entfernt (Spot-Coins können nur einmal zum Verkauf liegen)']; }
+        const r = await bxCall(env, 'POST', '/v5/order/create', { category: 'spot', symbol: p.code, side: 'Sell', orderType: 'Limit', qty: bxS(q, p.step), price: bxS(px, p.tick), timeInForce: 'GTC', orderLinkId: 'wh' + p.id + 'L' + n });
+        p.lcs.push({ oid: r.orderId, p: px, q });
+      }
+      ev.push({ title: `🟠 Bybit Demo: ${p.label} Limit-Schließen liegt`, body: `${Math.round(pct * 100)} % bei ${deNum(+b.price)}`, sym: p.sym });
+    } else if (op === 'lcx') { // Limit-Schließen stornieren
+      const o = (p.lcs || []).find(z => z.oid === b.oid); if (!o) throw new Error('Order nicht gefunden');
+      try { await bxCall(env, 'POST', '/v5/order/cancel', { category: cat, symbol: p.code, orderId: o.oid }); } catch (e) { if (!/110001|not exist|too late/i.test(e.message)) throw e; }
+      p.lcs = p.lcs.filter(z => z !== o); ev.push({ title: `🟠 Bybit Demo: Limit-Schließen ${p.label} storniert`, body: 'von dir', sym: p.sym });
+    } else if (p.mode === 'spot') {
       if (op === 'cancel' && !p.filled) { await bxCancelSafe(env, 'spot', p); bx.pos = bx.pos.filter(q => q !== p); await bxDead(KV, [p.id]); ev.push({ title: `🟠 Bybit Demo: Spot-Kauf ${p.base} storniert`, body: 'von dir', sym: p.sym }); }
       else if (op === 'close' || op === 'part') { if (!p.filled) throw new Error('Kauf ist noch nicht ausgeführt – stornieren'); const f = await bxSpotFills(env, p), rem = Math.max(0, p.qtyNet - f.sq); p.closing = op === 'close' ? 'Von Hand verkauft' : null; await bxSpotSell(env, p, op === 'close' ? rem : rem * Math.min(1, Math.max(.05, +b.pct || .5))); await bxSpotRun(env, bx, p, now, ev, () => {}); }
       else if (op === 'sl') { p.sl = isFinite(+b.price) ? +b.price : null; }
@@ -1308,13 +1334,13 @@ export default {
         const cfgN = ran ? ((await KV.get('bxcfg', 'json')) || cfg) : cfg;
         const { bx } = await bxLoad(KV); { const d = await bxDead(KV); bx.pos = bx.pos.filter(q => !(q.id != null && d[q.id])); } const out = { ok: true, key: !!(env.BYBIT_DEMO_KEY && env.BYBIT_DEMO_SECRET), ran, kill: cfgN.kill || 0, bots: {}, pos: [], hist: bx.hist.slice(0, 100), err: bx.err.filter(e => !/HTTP 403/.test(e.m)).slice(0, 10), w: bx.w || null, via: BXVIA.eu, day: { eq0: bx.day && bx.day.d === bxDay(Date.now()) ? bx.day.eq0 : null, lim: bxLim(cfgN), lock: bxLocked(cfgN, Date.now()) ? cfgN.lock : null },
           conn: { okT: bx.okT || null, failT: bx.failT || null, failMsg: bx.failMsg || null, down: !!bx.failPushed },
-          hand: bx.pos.filter(p => p.kind === 'hand').map(p => ({ id: p.id, mode: p.mode, sym: p.sym, code: p.code, label: p.label, base: p.base, dir: p.dir, type: p.type, filled: !!p.filled, entry: p.entry, sl: p.sl, tps: p.tps.map(t => ({ p: t.pb || t.p, pct: t.pct, hit: !!t.hit })), hits: p.hits || 0, qty: p.qtyNet || p.qty0b || p.qtyAsk, lev: p.levB || null, be: p.be, trail: p.trail, lastPx: p.lastPx || null, t0: p.t0 })) };
+          hand: bx.pos.filter(p => p.kind === 'hand').map(p => ({ id: p.id, mode: p.mode, sym: p.sym, code: p.code, label: p.label, base: p.base, dir: p.dir, type: p.type, filled: !!p.filled, entry: p.entry, sl: p.sl, tps: p.tps.map(t => ({ p: t.pb || t.p, pct: t.pct, hit: !!t.hit })), hits: p.hits || 0, qty: p.qtyNet || p.qty0b || p.qtyAsk, lev: p.levB || null, be: p.be, trail: p.trail, lastPx: p.lastPx || null, t0: p.t0, lcs: p.lcs || [] })) };
         Object.keys(bx.bots).forEach(id => { out.bots[id] = { ...bx.bots[id], paused: bxPaused(bx, cfg, id) ? bx.bots[id].paused : null }; });
         if (out.key) {
           try {
             const wal = await bxCall(env, 'GET', '/v5/account/wallet-balance', { accountType: 'UNIFIED' }); const a = (wal.list || [])[0] || {}; out.equity = bxNum(a.totalEquity, null); out.avail = bxNum(a.totalAvailableBalance, null);
             const pl = await bxCall(env, 'GET', '/v5/position/list', { category: 'linear', settleCoin: 'USDT', limit: '200' }); const L = (pl.list || []).filter(x => bxNum(x.size, 0) > 0);
-            out.pos = L.map(x => { const p = bx.pos.find(q => q.code === x.symbol && q.mode !== 'spot'); return { code: x.symbol, sym: p ? p.sym : x.symbol, bot: p ? p.bot : null, label: p ? p.label : x.symbol + ' (nicht aus der App)', hand: !!(p && p.kind === 'hand'), manual: !!(p && p.manual), id: p ? p.id : null, dir: x.side === 'Buy' ? 1 : -1, size: bxNum(x.size, 0), entry: bxNum(x.avgPrice, 0), mark: bxNum(x.markPrice, 0), sl: bxNum(x.stopLoss, 0) || null, upnl: bxNum(x.unrealisedPnl, 0), lev: bxNum(x.leverage, 0), tps: p ? p.tps.filter(t => !t.skip).map(t => t.pb || t.p) : [], hits: p ? p.hits || 0 : 0, wave: p ? p.wave : null, tf: p ? p.btf : null }; });
+            out.pos = L.map(x => { const p = bx.pos.find(q => q.code === x.symbol && q.mode !== 'spot'); return { code: x.symbol, sym: p ? p.sym : x.symbol, bot: p ? p.bot : null, label: p ? p.label : x.symbol + ' (nicht aus der App)', hand: !!(p && p.kind === 'hand'), manual: !!(p && p.manual), id: p ? p.id : null, dir: x.side === 'Buy' ? 1 : -1, size: bxNum(x.size, 0), entry: bxNum(x.avgPrice, 0), mark: bxNum(x.markPrice, 0), sl: bxNum(x.stopLoss, 0) || null, upnl: bxNum(x.unrealisedPnl, 0), lev: bxNum(x.leverage, 0), tps: p ? p.tps.filter(t => !t.skip).map(t => t.pb || t.p) : [], hits: p ? p.hits || 0 : 0, wave: p ? p.wave : null, tf: p ? p.btf : null, lcs: p ? p.lcs || [] : [] }; });
           } catch (e) { out.bybitErr = e.message; }
         }
         return json(h, out);

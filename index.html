@@ -145,6 +145,14 @@ html.pwa-short #app{padding-top:max(env(safe-area-inset-top),0px)}
 .pos{border:1px solid var(--line);border-radius:8px;padding:8px;margin:6px 0;font-size:13px}
 .pos .row{margin:6px 0 0}.pos button{padding:5px 8px;font-size:12px}
 button.danger{border-color:var(--dn);color:var(--dn)}
+.pc{border:1px solid var(--line);border-radius:12px;padding:10px 10px 8px;margin:8px 0;background:rgba(255,255,255,.03)}.pc.bx{border-color:rgba(255,179,71,.55)}
+.pc .hd{display:flex;align-items:center;gap:6px;font-size:14.5px;flex-wrap:wrap}.pc .tg{font-size:10.5px;padding:1px 6px;border-radius:5px;background:var(--inp);color:var(--mut)}.pc .tg.l{background:var(--upbg);color:var(--up)}.pc .tg.s{background:var(--dnbg);color:var(--dn)}
+.pc .pl{display:flex;justify-content:space-between;align-items:flex-end;margin:7px 0 6px}.pc .pl span{display:block;font-size:10.5px;color:var(--mut)}.pc .pl b{font-size:19px}
+.pc .gr{display:grid;grid-template-columns:repeat(3,1fr);gap:5px 8px;font-size:12.5px}.pc .gr span{display:block;color:var(--mut);font-size:10.5px}
+.pc .ts{font-size:12px;margin-top:7px;padding-top:6px;border-top:1px dashed var(--line);display:flex;gap:6px;align-items:center;flex-wrap:wrap}.pc .ts .ed{margin-left:auto;padding:3px 8px;font-size:12px}
+.pc .bb{display:flex;gap:5px;margin-top:8px;flex-wrap:wrap}.pc .bb button{flex:1 1 28%;font-size:12px;padding:7px 2px;border-radius:8px}.pc .nt{font-size:11px;color:var(--mut);margin-top:5px}
+.pc .lc{display:flex;gap:6px;align-items:center;font-size:12px;margin-top:5px}.pc .lc button{padding:2px 8px;font-size:11px;margin-left:auto}
+#mPE .fld label{width:62px}#mPE .fld input.pc2{flex:0 0 62px;text-align:center}
 </style>
 </head>
 <body>
@@ -324,6 +332,8 @@ button.danger{border-color:var(--dn);color:var(--dn)}
   <div class="row" style="flex-wrap:wrap"><button id="tkSK">⇢ Aus SK-Setup</button><button id="tkSend" class="on" style="display:none">Order senden</button><button data-close>Abbrechen</button></div>
 </div></div>
 
+<div class="modal" id="mPE"><div class="box" style="width:min(96%,460px)"><h3 id="peT">TP/SL</h3><div id="peOut"></div><div class="row"><button id="peOk" class="on">Übernehmen</button><button data-close>Abbrechen</button></div></div></div>
+<div class="modal" id="mLC"><div class="box" style="width:min(96%,420px)"><h3 id="lcT">Limit-Schließen</h3><div id="lcOut"></div><div class="row"><button id="lcOk" class="on">Order setzen</button><button data-close>Abbrechen</button></div></div></div>
 <div class="modal" id="mAcct"><div class="box" style="width:min(96%,540px)">
   <h3>📒 Konto & Journal <small class="mut" id="acSub">(Spielgeld)</small></h3>
   <div id="acOut"></div>
@@ -2395,7 +2405,7 @@ function capHTML(o){const q=+o.qty,e=+o.entry;if(!(q>0)||!(e>0))return'';const p
 function bxBotBtns(bp,p){const id=bp.id!=null?bp.id:0,c=p.symbol,bt=(op,t,k)=>`<button data-bxa="${op}" data-bxi="${id}" data-bxc="${c}" ${k?`class="${k}"`:''} style="font-size:12px;padding:4px 8px">${t}</button>`;
  const ed=BXE&&BXE.code===c?`<div class="row" style="margin-top:4px"><input id="bxeIn" class="inp" inputmode="decimal" placeholder="${BXE.op==='sl'?'neuer Stop':'Ziele, z. B. 1900; 2000'}" value="${BXE.op==='sl'&&+p.stopLoss?nstr(+p.stopLoss):BXE.op==='tp'?(bp.tps||[]).map(nstr).join('; '):''}" style="flex:1"><button id="bxeOk" class="on" style="font-size:12px">OK</button><button id="bxeNo" style="font-size:12px">✕</button></div>`:'';
  return ed+`<div class="row" style="flex-wrap:wrap;gap:4px;margin-top:4px">${bt('close','Schließen','danger')}${bt('part','½')}${bt('be','Stop → Einstand')}${bt('sl','Stop ändern')}${bt('tp','Ziele ändern')}</div>`}
-function bxHandHTML(m){if(!BXS||!BXS.hand)return '';const L=BXS.hand.filter(x=>m==='spot'?x.mode==='spot':x.mode==='fut');if(!L.length)return '';
+function bxHandHTML(m){if(!BXS||!BXS.hand)return '';const L=BXS.hand.filter(x=>(m==='spot'?x.mode==='spot':x.mode==='fut')&&(!PCF.only||x.sym===S.sym));if(!L.length)return '';return L.map(pcBxHand).join('');
  const bt=(op,x,t,c)=>`<button data-bxa="${op}" data-bxi="${x.id}" ${c?`class="${c}"`:''} style="font-size:12px;padding:4px 8px">${t}</button>`;
  return L.map(x=>{const pos=x.mode==='fut'&&(LVD.pos||[]).find(p=>p.symbol===x.code),sp=x.mode==='spot',cur=pos?+pos.markPrice:(x.lastPx||lastPOf(x.sym)),
   up=pos?+pos.unrealisedPnl:(x.filled&&cur?(cur-x.entry)*x.qty:null),sl=pos&&+pos.stopLoss?+pos.stopLoss:x.sl;
@@ -2406,6 +2416,83 @@ function bxHandHTML(m){if(!BXS||!BXS.hand)return '';const L=BXS.hand.filter(x=>m
   const ed=BXE&&BXE.id===x.id?`<div class="row" style="margin-top:4px"><input id="bxeIn" class="inp" inputmode="decimal" placeholder="${BXE.op==='sl'?'neuer Stop':'Ziele, z. B. 72000; 75000'}" value="${BXE.op==='sl'&&sl?nstr(sl):BXE.op==='tp'?x.tps.filter(t=>!t.hit).map(t=>nstr(t.p)).join('; '):''}" style="flex:1"><button id="bxeOk" class="on" style="font-size:12px">OK</button><button id="bxeNo" style="font-size:12px">✕</button></div>`:'';
   const btns=x.filled?[bt('close',x,sp?'Verkaufen':'Schließen','danger'),bt('part',x,'½'),bt('be',x,'Stop → Einstand'),bt('sl',x,'Stop ändern'),bt('tp',x,'Ziele ändern')].join(''):bt('cancel',x,'Stornieren','danger');
   return `<div class="pos" style="border-color:#ffb347">🟠 ${head}<br><span class="mut" style="font-size:12px">${det}</span>${cap}<div class="row" style="flex-wrap:wrap;gap:4px;margin-top:4px">${btns}</div>${ed}</div>`}).join('')}
+/* ---------- Positions-Karten im Bybit-Stil (Bybit-Demo + App-Demo) ---------- */
+const PCK={};let pcN=0;const PCF=Object.assign({only:false},store('wdesk_pcf')||{});
+const pnum=(v,c)=>`<b class="${c||''}">${v}</b>`;
+function pcHTML(d){const k='k'+(++pcN);PCK[k]=d;const up=d.up,mg=d.margin,roi=fin(up)&&mg>0?up/mg*100:null,L=d.dir>0,bt=(op,t,c)=>`<button data-pa="${op}" data-pk="${k}" ${c?`class="${c}"`:''}>${t}</button>`;
+ if(d.pend){return `<div class="pc pos ${d.bx?'bx':''}" ${d.pid?`data-oid="${d.pid}"`:''}><div class="hd">${d.bx?'🟠':''}⏳ <b>${d.sym}</b><span class="tg ${d.spot?'':L?'l':'s'}">${d.spot?'Spot-Kauf':L?'Long':'Short'}</span><span class="tg">${d.typ}</span></div>
+  <div class="gr" style="margin-top:7px"><div><span>${d.typ==='Limit'?'Preis':'Auslöser'}</span>${fin(d.price)?fmt(d.price):'–'}</div><div><span>Menge</span>${fin(d.qty)&&d.qty>0?ff(+(+d.qty).toPrecision(6)):'<small class="mut">bei Ausführung</small>'}</div><div><span>Wert</span>${fin(d.qty)&&d.qty>0&&fin(d.price)?money(d.qty*d.price):'–'}</div></div>
+  <div class="ts">SL ${fin(d.sl)?fmt(d.sl):'–'}${d.tps&&d.tps.length?' · TP '+d.tps.map(t=>fmt(t.p)).join(' / '):''}</div>
+  <div class="bb">${d.canAmend?bt('amend','✏️ Preis ändern'):''}${bt('cancel','✕ Stornieren','danger')}</div>${d.note?`<div class="nt">${d.note}</div>`:''}</div>`}
+ const grid=[['Größe',ff(+(+d.qty).toPrecision(6))+(d.spot&&d.base?' '+d.base:'')],['Einstieg',fmt(d.entry)],[d.spot?'Kurs':'Markpreis',fin(d.mark)?fmt(d.mark):'–']];
+ if(!d.spot)grid.push(['Liq.-Preis',fin(d.liq)&&d.liq>0?`<b style="color:#ffa657;font-weight:500">${fmt(d.liq)}</b>`:'–'],['Margin',fin(mg)?money(mg):'–'],['Wert',money(d.qty*(d.mark||d.entry))]);else grid.push(['Einsatz',money(d.qty*d.entry)],['Wert jetzt',fin(d.mark)?money(d.qty*d.mark):'–'],['',''] );
+ const tps=(d.tps||[]),tsl=`<span class="mut">TP</span> ${tps.length?tps.map(t=>(t.hit?'✅':'')+fmt(t.p)).join(' / '):'<span class="warn">keins</span>'} <span class="mut">· SL</span> ${fin(d.sl)&&d.sl>0?`<b class="bad" style="font-weight:500">${fmt(d.sl)}</b>`:'<span class="warn">keiner</span>'}`;
+ const lcs=(d.lcs||[]).map(o=>`<div class="lc">⏳ Limit-Schließen ${ff(+(+o.q).toPrecision(6))} @ ${fmt(o.p)}<button data-pa="lcx" data-pk="${k}" data-po="${o.oid}">✕</button></div>`).join('');
+ return `<div class="pc pos ${d.bx?'bx':''}" ${d.pid?`data-pid="${d.pid}"`:''}><div class="hd">${d.icon||''} <b>${d.sym}</b><span class="tg ${d.spot?'':L?'l':'s'}">${d.spot?'Spot':L?'Long':'Short'}</span>${d.spot?'':`<span class="tg">Cross ${ff(d.lev||1)}×</span>`}${d.extra||''}</div>
+ <div class="pl"><div><span>Unreal. G/V</span>${fin(up)?pnum((up>=0?'+':'')+money(up),up>=0?'ok':'bad'):'–'}</div><div style="text-align:right"><span>ROI</span>${roi!=null?pnum((roi>=0?'+':'')+ff(roi.toFixed(2))+' %',roi>=0?'ok':'bad'):'–'}</div></div>
+ <div class="gr">${grid.map(([a,b])=>`<div><span>${a}</span>${b}</div>`).join('')}</div>
+ <div class="ts">${tsl}${d.can.tpsl?`<button class="ed" data-pa="tpsl" data-pk="${k}">✏️</button>`:''}</div>${lcs}
+ <div class="bb">${d.can.tpsl?bt('tpsl','TP/SL'):''}${d.can.lclose?bt('lclose','Limit-Schließen'):''}${bt('mclose',d.spot?'Market-Verkauf':'Market-Schließen','danger')}${d.can.be?bt('be','Stop → Einstand'):''}${bt('half','½ schließen')}${d.can.flip?bt('flip','⇅ Flip'):''}</div>${d.note?`<div class="nt">${d.note}</div>`:''}</div>`}
+// Bybit-Demo: Hand-Positionen/Orders → Karte
+function pcBxHand(x){const sp=x.mode==='spot',pos=!sp&&(LVD.pos||[]).find(p=>p.symbol===x.code),cur=pos?+pos.markPrice:(x.lastPx||lastPOf(x.sym));
+ if(!x.filled)return pcHTML({bx:true,pend:true,id:x.id,code:x.code,mode:x.mode,sym:x.sym,spot:sp,dir:x.dir,typ:x.type==='stop'?'Conditional':'Limit',price:x.entry,qty:x.qty,sl:x.sl,tps:x.tps,canAmend:true});
+ const qty=pos?+pos.size:+x.qty,entry=pos?+pos.avgPrice||x.entry:x.entry,lev=pos?+pos.leverage:x.lev||1,up=pos?+pos.unrealisedPnl:(cur?(cur-entry)*qty:null),sl=pos&&+pos.stopLoss?+pos.stopLoss:x.sl;
+ return pcHTML({bx:true,icon:'🟠',id:x.id,code:x.code,mode:x.mode,sym:x.sym,spot:sp,base:x.base,dir:sp?1:x.dir,qty,entry,mark:cur,lev,liq:pos?+pos.liqPrice:null,margin:sp?qty*entry:qty*entry/lev,up,sl,tps:x.tps,lcs:x.lcs,can:{tpsl:true,lclose:true,be:true},
+  note:[x.be?'Einstand nach Ziel 1':'',x.trail>0?'Nachzieh-Stop '+ff(x.trail)+' %':'',sp&&sl?'Stop überwacht dein Server':''].filter(Boolean).join(' · ')})}
+// Bybit-Demo: Bot-Positionen / direkt bei Bybit eröffnete → Karte
+function pcBxPos(p){const Lg=p.side==='Buy',bp=((BXS&&BXS.pos)||[]).find(x=>!x.hand&&BIN[x.sym]===p.symbol),bot=bp&&AC.bots.find(b=>b.ex==='bybit'&&b.key==='binance:'+bp.sym&&b.state==='run'),h=bp?bp.hits||0:0,T=bp&&bp.tps&&bp.tps.length?bp.tps:(+p.takeProfit?[+p.takeProfit]:[]);
+ const qty=+p.size,entry=+p.avgPrice,lev=+p.leverage||1;
+ return pcHTML({bx:true,icon:bp?'🤖':'🔗',id:bp?bp.id:null,code:p.symbol,mode:'fut',sym:bp?bp.sym:p.symbol,dir:Lg?1:-1,qty,entry,mark:+p.markPrice,lev,liq:+p.liqPrice,margin:qty*entry/lev,up:+p.unrealisedPnl,sl:+p.stopLoss,tps:T.map((t,i)=>({p:+t,hit:i<h})),lcs:bp&&bp.lcs,can:{tpsl:!!bp,lclose:!!bp,be:!!bp},
+  note:bp?(bp.manual?'✋ Von dir übernommen – Stop und Ziele steuerst du':'Verwaltet vom Elliott-Bot '+(bot?(bot.label||'').replace(/^Elliott-Bot\s*/,''):bp.sym||'')+' – Stop/Ziele steuert der Bot, bis du sie änderst'):'Direkt bei Bybit eröffnet – dort verwalten'})}
+// App-Demo → Karte
+function pcApp(p){const own=mine(p),bc=!own&&bgOf(p),m=own||!!bc,fut=pmode(p)==='fut';let u=null;try{u=own?upnl(p):bc?inCtx(bc,()=>upnl(p)):null}catch(_){}const cp=own?lastP():bc?bc.px:null;if(cp)p.lpx=cp;const mk=p.lpx||p.entry;if(u==null)u=(mk-p.entry)*p.dir*p.qty;
+ return pcHTML({app:true,p,pid:p.id,sym:p.label,spot:!fut,base:(p.label||'').split('/')[0],dir:p.dir,qty:p.qty,entry:p.entry,mark:mk,lev:p.lev||1,liq:p.liq,margin:fut?p.qty*p.entry/(p.lev||1):p.qty*p.entry,up:u,sl:p.sl,tps:p.tps,can:{tpsl:true,lclose:true,be:true,flip:fut&&m},extra:p.replay?'<span class="tg">Replay</span>':'',
+  note:[`Rest ${Math.round(p.qty/p.qty0*100)} %`,p.trail?`Nachzieh ${ff(p.trail)} %`:'',p.ttOn?'Trailing-TP aktiv':p.ttp?`Trail-TP ${ff(p.ttp)} %`:'',p.csl?'SL bei Kerzenschluss':'',m?'':'Kein Live-Kurs – schließt zum letzten Kurs',bc?'Doppelt tippen → Chart':''].filter(Boolean).join(' · ')})}
+function pcAppOrd(o){return pcHTML({app:true,pend:true,o,pid:o.id,sym:o.label+(o.replay?' (Replay)':''),spot:o.mode==='spot',dir:o.dir,typ:o.type==='limit'?'Limit':o.type==='stop'?'Conditional':(TYPN[o.type]||o.type),price:o.price,qty:o.qty,sl:o.sl,tps:o.tps,canAmend:o.type!=='trail'})}
+function pcBind(el){el.querySelectorAll('[data-pa]').forEach(b=>b.onclick=e=>{e.stopPropagation();const d=PCK[b.dataset.pk];if(!d)return;const op=b.dataset.pa;
+ if(op==='tpsl')return peOpen(d);if(op==='lclose')return lcOpen(d);
+ if(d.bx){const base={id:d.id,code:d.code,mode:d.mode};
+  if(op==='mclose'){if(!confirm(`${d.sym}: ganze Position bei Bybit zum Marktpreis ${d.spot?'verkaufen':'schließen'}?`))return;return bxAct({...base,op:'close'})}
+  if(op==='half')return bxAct({...base,op:'part',pct:.5});if(op==='be')return bxAct({...base,op:'be'});
+  if(op==='cancel'){if(!confirm(`Order ${d.sym} bei Bybit stornieren?`))return;return bxAct({...base,op:'cancel'})}
+  if(op==='lcx')return bxAct({...base,op:'lcx',oid:b.dataset.po});
+  if(op==='amend'){const v=num(prompt(`Neuer ${d.typ==='Limit'?'Limit-Preis':'Auslöser'} für ${d.sym}:`,nstr(d.price))||'');if(!fin(v))return;return bxAct({...base,op:'amend',price:v})}return}
+ if(d.o){const o=d.o;if(op==='cancel'){if(syRO())return;AC.ord=AC.ord.filter(x=>x!==o);after();return}
+  if(op==='amend'){const v=num(prompt(`Neuer Preis für ${d.sym}:`,nstr(o.price))||'');if(!fin(v))return;o.price=v;after();toast('Preis geändert');return}return}
+ const p=d.p;if(!p)return;const own=mine(p),bc=!own&&bgOf(p);
+ if(op==='mclose'){if(!confirm(`${p.label} zum Marktpreis ${pmode(p)==='fut'?'schließen':'verkaufen'}?`))return;if(own||bc)posRun(p,()=>closeNow(p,'Manuell'));else{closePart(p,p.lpx||p.entry,p.qty,'Manuell (letzter Kurs)');after()}return}
+ if(op==='half'){const f=()=>{closePart(p,lastP(),p.qty/2,'Manuell ½')};if(own||bc){posRun(p,f);after()}else{closePart(p,p.lpx||p.entry,p.qty/2,'Manuell ½ (letzter Kurs)');after()}toast('½ geschlossen');return}
+ if(op==='flip')return posRun(p,()=>flip(p));
+ if(op==='be'){posRun(p,()=>{if(p.dir*(lastP()-p.entry)<=0){toast('Kurs ist nicht im Gewinn – Einstand-Stop wäre sofort ausgelöst');return}p.sl=p.entry;after();toast('Stop auf Einstand gesetzt')});return}})}
+// TP/SL-Fenster: Preis oder % Bewegung, Vorschau in $
+function peOpen(d){const dir=d.dir||1,q=+d.qty,e=+d.entry,lev=d.spot?1:(+d.lev||1),un=(d.tps||[]).filter(t=>!t.hit);const row=(id,lab,v,pc)=>`<div class="fld"><label>${lab}</label><input id="${id}" inputmode="decimal" value="${fin(v)&&v>0?nstr(v):''}"><input id="${id}m" class="pc2" inputmode="decimal" placeholder="± %">${pc!=null?`<input id="${id}p" class="pct" inputmode="numeric" value="${pc}" style="flex:0 0 42px">`:''}</div>`;
+ const pcs=un.length===1?[100]:un.length===2?[50,50]:[50,30,20];
+ $('#peT').textContent=`TP/SL · ${d.sym} ${d.spot?'Spot':dir>0?'Long':'Short'}`;
+ $('#peOut').innerHTML=`<div class="mut" style="font-size:12px;margin-bottom:4px">Einstieg ${fmt(e)} · Größe ${ff(+q.toPrecision(6))}${d.spot?'':' · '+ff(lev)+'×'} · „± %“ = Kursbewegung ab Einstieg (ROI = × Hebel)</div>
+  ${row('peSL','Stop-Loss',d.sl,null)}${[0,1,2].map(i=>row('peT'+i,'TP '+(i+1),un[i]&&un[i].p,un[i]&&un[i].pct!=null?un[i].pct:pcs[i]||20)).join('')}<div id="pePrev" style="margin-top:6px"></div>`;
+ const ids=['peSL','peT0','peT1','peT2'],upd=()=>{let h='';const sl=num($('#peSL').value);if(fin(sl)){const g=(sl-e)*dir*q;h+=`<div>Verlust bei SL: <b class="bad">${money(g)}</b> <span class="mut">(${ff((g/(q*e/lev)*100).toFixed(1))} % ROI)</span></div>`}
+  [0,1,2].forEach(i=>{const p=num($('#peT'+i).value),pc=num($('#peT'+i+'p').value)||0;if(fin(p)){const g=(p-e)*dir*q*pc/100;h+=`<div>TP ${i+1} (${pc} %): <b class="${g>=0?'ok':'bad'}">${g>=0?'+':''}${money(g)}</b></div>`}});$('#pePrev').innerHTML=h||'<span class="mut">Preise eintragen</span>'};
+ ids.forEach(id=>{const pi=$('#'+id),mi=$('#'+id+'m');const sync=()=>{const v=num(pi.value);mi.value=fin(v)?ff(((v-e)/e*100*dir).toFixed(2)):''};sync();pi.oninput=()=>{sync();upd()};mi.oninput=()=>{const m=num(mi.value);if(fin(m))pi.value=nstr(e*(1+dir*m/100));upd()}});
+ $('#peOut').querySelectorAll('.pct').forEach(x=>x.oninput=upd);upd();
+ $('#peOk').onclick=async()=>{const sl=num($('#peSL').value),tps=[0,1,2].map(i=>({p:num($('#peT'+i).value),pct:num($('#peT'+i+'p').value)||0})).filter(t=>fin(t.p)&&t.pct>0);
+  if(!d.spot&&!fin(sl)){toast('Bei Futures bleibt ein Stop Pflicht');return}const ref=d.mark||e;if(fin(sl)&&dir*(ref-sl)<=0){toast(dir>0?'Stop muss unter dem Kurs liegen':'Stop muss über dem Kurs liegen');return}
+  for(const t of tps)if(dir*(t.p-ref)<=0){toast('Ziele müssen '+(dir>0?'über':'unter')+' dem Kurs liegen');return}
+  $('#mPE').classList.remove('open');
+  if(d.bx){const base={id:d.id,code:d.code,mode:d.mode};if(fin(sl)&&sl!==d.sl)await bxAct({...base,op:'sl',price:sl});const old=un.map(t=>+t.p).join(),nw=tps.map(t=>t.p).join();if(nw!==old&&tps.length)await bxAct({...base,op:'tp',tps});return}
+  const p=d.p;if(!p)return;p.sl=fin(sl)?sl:null;const hit=p.tps.filter(t=>t.hit);p.tps=hit.concat(tps.map(t=>({...t,hit:false})));after();toast('TP/SL geändert')};
+ $('#mPE').classList.add('open')}
+// Limit-Schließen
+function lcOpen(d){const pcs=[25,50,75,100];let pc=100;const dir=d.dir||1;
+ $('#lcT').textContent=`Limit-Schließen · ${d.sym}`;
+ $('#lcOut').innerHTML=`<div class="fld"><label>Preis</label><input id="lcP" inputmode="decimal" value="${nstr(d.mark||d.entry)}"></div><div class="row">Anteil <span class="chips" id="lcC" style="margin:0">${pcs.map(v=>`<button data-v="${v}" class="${v===pc?'on':''}">${v} %</button>`).join('')}</span></div><div id="lcPrev" class="mut" style="font-size:12px;margin-top:4px"></div>
+  ${d.spot&&d.bx?'<div class="warn" style="font-size:11px">Spot: Liegen schon Ziel-Orders, werden sie dafür entfernt.</div>':''}`;
+ const upd=()=>{const p=num($('#lcP').value),q=d.qty*pc/100;$('#lcPrev').innerHTML=fin(p)?`${ff(+q.toPrecision(5))} zu ${fmt(p)} · G/V ca. <b class="${(p-d.entry)*dir>=0?'ok':'bad'}">${money((p-d.entry)*dir*q)}</b>`:''};
+ $('#lcC').querySelectorAll('button').forEach(b=>b.onclick=()=>{pc=+b.dataset.v;$('#lcC').querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));upd()});$('#lcP').oninput=upd;upd();
+ $('#lcOk').onclick=async()=>{const p=num($('#lcP').value);if(!fin(p)){toast('Preis eingeben');return}const ref=d.mark||d.entry;if(dir*(p-ref)<=0&&!confirm('Der Preis liegt auf der Verlust-Seite des Kurses – die Order wird sofort ausgeführt. Trotzdem?'))return;$('#mLC').classList.remove('open');
+  if(d.bx)return bxAct({id:d.id,code:d.code,mode:d.mode,op:'lclose',price:p,pct:pc/100});
+  const P=d.p;if(!P)return;P.tps.push({p,pct:Math.max(1,Math.round(pc*P.qty/P.qty0)),hit:false});P.tps.sort((a,b)=>(a.p-b.p)*dir);after();toast('Limit-Schließen liegt (als Ziel) bei '+fmt(p))};
+ $('#mLC').classList.add('open')}
+
 function lastPOf(sym){return sym===S.sym?lastP():null}
 function bxHandBind(el){el.querySelectorAll('[data-bxa]').forEach(b=>b.onclick=()=>{const op=b.dataset.bxa,id=+b.dataset.bxi,code=b.dataset.bxc||undefined;
   if(op==='sl'||op==='tp'){BXE={id,op,code};renderPanel();setTimeout(()=>{const i=$('#bxeIn');if(i)i.focus()},50);return}
@@ -3161,7 +3248,7 @@ function bindPos(el){
  el.querySelectorAll('[data-cx]').forEach(b=>b.onclick=()=>{if(syRO())return;AC.ord=AC.ord.filter(o=>o.id!=b.dataset.cx);after()})}
 const LV={spot:'open',fut:'open',bots:'open'};
 const PNC=Object.assign({},store('wdesk_pnclr')||{});
-function renderPanel(){if(S.bg)return;
+function renderPanel(){if(S.bg)return;for(const k in PCK)delete PCK[k];
  if(S.tab==='spot'||S.tab==='fut'){const m=S.tab,BY=LIVE.mode==='bdemo',ps=BY?[]:AC.pos.filter(p=>pmode(p)===m),os=BY?[]:AC.ord.filter(o=>(o.mode||'fut')===m),v=LV[m]||'open',nm=m==='spot'?'Spot-Bestand':'Futures-Positionen';
   const ax=BY?'bybit':'app',clr=((PNC[m]||{})[ax])||0,hs=AC.hist.filter(t=>(t.mode||'fut')===m&&(BY?t.ex==='bybit':t.ex!=='bybit')&&(t.t1||0)>clr);
   let h='';
@@ -3171,22 +3258,22 @@ function renderPanel(){if(S.bg)return;
    let open='',n=0;
    if(BY){const W=LVD.w,u=x=>money(+x||0),L=((BXS&&BXS.hand)||[]).filter(x=>(x.mode==='spot')===(m==='spot'));n=L.length;
     open+=bxHandHTML(m);
-    if(m==='fut'){const P=(LVD.pos||[]).filter(p=>!bxHandOf(p.symbol));n+=P.length;
-     open+=P.map(p=>{const Lg=p.side==='Buy',pn=+p.unrealisedPnl,bp=((BXS&&BXS.pos)||[]).find(x=>!x.hand&&BIN[x.sym]===p.symbol),bot=bp&&AC.bots.find(b=>b.ex==='bybit'&&b.key==='binance:'+bp.sym&&b.state==='run');
+    if(m==='fut'){const P=(LVD.pos||[]).filter(p=>!bxHandOf(p.symbol)&&(!PCF.only||p.symbol===BIN[S.sym]));n+=P.length;
+     open+=P.map(pcBxPos).join('');if(0)open+=P.map(p=>{const Lg=p.side==='Buy',pn=+p.unrealisedPnl,bp=((BXS&&BXS.pos)||[]).find(x=>!x.hand&&BIN[x.sym]===p.symbol),bot=bp&&AC.bots.find(b=>b.ex==='bybit'&&b.key==='binance:'+bp.sym&&b.state==='run');
       return `<div class="pos" style="border-color:#ffb347">${bp?'🤖':'🔗'} <b class="${Lg?'ok':'bad'}">${Lg?'Long':'Short'}</b> ${p.symbol} ${p.leverage}× · ${ff(p.size)} @ ${fmt(+p.avgPrice)} · <b class="${pn>=0?'ok':'bad'}">${pn>=0?'+':''}${money(pn)}</b><br><span class="mut" style="font-size:12px">Kurs ${fmt(+p.markPrice)} · Stop ${+p.stopLoss?fmt(+p.stopLoss):'<span class="warn">keiner</span>'}${(()=>{const T=bp&&bp.tps&&bp.tps.length?bp.tps:(+p.takeProfit?[+p.takeProfit]:[]),h=bp?bp.hits||0:0;return T.length?' · Ziel '+T.map((t,i)=>(i<h?'✅':'')+fmt(+t)).join(' / '):' · <span class="warn">kein Ziel</span>'})()}${+p.liqPrice?' · Liq '+fmt(+p.liqPrice):''}</span>${capHTML({qty:+p.size,entry:+p.avgPrice,lev:+p.leverage,open:true,up:pn})}<div class="mut" style="font-size:11px">${bp?(bp.manual?'✋ Von dir übernommen – Stop und Ziele steuerst du, der Bot handelt neue Signale weiter':'Verwaltet vom Elliott-Bot '+(bot?(bot.label||'').replace(/^Elliott-Bot\s*/,''):bp.sym||'')+' – Stop/Ziele steuert der Bot, bis du sie änderst'):'Direkt bei Bybit eröffnet – dort verwalten'}</div>${bp?bxBotBtns(bp,p):''}</div>`}).join('')}
     else{const cs=(W.coin||[]).filter(c=>+c.walletBalance>0);if(cs.length)open+='<div style="font-size:12px;margin-top:8px" class="mut">Coins im Konto</div><table style="width:100%;font-size:13px">'+cs.map(c=>`<tr><td><b>${c.coin}</b></td><td style="text-align:right">${ff(String(+(+c.walletBalance).toFixed(6)))}</td><td style="text-align:right" class="mut">${u(c.usdValue||c.equity)}</td></tr>`).join('')+'</table>'}
     h=`<div class="card" style="border-color:#ffb347"><h4><span>🟠 Bybit Demo · ${nm} (${n})</span><button id="lvR" style="font-size:12px">↻</button><button id="pnPanic" class="danger">🚨 Alle schließen</button></h4><div class="mut" style="font-size:12px">Konto ${u(W.totalEquity)} · frei ${u(W.totalAvailableBalance)}${m==='fut'?` · offen <span class="${+W.totalPerpUPL>=0?'ok':'bad'}">${+W.totalPerpUPL>=0?'+':''}${u(W.totalPerpUPL)}</span>`:''}${LVD.err?` · <span class="bad">${LVD.err}</span>`:''}</div>`}
    else{n=ps.length;h=`<div class="card"><h4><span>App-Übungskonto · ${nm} (${ps.length})</span><button id="pnVis">👁</button><button id="pnPanic" class="danger">🚨 Alle schließen</button></h4><div class="mut" style="font-size:12px">Konto ${money(AC.bal)} · frei ${money(avail())}</div>`;
-    ps.forEach(p=>open+=posHTML(p));os.forEach(o=>open+=ordHTML(o));n=ps.length+os.length}
+    const ps2=ps.filter(p=>!PCF.only||p.key===pkey()),os2=os.filter(o=>!PCF.only||o.key===pkey());ps2.forEach(p=>open+=pcApp(p));os2.forEach(o=>open+=pcAppOrd(o));n=ps2.length+os2.length}
    h+=`<div class="seg" style="margin:8px 0"><button data-lv="open" class="${v==='open'?'on':''}">Offen (${n})</button><button data-lv="old" class="${v==='old'?'on':''}">Verlauf (${hs.length})</button></div>`;
-   if(v==='open'){h+=open||'<div class="mut" style="font-size:13px;margin-top:6px">Nichts offen</div>'}
+   if(v==='open'){h+=`<label class="row" style="font-size:12px;margin:0"><input type="checkbox" id="pcOnly" ${PCF.only?'checked':''}> Nur ${S.sym}</label>`+(open||'<div class="mut" style="font-size:13px;margin-top:6px">Nichts offen</div>')}
    else{if(!hs.length)h+='<div class="mut" style="font-size:13px">Noch keine geschlossenen '+(m==='spot'?'Käufe':'Positionen')+'</div>';else{const sum=hs.reduce((s,t)=>s+t.pnl,0),w=hs.filter(t=>t.R>0).length;
     h+=`<div class="row" style="font-size:13px;margin:0 0 4px"><span>${hs.length} Trades · Treffer ${pct(w/hs.length)} · <b class="${sum>=0?'ok':'bad'}">${money(sum)}</b></span><button id="pnClr" class="danger" style="margin-left:auto">Liste leeren</button></div><table style="width:100%">`;
     hs.slice().reverse().slice(0,50).forEach(t=>{if(t.id==null)t.id='h'+AC.hist.indexOf(t)+'_'+t.t1;h+=`<tr data-jr="${t.id}" style="cursor:pointer"><td style="padding:6px 0">${new Date(t.t1).toLocaleString('de-DE',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})} <b class="${t.dir>0?'ok':'bad'}">${m==='spot'?'Kauf':t.dir>0?'Long':'Short'}</b> ${t.label}${t.lev>1?' '+t.lev+'×':''}${t.note?' 📝':''}<br><span class="mut" style="font-size:12px">${fmt(t.entry)} → ${fmt(t.exit)} · ${t.why}</span></td><td style="text-align:right" class="${t.pnl>=0?'ok':'bad'}">${money(t.pnl)}<br><small>${fR(t.R)}</small></td></tr>`});
     h+='</table><div class="mut" style="font-size:11px;margin-top:4px">Antippen → Tagebuch mit Bildern und Notiz</div>'}}
    if(BY)h+=`<div class="mut" style="font-size:11px;margin-top:6px">Stand ${LVD.ts?new Date(LVD.ts).toLocaleTimeString('de-DE'):'–'} · Orders aus dem Formular gehen direkt an Bybit Demo · Spielgeld: oben auf APP-DEMO umschalten</div>`;
    h+='</div>'}
-  $('#pnList').innerHTML=h;bindPos($('#pnList'));{const c=$('#pnClr');if(c)c.onclick=()=>{if(Date.now()-(PNC.t||0)>2500){PNC.t=Date.now();toast('Nochmal tippen: Liste leeren – im Journal bleiben alle Trades erhalten');return}PNC.t=0;PNC[m]=Object.assign({},PNC[m],{[ax]:Date.now()});store('wdesk_pnclr',{spot:PNC.spot,fut:PNC.fut});renderPanel();toast('Liste geleert · Journal unverändert')}}
+  $('#pnList').innerHTML=h;bindPos($('#pnList'));pcBind($('#pnList'));{const oc=$('#pcOnly');if(oc)oc.onchange=()=>{PCF.only=oc.checked;store('wdesk_pcf',PCF);renderPanel()}}{const c=$('#pnClr');if(c)c.onclick=()=>{if(Date.now()-(PNC.t||0)>2500){PNC.t=Date.now();toast('Nochmal tippen: Liste leeren – im Journal bleiben alle Trades erhalten');return}PNC.t=0;PNC[m]=Object.assign({},PNC[m],{[ax]:Date.now()});store('wdesk_pnclr',{spot:PNC.spot,fut:PNC.fut});renderPanel();toast('Liste geleert · Journal unverändert')}}
   lvBind($('#pnList'));if(LIVE.mode!=='app'){lvRefresh();if(BY&&(!BXS||Date.now()-(BXS.t||0)>20000))bxRefresh(true)}
   $('#pnList').querySelectorAll('[data-lv]').forEach(b=>b.onclick=()=>{LV[m]=b.dataset.lv;renderPanel()});$('#pnList').querySelectorAll('[data-jr]').forEach(tr=>tr.onclick=()=>{const t=AC.hist.find(x=>String(x.id)===tr.dataset.jr);if(t)jrOpen(t)});
   {const vb=$('#pnVis');if(vb)vb.onclick=visOpen;const pb=$('#pnPanic');if(pb)pb.onclick=()=>{if(BY)acBxPanic(m);else panic(m)}}}
