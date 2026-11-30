@@ -12,7 +12,7 @@
 //   ANTHROPIC_API_KEY  (Secret)  für die Claude-Analyse in der App (console.anthropic.com)
 //   ALLOWED_ORIGIN     (Text)    https://w4cf2z7k76-ai.github.io
 
-const VERSION = '2.7';
+const VERSION = '2.8';
 const HOSTS = { demo: 'https://api-demo.bybit.com', live: 'https://api.bybit.com' };
 const RECV = '10000';
 
@@ -135,7 +135,7 @@ const okxId = sym => sym.replace(/USDT$/, '-USDT');
 const deNum = v => { try { return new Intl.NumberFormat('de-DE', { maximumFractionDigits: v < 10 ? 4 : v < 1000 ? 2 : 1 }).format(v); } catch (_) { return String(v); } };
 async function hiLo(sym) {
   const fromK = (k, src) => (Array.isArray(k) && k.length ? { h: Math.max(...k.map(x => +x[2])), l: Math.min(...k.map(x => +x[3])), c: +k[0][4] > 0 ? +k[0][4] : +k[k.length - 1][4], src } : null);
-  const alt = { XAUUSDT: 'PAXGUSDT', EURUSDUSDT: 'EURUSDT' }[sym] || sym; // Ersatz-Codes für Börsen ohne TradFi
+  const alt = { XAUUSDT: 'PAXGUSDT', XAUTUSDT: 'PAXGUSDT', EURUSDUSDT: 'EURUSDT' }[sym] || sym; // Ersatz-Codes für Börsen ohne TradFi
   const tries = [
     ['bybit', async () => { const r = await kFetch(`https://api.bybit.com/v5/market/kline?category=linear&symbol=${sym}&interval=1&limit=2`); if (!r.ok) return null; const j = await r.json(); return fromK(j && j.result && j.result.list, 'bybit'); }],
     ['binance-vision', async () => { const r = await kFetch(`https://data-api.binance.vision/api/v3/klines?symbol=${alt}&interval=1m&limit=2`); if (!r.ok) return null; const k = await r.json(); return fromK(k.slice().reverse(), 'binance-vision'); }],
@@ -485,10 +485,10 @@ const ITV = { '1m': ['1', '1m', '1m'], '15m': ['15', '15m', '15m'], '1h': ['60',
 let KENV = null;
 async function kFetch(url) { if (KENV && KENV.BYEU) { try { const x = await bxFetch(KENV, url, {}); return new Response(x.txt, { status: x.status }); } catch (_) {} } return fetch(url); }
 async function klines(sym, tf, limit, pref) {
-  const [by, bn, ok] = ITV[tf]; const alt = { XAUUSDT: 'PAXGUSDT', EURUSDUSDT: 'EURUSDT' }[sym] || sym;
+  const [by, bn, ok] = ITV[tf]; const alt = { XAUUSDT: 'PAXGUSDT', XAUTUSDT: 'PAXGUSDT', EURUSDUSDT: 'EURUSDT' }[sym] || sym;
   const row = k => ({ t: +k[0], o: +k[1], h: +k[2], l: +k[3], c: +k[4], v: +k[5] });
   const tries = {
-    bybit: async () => { const r = await kFetch(`https://api.bybit.com/v5/market/kline?category=linear&symbol=${sym}&interval=${by}&limit=${Math.min(limit, 1000)}`); if (!r.ok) return null; const j = await r.json(); const l = j && j.result && j.result.list; return Array.isArray(l) && l.length ? l.map(row).reverse() : null; },
+    bybit: async () => { for (const cat of ['linear', 'spot']) { const r = await kFetch(`https://api.bybit.com/v5/market/kline?category=${cat}&symbol=${sym}&interval=${by}&limit=${Math.min(limit, 1000)}`); if (!r.ok) continue; const j = await r.json(); const l = j && j.result && j.result.list; if (Array.isArray(l) && l.length) return l.map(row).reverse(); } return null; }, // Futures, sonst Spot (Paare nur mit Spot)
     'binance-vision': async () => { const r = await kFetch(`https://data-api.binance.vision/api/v3/klines?symbol=${alt}&interval=${bn}&limit=${Math.min(limit, 1000)}`); if (!r.ok) return null; const k = await r.json(); return Array.isArray(k) && k.length ? k.map(row) : null; },
     binance: async () => { const r = await kFetch(`https://api.binance.com/api/v3/klines?symbol=${alt}&interval=${bn}&limit=${Math.min(limit, 1000)}`); if (!r.ok) return null; const k = await r.json(); return Array.isArray(k) && k.length ? k.map(row) : null; },
     okx: async () => { const r = await kFetch(`https://www.okx.com/api/v5/market/candles?instId=${okxId(alt)}&bar=${ok}&limit=${Math.min(limit, 300)}`); if (!r.ok) return null; const j = await r.json(); return j && Array.isArray(j.data) && j.data.length ? j.data.map(row).reverse() : null; },
