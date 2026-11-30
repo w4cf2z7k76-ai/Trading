@@ -117,7 +117,7 @@ html.pwa-short #app{padding-top:max(env(safe-area-inset-top),0px)}
 #panel{display:none;flex:none;height:45%;overflow-y:auto;background:var(--panel);border-top:1px solid var(--line);padding:8px 12px;-webkit-overflow-scrolling:touch}
 #panel h3{margin:4px 0 8px;font-size:16px}#panel .psec{display:none}#panel #tkBox{padding:0;border:none;background:none;width:auto;max-height:none}#panel [data-close]{display:none}
 #tabbar{display:flex;margin:4px 10px max(4px,calc(env(safe-area-inset-bottom) - 12px));padding:4px;border-radius:32px;background:var(--tab);-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px);border:1px solid rgba(255,255,255,.14);box-shadow:0 6px 24px rgba(0,0,0,.45)}
-#tabbar button{flex:1;display:flex;flex-direction:column;align-items:center;gap:1px;background:none;border:none;border-radius:26px;padding:6px 0 5px;color:var(--txt);font-size:9.6px;min-width:0;letter-spacing:-.1px;white-space:nowrap}
+#tabbar button{flex:1;display:flex;flex-direction:column;align-items:center;gap:1px;background:none;border:none;border-radius:26px;padding:6px 1px 5px;color:var(--txt);font-size:10.5px;min-width:0}
 #tabbar button svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
 #tabbar button.on{background:var(--tabOn);color:var(--tabAcc)}
 .hmleg{display:flex;align-items:center;gap:8px;font-size:11px;color:var(--mut)}.hmleg .grad{flex:1;height:10px;border-radius:5px;background:linear-gradient(90deg,#001ebe,#0078ff,#00d2ff,#5af05a,#ffeb00,#ff9600,#ff1e1e)}
@@ -204,8 +204,7 @@ button.danger{border-color:var(--dn);color:var(--dn)}
       <div id="bList"></div>
     </div>
     <div id="pSmart" class="psec"><h3>🐋 Smart Money <small class="mut">(Hyperliquid)</small></h3><div id="smOut"></div></div>
-    <div id="pBook" class="psec"></div>
-<div id="pHeat" class="psec">
+    <div id="pHeat" class="psec">
       <h3>🔥 Liquidations-Heatmap <small class="mut">(Schätzung)</small></h3>
       <div class="hmleg"><span>Relative Intensität</span><span>wenig</span><div class="grad"></div><span>viel</span></div>
       <div class="row">Börse <span class="chips" id="hEx" style="margin:0"></span></div>
@@ -229,7 +228,6 @@ button.danger{border-color:var(--dn);color:var(--dn)}
     <button data-tab="bots"><svg viewBox="0 0 24 24"><rect x="5" y="8" width="14" height="11" rx="3"/><path d="M12 4.5V8M9.5 13v.5M14.5 13v.5M10 16.5h4M3 12.5v2M21 12.5v2"/></svg>Bots</button>
     <button data-tab="smart"><svg viewBox="0 0 24 24"><circle cx="6.5" cy="15.5" r="3.5"/><circle cx="17.5" cy="15.5" r="3.5"/><path d="M10 15.5h4M4 13l2.5-7h2.5l1 7M20 13l-2.5-7H15l-1 7"/></svg>Smart</button>
     <button data-tab="heat"><svg viewBox="0 0 24 24"><path d="M12 3c.5 3.5 5 5.5 5 10.5a5 5 0 0 1-10 0c0-2.6 1.6-3.8 2.3-5.6.9 1.2 1.6 1.8 2.7 2.1-.4-2.4-.6-4.6 0-7z"/></svg>Heatmap</button>
-    <button data-tab="book"><svg viewBox="0 0 24 24"><path d="M4 6h9M4 10h13M4 14h7M4 18h11"/><circle cx="18.5" cy="15.5" r="2.5"/></svg>Orderbuch</button>
   </nav>
 </div>
 
@@ -927,7 +925,7 @@ function renderInd(){const nf=(k,f,l,mn,mx,st)=>`<label class="row" style="font-
  el.querySelectorAll('input[data-mai]').forEach(c=>c.addEventListener('focus',()=>{if(INDX)INDX.mi=+c.dataset.mai}));
  const n=INDL.filter(([k])=>IND[k].on).length,btn=$('#indBtn');if(btn)btn.classList.toggle('on',n>0)}
 
-function draw(){if(S.tab==='book')return;LB=[];if(S.selD&&!S.drawings.includes(S.selD))selBar();
+function draw(){LB=[];if(S.selD&&!S.drawings.includes(S.selD))selBar();
  if(!S.bars.length||!W)return;if(!isFinite(S.bw)||!isFinite(S.end))resetView();if(!isFinite(S.yShift))S.yShift=0;if(!isFinite(S.yZoom)||S.yZoom<=0)S.yZoom=1;clampEnd();calcScale();if(!isFinite(yMin)||!isFinite(yMax)){S.yShift=0;S.yZoom=1;calcScale()}
  const PB=H-AXB;PH=PB-indPaneH();clampEnd();calcScale();
  const B=S.bars,hm=heatOn();ctx.clearRect(0,0,W,H);if(hm||TH.chart){ctx.fillStyle=hm?'#000':TH.chart;ctx.fillRect(0,0,W,H)}
@@ -3351,92 +3349,13 @@ function visOpen(){{const n=S.drawings.filter(d=>d.hidden).length+(S.zzHid&&S.zz
 function syncVis(){const b=$('#tVis');if(b)b.classList.toggle('on',!(VIS.pos&&VIS.bots&&VIS.draw))}
 setTimeout(syncVis,0);
 /* ---------- tabs ---------- */
-/* ---------- 📖 Orderbuch (Bookmap-Stil): echte Live-Daten von Bybit – Orderbuch, Trades, Liquidationen ---------- */
-const OB=Object.assign({W:5,con:1,minB:50000},store('wdesk_ob')||{},{on:false,ws:null,code:null,bids:new Map(),asks:new Map(),cols:[],sec:[],liq:[],cur:null,st:'',pause:false,off:0,yc:null,yr:null,cross:null,tm:null,pg:null,last:null});
-function obSave(){store('wdesk_ob',{W:OB.W,con:OB.con,minB:OB.minB})}
-function obCv(){let c=$('#obc');if(!c){c=document.createElement('canvas');c.id='obc';c.style.cssText='position:absolute;inset:0;width:100%;height:100%;z-index:5;display:none;touch-action:none;background:#0b0f17';$('#wrap').appendChild(c);obGest(c)}return c}
-function obReset(){OB.bids.clear();OB.asks.clear();OB.cols=[];OB.sec=[];OB.liq=[];OB.cur=null;OB.last=null;OB.off=0;OB.yc=null;OB.yr=null;OB.cross=null}
-function obStart(){const c=obCv();c.style.display='block';OB.on=true;const code=S.custom?null:BIN[S.sym];
- if(!code){OB.st='Das Orderbuch gibt es nur für Krypto-Paare bei Bybit (z. B. BTC, ETH).';obPanel();obDraw();return}
- if(OB.code!==code){obReset();OB.code=code}obConnect();clearInterval(OB.tm);OB.tm=setInterval(obTick,1000);obPanel();obDraw()}
-function obStop(){OB.on=false;clearInterval(OB.tm);clearInterval(OB.pg);OB.tm=OB.pg=null;try{OB.ws&&OB.ws.close()}catch(_){}OB.ws=null;const c=$('#obc');if(c)c.style.display='none'}
-function obConnect(){try{OB.ws&&OB.ws.close()}catch(_){}clearInterval(OB.pg);const code=OB.code,ws=new WebSocket('wss://stream.bybit.com/v5/public/linear');OB.ws=ws;OB.st='verbinde …';
- ws.onopen=()=>{ws.send(JSON.stringify({op:'subscribe',args:[`orderbook.200.${code}`,`publicTrade.${code}`,`allLiquidation.${code}`]}));OB.st='live';obPanel();OB.pg=setInterval(()=>{try{ws.readyState===1&&ws.send('{"op":"ping"}')}catch(_){}},20000)};
- ws.onmessage=e=>{let m;try{m=JSON.parse(e.data)}catch(_){return}if(!m.topic||OB.ws!==ws)return;const d=m.data;
-  if(m.topic.startsWith('orderbook')){if(m.type==='snapshot'){OB.bids.clear();OB.asks.clear()}(d.b||[]).forEach(([p,q])=>{+q?OB.bids.set(+p,+q):OB.bids.delete(+p)});(d.a||[]).forEach(([p,q])=>{+q?OB.asks.set(+p,+q):OB.asks.delete(+p)})}
-  else if(m.topic.startsWith('publicTrade')){(d||[]).forEach(t=>{const p=+t.p,v=+t.v,sec=Math.floor(+t.T/1000);if(!OB.cur||OB.cur.s!==sec){if(OB.cur)OB.sec.push(OB.cur);OB.cur={s:sec,b:0,bv:0,a:0,av:0,last:p}}const u=p*v;if(t.S==='Buy'){OB.cur.b+=u;OB.cur.bv+=u*p}else{OB.cur.a+=u;OB.cur.av+=u*p}OB.cur.last=p;OB.last=p})}
-  else if(m.topic.startsWith('allLiquidation')){(Array.isArray(d)?d:[d]).forEach(l=>{const p=+(l.p||l.price),v=+(l.v||l.size);if(p&&v)OB.liq.push({t:+(l.T||l.updatedTime||Date.now()),p,long:(l.S||l.side)==='Buy',u:p*v})})}};
- ws.onclose=()=>{if(OB.ws===ws){OB.st='getrennt – verbinde neu …';obPanel();if(OB.on)setTimeout(()=>{if(OB.on&&OB.ws===ws)obConnect()},2500)}};ws.onerror=()=>{}}
-function obTick(){const now=Date.now();if(OB.bids.size||OB.asks.size){const B=[...OB.bids].sort((x,y)=>y[0]-x[0]).slice(0,200),A=[...OB.asks].sort((x,y)=>x[0]-y[0]).slice(0,200),n=B.length+A.length,P=new Float32Array(n),Q=new Float32Array(n),K=new Int8Array(n);let k=0;B.forEach(([p,q])=>{P[k]=p;Q[k]=q*p;K[k++]=1});A.forEach(([p,q])=>{P[k]=p;Q[k]=q*p;K[k++]=-1});
-  OB.cols.push({t:now,P,Q,K,bid:B.length?B[0][0]:null,ask:A.length?A[0][0]:null,last:OB.last})}
- const cut=now-60*60e3;while(OB.cols.length&&OB.cols[0].t<cut)OB.cols.shift();while(OB.sec.length&&OB.sec[0].s*1000<cut)OB.sec.shift();while(OB.liq.length&&OB.liq[0].t<cut)OB.liq.shift();
- if(!OB.pause)obDraw();if(OB.on&&$('#obInfo'))$('#obInfo').textContent=obInfoTxt()}
-function obInfoTxt(){const n=OB.cols.length;return `${OB.st==='live'?'🟢 live':'⚪ '+OB.st} · aufgezeichnet ${n<60?n+' s':Math.round(n/60)+' Min'}${OB.liq.length?' · '+OB.liq.length+' Liquidationen':''}`}
-function obPanel(){const el=$('#pBook');if(!el)return;const ch=(id,arr,cur,lab)=>`<span class="chips" id="${id}" style="margin:2px 0 8px">${arr.map(v=>`<button data-v="${v}" class="${+cur===v?'on':''}">${lab(v)}</button>`).join('')}</span>`;
- el.innerHTML=`<div class="card" style="font-size:13px"><h4><span>📖 Orderbuch ${OB.code||''}</span><button id="obPause" style="font-size:12px">${OB.pause?'▶ Weiter':'⏸ Pause'}</button></h4>
- <div class="mut" id="obInfo" style="font-size:12px;margin-bottom:6px">${obInfoTxt()}</div>
- <div>Zeitfenster</div>${ch('obW',[1,5,15,30],OB.W,v=>v+' Min')}
- <div>Kontrast <span class="mut">(höher = nur große Wände leuchten)</span></div>${ch('obC',[.5,1,2,4],OB.con,v=>v===.5?'weich':v===1?'normal':v===2?'stark':'sehr stark')}
- <div>Trade-Kugeln ab</div>${ch('obM',[10000,50000,100000,500000],OB.minB,v=>'$'+(v>=1e6?v/1e6+' Mio':v/1e3+'k'))}
- <div class="mut" style="font-size:11px">Blau = wenig, gelb/orange = viele wartende Orders · 🟢/🔴 Kugeln = aggressive Käufe/Verkäufe · ✖ = echte Liquidation (rot Long, grün Short) · rechts: Orderbuch jetzt. Aufgezeichnet wird nur, solange dieser Reiter offen ist (max. 60 Min). Wischen = verschieben, zwei Finger = Preis zoomen, Doppeltipp = zurück, Tippen = Fadenkreuz.</div></div>`;
- const bind=(id,k)=>el.querySelectorAll('#'+id+' button').forEach(b=>b.onclick=()=>{OB[k]=+b.dataset.v;obSave();obPanel();obDraw()});bind('obW','W');bind('obC','con');bind('obM','minB');
- $('#obPause').onclick=()=>{OB.pause=!OB.pause;obPanel();obDraw()}}
-const obCol=t=>{const s=[[11,20,48],[20,60,140],[0,150,220],[60,220,200],[250,230,60],[255,150,30],[255,60,40]],f=Math.max(0,Math.min(1,t))*(s.length-1),i=Math.floor(f),r=f-i,a=s[i],b=s[Math.min(s.length-1,i+1)];return[a[0]+(b[0]-a[0])*r,a[1]+(b[1]-a[1])*r,a[2]+(b[2]-a[2])*r]};
-function obDraw(){const c=obCv();if(c.style.display==='none')return;const dpr=window.devicePixelRatio||1,w=c.clientWidth,h=c.clientHeight;if(!w||!h)return;if(c.width!==Math.round(w*dpr)||c.height!==Math.round(h*dpr)){c.width=Math.round(w*dpr);c.height=Math.round(h*dpr)}
- const g=c.getContext('2d');g.setTransform(dpr,0,0,dpr,0,0);g.fillStyle='#0b0f17';g.fillRect(0,0,w,h);g.font='11px system-ui,sans-serif';
- const AX=62,DP=48,TOP=34,VB=42,BOT=18,PWo=w-AX-DP,PHo=h-TOP-VB-BOT;
- g.fillStyle='#e6edf3';g.textAlign='left';g.textBaseline='middle';g.fillText(`📖 ${OB.code||S.sym} · Orderbuch · ${OB.W} Min`,10,14);g.fillStyle=OB.st==='live'?'#3fb950':'#8b949e';g.textAlign='right';g.fillText(OB.pause?'⏸ Pause':OB.st==='live'?'● live':OB.st,w-8,14);
- if(!OB.code){g.fillStyle='#8b949e';g.textAlign='center';g.fillText(OB.st,w/2,h/2);return}
- const C=OB.cols;if(!C.length){g.fillStyle='#8b949e';g.textAlign='center';g.fillText('Warte auf Daten von Bybit …',w/2,h/2);return}
- const Ws=OB.W*60e3,tEnd=C[C.length-1].t-OB.off*1000,tSt=tEnd-Ws,lastC=C[C.length-1],mid=lastC.last||((lastC.bid+lastC.ask)/2);
- if(OB.yc==null){OB.yc=mid}if(OB.yr==null){let lo=Infinity,hi=-Infinity;for(let k=0;k<lastC.P.length;k++){lo=Math.min(lo,lastC.P[k]);hi=Math.max(hi,lastC.P[k])}OB.yr=Math.max(mid*.001,(hi-lo)*.55)}
- if(!OB.off&&!OB.drag){const m2=mid;if(Math.abs(m2-OB.yc)>OB.yr*.6)OB.yc=m2}
- const yLo=OB.yc-OB.yr,yHi=OB.yc+OB.yr,Y=p=>TOP+(yHi-p)/(yHi-yLo)*PHo,X=t=>(t-tSt)/Ws*PWo,P2=y=>yHi-(y-TOP)/PHo*(yHi-yLo);
- // Skala Intensität: 97. Perzentil der Ordergrößen im letzten Schnappschuss
- let ref=1;{const q=Array.from(lastC.Q).sort((a,b)=>a-b);ref=(q[Math.floor(q.length*.995)]||q[q.length-1]||1)/OB.con}
- // Heatmap
- const img=g.createImageData(Math.max(1,Math.round(PWo*dpr)),Math.max(1,Math.round(PHo*dpr))),D=img.data,IW=img.width,IH=img.height,rows=new Float32Array(IH);
- let ci=0;for(let px=0;px<IW;px++){const t=tSt+(px+.5)/IW*Ws;while(ci<C.length-1&&C[ci+1].t<=t)ci++;const col=C[ci];if(!col||col.t>t+1500||t-col.t>1500)continue;rows.fill(0);
-  for(let k=0;k<col.P.length;k++){const r=Math.floor((yHi-col.P[k])/(yHi-yLo)*IH);if(r>=0&&r<IH)rows[r]+=col.Q[k]}
-  for(let r=0;r<IH;r++){const v=rows[r];if(!v)continue;const tt=Math.pow(Math.min(1,v/ref),1.35),cc=obCol(tt),o=(r*IW+px)*4;D[o]=cc[0];D[o+1]=cc[1];D[o+2]=cc[2];D[o+3]=255}}
- g.putImageData(img,0,TOP*dpr);g.setTransform(dpr,0,0,dpr,0,0);
- // Kurslinie + Bid/Ask
- {const pl=()=>{g.beginPath();let st=false;C.forEach(cl=>{if(cl.t<tSt||cl.t>tEnd||!cl.last)return;const x=X(cl.t),y=Y(cl.last);st?g.lineTo(x,y):g.moveTo(x,y);st=true})};g.lineWidth=3.5;g.strokeStyle='rgba(0,0,0,.6)';pl();g.stroke();g.lineWidth=1.6;g.strokeStyle='#ffffff';pl();g.stroke()}
- // Trade-Kugeln
- OB.sec.concat(OB.cur?[OB.cur]:[]).forEach(s=>{const t=s.s*1000+500;if(t<tSt||t>tEnd)return;const x=X(t);[[s.b,s.bv,'rgba(63,185,80,.75)'],[s.a,s.av,'rgba(248,81,73,.75)']].forEach(([u,uv,col])=>{if(u<OB.minB)return;const p=uv/u,y=Y(p);if(y<TOP||y>TOP+PHo)return;const r=Math.max(2.5,Math.min(13,2.5*Math.sqrt(u/OB.minB)));g.fillStyle=col;g.beginPath();g.arc(x,y,r,0,7);g.fill()})});
- // Liquidationen
- g.lineWidth=2.2;OB.liq.forEach(l=>{if(l.t<tSt||l.t>tEnd)return;const x=X(l.t),y=Y(l.p);if(y<TOP||y>TOP+PHo)return;const r=Math.max(4,Math.min(14,4*Math.sqrt(l.u/2e4)));g.strokeStyle=l.long?'#ff4d4d':'#3fb950';g.beginPath();g.moveTo(x-r,y-r);g.lineTo(x+r,y+r);g.moveTo(x+r,y-r);g.lineTo(x-r,y+r);g.stroke()});
- // Orderbuch jetzt (rechts)
- {const ix=PWo;g.fillStyle='#0d1117';g.fillRect(ix,TOP,DP,PHo);const NR=Math.max(20,Math.floor(PHo/3)),rb=new Float32Array(NR),ra=new Float32Array(NR);let mx=0;for(let k=0;k<lastC.P.length;k++){const r=Math.floor((yHi-lastC.P[k])/(yHi-yLo)*NR);if(r<0||r>=NR)continue;if(lastC.K[k]>0)rb[r]+=lastC.Q[k];else ra[r]+=lastC.Q[k]}
-  for(let r=0;r<NR;r++)mx=Math.max(mx,rb[r],ra[r]);const rh=PHo/NR;for(let r=0;r<NR;r++){const v=rb[r]||ra[r];if(!v)continue;g.fillStyle=rb[r]?'rgba(63,185,80,.8)':'rgba(248,81,73,.8)';g.fillRect(ix+1,TOP+r*rh,Math.max(1,(DP-3)*v/mx),Math.max(1,rh-.5))}}
- // Preisachse
- g.fillStyle='#0d1117';g.fillRect(PWo+DP,TOP,AX,PHo);g.font='10px system-ui,sans-serif';g.textAlign='left';const stp=niceStep(yHi-yLo,Math.max(3,Math.floor(PHo/45)));g.strokeStyle='rgba(255,255,255,.06)';g.lineWidth=1;
- for(let p=Math.ceil(yLo/stp)*stp;p<yHi;p+=stp){const y=Math.round(Y(p))+.5;g.beginPath();g.moveTo(0,y);g.lineTo(PWo,y);g.stroke();g.fillStyle='#8b949e';g.fillText(fmt(p),PWo+DP+4,y)}
- if(lastC.last){const y=Y(lastC.last);g.fillStyle='#e6edf3';g.fillRect(PWo+DP,y-8,AX,16);g.fillStyle='#0d1117';g.fillText(fmt(lastC.last),PWo+DP+4,y)}
- // Volumen unten
- {const vy=TOP+PHo+2,vh=VB-6;let mv=1;const S2=OB.sec.filter(s=>s.s*1000>=tSt&&s.s*1000<=tEnd);S2.forEach(s=>{mv=Math.max(mv,s.b,s.a)});const bw=Math.max(1,PWo/(Ws/1000));S2.forEach(s=>{const x=X(s.s*1000);const hb=vh*s.b/mv/2,ha=vh*s.a/mv/2;g.fillStyle='rgba(63,185,80,.8)';g.fillRect(x,vy+vh/2-hb,bw,hb);g.fillStyle='rgba(248,81,73,.8)';g.fillRect(x,vy+vh/2,bw,ha)});g.fillStyle='#8b949e';g.textAlign='left';g.fillText('Käufe / Verkäufe',4,vy+6)}
- // Zeitachse
- g.fillStyle='#8b949e';g.textAlign='center';const tstp=[10,15,30,60,120,300,600][[1,5,15,30].indexOf(OB.W)+2]*1000||60e3;for(let t=Math.ceil(tSt/tstp)*tstp;t<tEnd;t+=tstp){const x=X(t);if(x<20||x>PWo-20)continue;g.fillText(new Date(t).toLocaleTimeString('de-DE',OB.W<=5?{hour:'2-digit',minute:'2-digit',second:'2-digit'}:{hour:'2-digit',minute:'2-digit'}),x,h-8)}
- // Fadenkreuz
- if(OB.cross){const x=Math.max(0,Math.min(PWo,OB.cross.x)),y=Math.max(TOP,Math.min(TOP+PHo,OB.cross.y)),p=P2(y);g.strokeStyle='rgba(255,255,255,.5)';g.setLineDash([4,4]);g.beginPath();g.moveTo(x,TOP);g.lineTo(x,TOP+PHo);g.moveTo(0,y);g.lineTo(PWo+DP,y);g.stroke();g.setLineDash([]);
-  const t=tSt+x/PWo*Ws;let col=null;for(let k=C.length-1;k>=0;k--){if(C[k].t<=t+500){col=C[k];break}}let q=0;if(col){const half=(yHi-yLo)/PHo*3;for(let k=0;k<col.P.length;k++)if(Math.abs(col.P[k]-p)<=half)q+=col.Q[k]}
-  const tx=`${fmt(p)} · ${new Date(t).toLocaleTimeString('de-DE')} · Orders ≈ ${money(q).replace(',00','')}`;g.font='11px system-ui,sans-serif';const tw=g.measureText(tx).width+10,bx=Math.max(4,Math.min(PWo-tw-4,x-tw/2));g.fillStyle='rgba(22,27,34,.95)';g.fillRect(bx,TOP+4,tw,18);g.fillStyle='#e6edf3';g.textAlign='left';g.fillText(tx,bx+5,TOP+13)}}
-function obGest(c){const P=new Map();let gs=null,lastTap=0;
- c.addEventListener('pointerdown',e=>{try{c.setPointerCapture(e.pointerId)}catch(_){}P.set(e.pointerId,{x:e.clientX,y:e.clientY});if(P.size===1){gs={x:e.clientX,y:e.clientY,off:OB.off,yc:OB.yc,moved:false,t:Date.now()}}else if(P.size===2){const [a,b]=[...P.values()];gs={pinch:true,d0:Math.abs(a.y-b.y)||1,yr:OB.yr}}});
- c.addEventListener('pointermove',e=>{if(!P.has(e.pointerId)||!gs)return;P.set(e.pointerId,{x:e.clientX,y:e.clientY});const w=c.clientWidth-62-48,h=c.clientHeight-34-42-18;
-  if(gs.pinch&&P.size===2){const [a,b]=[...P.values()];OB.yr=Math.max(1e-9,gs.yr*gs.d0/(Math.abs(a.y-b.y)||1));obDraw();return}
-  const dx=e.clientX-gs.x,dy=e.clientY-gs.y;if(!gs.moved&&Math.hypot(dx,dy)<6)return;gs.moved=true;OB.drag=true;OB.off=Math.max(0,gs.off+dx/w*OB.W*60);if(OB.yr!=null&&gs.yc!=null)OB.yc=gs.yc+dy/h*2*OB.yr;obDraw()});
- const up=e=>{P.delete(e.pointerId);if(!gs)return;if(!gs.moved&&!gs.pinch&&Date.now()-gs.t<500){const now=Date.now(),r=c.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;if(now-lastTap<320){OB.off=0;OB.yc=null;OB.yr=null;OB.cross=null;OB.drag=false;lastTap=0}else{lastTap=now;OB.cross=OB.cross?null:{x,y}}obDraw()}if(!P.size){gs=null;if(!OB.off)OB.drag=false}};
- c.addEventListener('pointerup',up);c.addEventListener('pointercancel',up)}
-document.addEventListener('visibilitychange',()=>{if(S.tab!=='book')return;if(document.hidden)obStop();else obStart()});
 function setTab(t){S.tab=t;setTimeout(()=>{try{calWarn()}catch(_){}},0);document.querySelectorAll('#tabbar button').forEach(b=>b.classList.toggle('on',b.dataset.tab===t));
  $('#tools').style.display=t==='chart'?'flex':'none';$('#panel').style.display=t==='chart'?'none':'block';$('#split').style.display=t==='chart'?'none':'flex';applySplit();
- ['pTrade','pBots','pHeat','pSmart','pBook'].forEach(id=>$('#'+id).style.display='none');if(t!=='book')obStop();
+ ['pTrade','pBots','pHeat','pSmart'].forEach(id=>$('#'+id).style.display='none');
  if(t==='spot'||t==='fut'){TK.mode=t;$('#pTrade').style.display='block';$('#mTrade').classList.remove('open');tkOpen(true);renderPanel()}
  else if(t==='bots'){$('#pBots').style.display='block';renderBots()}
  else if(t==='smart'){$('#pSmart').style.display='block';renderSmart();smPoll()}
  else if(t==='heat'){$('#pHeat').style.display='block';renderHeat();requestAnimationFrame(()=>heatRange(HM.range??30))}
- else if(t==='book'){$('#pBook').style.display='block';obStart()}
  else tkPlace();
  $('#panel').scrollTop=0;req()}
 
