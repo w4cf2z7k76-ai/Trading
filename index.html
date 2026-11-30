@@ -165,6 +165,49 @@ button.danger{border-color:var(--dn);color:var(--dn)}
 html.is-live .pc.bx{border-color:rgba(255,92,122,.75)}.ba table{width:100%;font-size:12px;border-collapse:collapse}.ba td{padding:4px 2px;border-bottom:1px solid var(--line)}.ba td.n{text-align:right;white-space:nowrap}.ba .br{height:5px;border-radius:3px;margin-top:2px}.ba .sg{font-size:12.5px;padding:7px 8px;border-radius:8px;margin:5px 0;display:flex;gap:6px;align-items:center}.ba .sg.r{background:rgba(239,83,80,.13)}.ba .sg.g{background:rgba(38,166,154,.13)}.ba .sg button{margin-left:auto;font-size:11.5px;padding:4px 8px;flex:none}.ba h5{margin:10px 0 3px;font-size:12.5px;color:var(--mut);font-weight:600}
 .mkr .bl{flex:none;background:none;border:none;padding:0 2px;font-size:13px;opacity:.35}.mkr .bl.on{opacity:1}
 .xcl{position:sticky;top:0;float:right;z-index:5;width:34px;height:34px;border-radius:17px;padding:0;margin:-4px -4px 0 6px;font-size:16px;line-height:1;background:rgba(40,44,60,.92);border:1px solid var(--line);color:var(--txt)}
+
+/* ---- Bybit-Stil: flach, schwarz, Orange ---- */
+html[data-theme=bybit] body{font-feature-settings:"tnum" 1}
+html[data-theme=bybit] header{background:var(--bg);border-bottom:1px solid var(--line);padding:6px 10px;gap:6px}
+html[data-theme=bybit] header button,html[data-theme=bybit] header select{border-radius:6px;background:var(--btn);border:none;padding:7px 10px;min-height:34px;font-size:13px}
+html[data-theme=bybit] #symBtn{background:none;font-size:17px;font-weight:700;padding:6px 4px;min-width:0}
+html[data-theme=bybit] #modeBtn{font-size:11.5px;font-weight:700;letter-spacing:.3px}
+html[data-theme=bybit] #bMenu{background:var(--btn)}
+html[data-theme=bybit] #quote b{font-size:16px}
+html[data-theme=bybit] #wrap{margin:0;border:none;border-radius:0;background:var(--bg)}
+html[data-theme=bybit] html.is-bdemo #wrap,html.is-bdemo[data-theme=bybit] #wrap{box-shadow:inset 0 2px 0 #f7a600;border:none!important}
+html.is-live[data-theme=bybit] #wrap{box-shadow:inset 0 2px 0 #ff5c7a;border:none!important}
+html[data-theme=bybit] #tools{background:var(--bg);border-top:1px solid var(--line);padding:6px 8px}
+html[data-theme=bybit] #tools button{border-radius:6px;background:var(--btn);border:none}
+html[data-theme=bybit] #tools button.on{background:var(--onbg);color:var(--acc)}
+html[data-theme=bybit] #split{background:var(--bg);border-top:1px solid var(--line)}
+html[data-theme=bybit] #panel{background:var(--bg);border:none;border-radius:0;margin:0;padding:8px 12px}
+html[data-theme=bybit] .card{border-radius:8px;background:var(--card);border:none}
+html[data-theme=bybit] .pos,html[data-theme=bybit] .pc{border-radius:8px;background:var(--card);border:1px solid var(--line)}
+html[data-theme=bybit] .pc.bx{border-color:var(--line);border-left:3px solid #f7a600}html.is-live[data-theme=bybit] .pc.bx{border-left-color:#ff5c7a}
+html[data-theme=bybit] button,html[data-theme=bybit] select{border-radius:6px}
+html[data-theme=bybit] button.on{background:var(--onbg);border-color:var(--acc);color:var(--acc)}
+html[data-theme=bybit] .seg{background:var(--btn);border-radius:6px;padding:2px;gap:2px}
+html[data-theme=bybit] .seg button,html[data-theme=bybit] .seg button:first-child,html[data-theme=bybit] .seg button:last-child{border:none;border-radius:5px;background:none;color:var(--mut)}
+html[data-theme=bybit] .seg button.on{background:#2a2d35;color:var(--txt)}
+html[data-theme=bybit] .seg button.on.lg{background:var(--up);color:#fff}html[data-theme=bybit] .seg button.on.sh{background:var(--dn);color:#fff}
+html[data-theme=bybit] .fld input,html[data-theme=bybit] .inp,html[data-theme=bybit] .tkSel{border-radius:6px;background:var(--inp);border:1px solid var(--line)}
+html[data-theme=bybit] .fld input:focus,html[data-theme=bybit] .inp:focus{border-color:var(--acc);outline:none}
+html[data-theme=bybit] .tkGo{border-radius:6px}html[data-theme=bybit] .tkGo.lg{background:var(--up);color:#fff}html[data-theme=bybit] .tkGo.sh{background:var(--dn);color:#fff}
+html[data-theme=bybit] .tkGo.cur{box-shadow:0 0 0 2px #fff inset}
+html[data-theme=bybit] .mkr .ch{border-radius:4px}html[data-theme=bybit] .mkr .ch.u{color:#fff}
+html[data-theme=bybit] .modal{background:rgba(0,0,0,.65)}
+html[data-theme=bybit] .modal .box{border-radius:12px 12px 12px 12px;background:var(--solid);border:1px solid var(--line)}
+html[data-theme=bybit] #tabbar{margin:0;padding:4px 0 max(4px,calc(env(safe-area-inset-bottom) - 10px));border-radius:0;background:var(--tab);border:none;border-top:1px solid var(--line);box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none}
+html[data-theme=bybit] #tabbar button{border-radius:0;color:var(--mut);padding:6px 0 4px}
+html[data-theme=bybit] #tabbar button.on{background:none;color:var(--acc)}
+html.is-live[data-theme=bybit] #tabbar{border-top:2px solid #ff5c7a!important}
+html[data-theme=bybit] #indBtn{border-radius:6px;background:var(--btn);border:none}
+html[data-theme=bybit] .chips button{border-radius:6px}
+html[data-theme=bybit] .xcl{border-radius:6px;background:var(--btn)}
+html[data-theme=bybit] .hsum div,html[data-theme=bybit] .pc .tg,html[data-theme=bybit] .as .gr div{border-radius:6px}
+html[data-theme=bybit] input[type=range]{accent-color:var(--acc)}html[data-theme=bybit] input[type=checkbox]{accent-color:var(--acc)}
+.mkr .bl:not(.on){filter:grayscale(1);opacity:.3}
 </style>
 </head>
 <body>
@@ -486,6 +529,7 @@ const $=s=>document.querySelector(s);
 const cv=$('#cv'),ctx=cv.getContext('2d');
 /* ---------- Designs ---------- */
 const THEMES={
+ bybit:{name:'Bybit',d:'Wie die Bybit-App: flach, schwarz, Orange',bg:'#0b0e11',panel:'#101215',solid:'#16181d',line:'#24272e',txt:'#eaecef',mut:'#81858c',up:'#20b26c',dn:'#ef454a',acc:'#f7a600',blue:'#3d8bfd',btn:'#1c1f25',inp:'#16181d',card:'#16181d',onbg:'rgba(247,166,0,.14)',tab:'#101215',tabOn:'transparent',tabAcc:'#f7a600',upbg:'rgba(32,178,108,.15)',dnbg:'rgba(239,69,74,.15)',chart:'#0b0e11',grid:'#16191e',grid2:'#121418',lbl:'rgba(11,14,17,.8)'},
  midnight:{name:'Midnight',d:'Dunkel, ruhig (bisher)',bg:'#0d1117',panel:'#161b22',solid:'#161b22',line:'#30363d',txt:'#e6edf3',mut:'#8b949e',up:'#26a69a',dn:'#ef5350',acc:'#f0b90b',blue:'#58a6ff',btn:'#21262d',inp:'#0d1117',card:'#0f141a',onbg:'#2d2a1a',tab:'rgba(48,52,58,.82)',tabOn:'rgba(20,22,26,.75)',tabAcc:'#d9f99d',upbg:'#12332f',dnbg:'#3a1717',chart:'#0d1117',grid:'#1c2128',grid2:'#161b22',lbl:'rgba(13,17,23,.72)'},
  exchange:{name:'Exchange',d:'Schwarz-Gelb, wie große Börsen',bg:'#0b0e11',panel:'#181a20',solid:'#1e2329',line:'#2b3139',txt:'#eaecef',mut:'#848e9c',up:'#0ecb81',dn:'#f6465d',acc:'#fcd535',blue:'#3b82f6',btn:'#2b3139',inp:'#0b0e11',card:'#1e2329',onbg:'#3a3216',tab:'rgba(30,35,41,.92)',tabOn:'rgba(252,213,53,.14)',tabAcc:'#fcd535',upbg:'#0f3326',dnbg:'#3d1720',chart:'#0b0e11',grid:'#181d23',grid2:'#13171c',lbl:'rgba(11,14,17,.78)'},
  glass:{name:'Liquid Glass',d:'iOS-26-Stil: schwebendes Glas auf Violett-Blau',bg:'#080a1c',grad:'radial-gradient(120% 60% at 0% 0%,#3b2a86 0%,rgba(8,10,28,0) 60%),radial-gradient(90% 55% at 100% 100%,#0c4a6e 0%,rgba(8,10,28,0) 60%),#080a1c',panel:'rgba(255,255,255,.06)',solid:'#161a35',line:'rgba(255,255,255,.16)',txt:'#f5f7ff',mut:'#b4bcd6',up:'#5ef0b4',dn:'#ff7a93',acc:'#b79cff',blue:'#7cb4ff',btn:'rgba(255,255,255,.09)',inp:'rgba(0,0,0,.25)',card:'rgba(255,255,255,.07)',onbg:'rgba(255,255,255,.2)',tab:'rgba(255,255,255,.10)',tabOn:'rgba(255,255,255,.18)',tabAcc:'#ffffff',upbg:'rgba(94,240,180,.16)',dnbg:'rgba(255,122,147,.16)',chart:null,grid:'rgba(255,255,255,.06)',grid2:'rgba(255,255,255,.035)',lbl:'rgba(8,10,28,.7)'},
@@ -497,7 +541,7 @@ const saveVis=()=>{try{localStorage.setItem('wdesk_vis',JSON.stringify(VIS))}cat
 function applyTheme(k){const t=THEMES[k]||THEMES.midnight;TH=t;const r=document.documentElement;r.dataset.theme=THEMES[k]?k:'midnight';
  ['bg','panel','line','txt','mut','up','dn','acc','blue','btn','inp','card','onbg','tab','tabOn','tabAcc','solid','upbg','dnbg'].forEach(v=>r.style.setProperty('--'+v,t[v]));r.style.setProperty('--grad',t.grad||t.bg);
  const m=document.querySelector('meta[name=theme-color]');if(m)m.content=t.solid;try{localStorage.setItem('wdesk_theme',k)}catch(_){}if(typeof req==='function')try{req()}catch(_){}}
-applyTheme((()=>{try{if(!localStorage.getItem('wdesk_theme_v2')){localStorage.setItem('wdesk_theme_v2','1');localStorage.setItem('wdesk_theme','glass')}return localStorage.getItem('wdesk_theme')||'glass'}catch(_){return 'glass'}})());
+applyTheme((()=>{try{if(!localStorage.getItem('wdesk_theme_v2')){localStorage.setItem('wdesk_theme_v2','1');localStorage.setItem('wdesk_theme','glass')}if(!localStorage.getItem('wdesk_theme_v3')){localStorage.setItem('wdesk_theme_v3','1');localStorage.setItem('wdesk_theme','bybit')}return localStorage.getItem('wdesk_theme')||'bybit'}catch(_){return 'bybit'}})());
 function renderDesign(){const cur=document.documentElement.dataset.theme;$('#thGrid').innerHTML=Object.entries(THEMES).map(([k,t])=>`<button class="thcard ${k===cur?'on':''}" data-th="${k}" style="background:${t.solid};color:${t.txt}">
  <div class="thprev" style="background:${t.grad||t.chart||t.bg};border:1px solid ${t.line}">${[30,46,38,58,50,64,44].map((h,i)=>`<i style="left:${8+i*13}px;height:${h*0.8}px;background:${i%3===2?t.dn:t.up}"></i>`).join('')}<span style="position:absolute;right:6px;top:6px;background:${t.acc};color:${t.solid};font-size:10px;padding:1px 6px;border-radius:6px">Aktiv</span></div>
  <b style="font-size:13px">${t.name}</b><br><span style="font-size:11px;color:${t.mut}">${t.d}</span></button>`).join('');
