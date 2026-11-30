@@ -12,7 +12,7 @@
 //   ANTHROPIC_API_KEY  (Secret)  für die Claude-Analyse in der App (console.anthropic.com)
 //   ALLOWED_ORIGIN     (Text)    https://w4cf2z7k76-ai.github.io
 
-const VERSION = '3.3';
+const VERSION = '3.4';
 const HOSTS = { demo: 'https://api-demo.bybit.com', live: 'https://api.bybit.com' };
 const RECV = '10000';
 
@@ -1178,6 +1178,14 @@ async function aiRun(env, b) {
   const KV = env.WDESK, a = KV ? await aiLoad(KV) : { n: 0, limit: 20, hist: [] };
   if (a.n >= a.limit) return { error: 'limit', msg: `Tageslimit erreicht (${a.n}/${a.limit}) – morgen wieder oder Limit erhöhen` };
   const model = AI_MODELS[b.model] || AI_MODELS.std;
+  if (b.kind === 'bots') { // 📊 Bot-Auswertung: kurze Einschätzung als Text
+    let r, j; const sys = 'Du bist ein nüchterner Trading-Coach. Der Nutzer handelt Krypto-Perpetuals mit Elliott-Wellen-Bots. Du bekommst Statistiken seiner geschlossenen Bot-Trades (R = Vielfaches des Risikos). Antworte auf Deutsch, kurz (max. 12 Sätze oder Stichpunkte), konkret und ehrlich. Nenne, was gut läuft, was Geld kostet, und 2–4 konkrete Einstellungs-Vorschläge. Weise auf zu kleine Stichproben (unter 20 Trades) hin. Keine Gewinnversprechen, keine Anlageberatung.';
+    try { r = await fetch('https://api.anthropic.com/v1/messages', { method: 'POST', headers: { 'x-api-key': env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' }, body: JSON.stringify({ model, max_tokens: 1500, system: sys, messages: [{ role: 'user', content: 'Statistik (JSON):\n' + JSON.stringify(b.ctx || {}).slice(0, 40000) }] }) }); j = await r.json(); }
+    catch (e) { return { error: 'network', msg: 'Claude nicht erreichbar: ' + (e.message || e) }; }
+    if (!r.ok || !j || j.type === 'error') { const m = j && j.error ? j.error.message : 'HTTP ' + r.status; return { error: 'api', msg: m }; }
+    const text = (j.content || []).filter(c => c.type === 'text').map(c => c.text).join('\n').trim(); if (!text) return { error: 'leer', msg: 'Keine Antwort' };
+    a.n++; if (KV) await KV.put('ai', JSON.stringify(a)); return { ok: true, text, n: a.n, limit: a.limit };
+  }
   const content = [];
   if (b.img && /^data:image\/(jpeg|png);base64,/.test(b.img) && b.img.length < 1.5e6) { const m = b.img.match(/^data:(image\/(?:jpeg|png));base64,(.*)$/); content.push({ type: 'image', source: { type: 'base64', media_type: m[1], data: m[2] } }); }
   let txt = `Paar: ${b.sym} · Zeiteinheit: ${b.tf}\nDaten der App (JSON):\n${JSON.stringify(b.ctx || {}).slice(0, 60000)}`;

@@ -162,7 +162,8 @@ button.danger{border-color:var(--dn);color:var(--dn)}
 .mkh{display:flex;gap:6px;font-size:10.5px;color:var(--mut);padding:0 2px 3px;border-bottom:1px solid var(--line)}.mkh span:nth-child(1){flex:1;padding-left:28px}.mkh span:nth-child(2){width:78px;text-align:right}.mkh span:nth-child(3){width:64px;text-align:center}
 .as{font-variant-numeric:tabular-nums}.as .tot{font-size:26px;font-weight:700;margin:2px 0}.as .gr{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;font-size:12px;margin:8px 0}.as .gr div{background:var(--inp);border-radius:8px;padding:6px}.as .gr span{display:block;color:var(--mut);font-size:10.5px}
 .as .cr{display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--line);font-size:13px}.as .cr small{color:var(--mut)}.as .bar{height:4px;border-radius:2px;background:var(--acc,#58a6ff);margin-top:3px}
-html.is-live .pc.bx{border-color:rgba(255,92,122,.75)}</style>
+html.is-live .pc.bx{border-color:rgba(255,92,122,.75)}.ba table{width:100%;font-size:12px;border-collapse:collapse}.ba td{padding:4px 2px;border-bottom:1px solid var(--line)}.ba td.n{text-align:right;white-space:nowrap}.ba .br{height:5px;border-radius:3px;margin-top:2px}.ba .sg{font-size:12.5px;padding:7px 8px;border-radius:8px;margin:5px 0;display:flex;gap:6px;align-items:center}.ba .sg.r{background:rgba(239,83,80,.13)}.ba .sg.g{background:rgba(38,166,154,.13)}.ba .sg button{margin-left:auto;font-size:11.5px;padding:4px 8px;flex:none}.ba h5{margin:10px 0 3px;font-size:12.5px;color:var(--mut);font-weight:600}
+</style>
 </head>
 <body>
 <div id="app">
@@ -200,7 +201,7 @@ html.is-live .pc.bx{border-color:rgba(255,92,122,.75)}</style>
   <div id="split" title="Ziehen zum Vergrößern"><span></span></div>
   <div id="panel">
     <div id="pTrade" class="psec"><div id="tkHost"></div><div id="pnList"></div></div>
-    <div id="pBots" class="psec">
+    <div id="pBots" class="psec"><div id="baOut"></div>
       <h3>🤖 Bots <small class="mut">(Spielgeld · Spot)</small></h3>
       <div class="seg" id="bType"><button data-v="elliott">🌊 Elliott</button><button data-v="channel" class="on">Channel</button><button data-v="grid">Grid</button></div>
       <p class="mut" id="bDesc" style="font-size:12px;margin:4px 0"></p>
@@ -1585,7 +1586,53 @@ function botStart(){if(syRO())return;{const gm=guardMsg();if(gm){toast(gm);retur
  AC.bots.push(bt);after();setTimeout(bgSync,500);toast((o.type==='channel'?'Channel':'Grid')+'-Bot gestartet')}
 function botSuggest(){const B=S.bars,n=Math.min(48,B.length);let lo=Infinity,hi=-Infinity;for(let i=B.length-n;i<B.length;i++){lo=Math.min(lo,B[i].l);hi=Math.max(hi,B[i].h)}const r=hi-lo;
  $('#bLow').value=nstr(lo+r*.15);$('#bHigh').value=nstr(hi-r*.15);$('#bStop').value=nstr(lo-r*.1);botUpd();toast('Kanal aus den letzten '+n+' Kerzen vorgeschlagen')}
-function renderBots(){const usd=num($('#bUsd').value);$('#bAmt').innerHTML=[10,25,50,100].map(v=>`<button data-a="${v}" class="${v===BT.amt&&!(usd>0)?'on':''}">${v} %<br><small>${money(AC.bal*v/100).replace(',00','')}</small></button>`).join('');$('#bAmt').style.opacity=usd>0?.4:1;
+/* ---------- 📊 Bot-Auswertung: Kennzahlen, Aufschlüsselung, Vorschläge ---------- */
+const BA=Object.assign({open:false,acc:'auto',days:90,bot:'all',ai:null,aiBusy:false},store('wdesk_ba')||{});BA.ai=null;BA.aiBusy=false;const baSave=()=>store('wdesk_ba',{open:BA.open,acc:BA.acc,days:BA.days,bot:BA.bot});
+const sessOf=t=>{const h=new Date(t).getUTCHours();return h<7?'Asien':h<13?'London':h<21?'New York':'Asien'};
+const exitOf=w=>{w=String(w||'').toLowerCase();return /einstand|break/.test(w)?'Einstand':/stop|sl\b/.test(w)?'Stop':/ziel|tp|take/.test(w)?'Ziel':/hand|manuell|von dir/.test(w)?'Von Hand':'Sonstiges'};
+function baStat(A){const n=A.length,w=A.filter(t=>t.pnl>0),gw=w.reduce((a,t)=>a+t.pnl,0),gl=-A.filter(t=>t.pnl<=0).reduce((a,t)=>a+t.pnl,0),Rs=A.map(t=>isFinite(t.R)?t.R:0);let c=0,pk=0,dd=0;A.forEach((t,i)=>{c+=Rs[i];pk=Math.max(pk,c);dd=Math.min(dd,c-pk)});
+ return{n,wr:n?w.length/n:0,pnl:A.reduce((a,t)=>a+t.pnl,0),avgR:n?Rs.reduce((a,b)=>a+b,0)/n:0,pf:gl>0?gw/gl:(gw>0?99:0),dd,sumR:c}}
+function baTrades(){const acc=BA.acc==='auto'?(BYm()?exAcc():'app'):BA.acc,from=Date.now()-BA.days*864e5;
+ return AC.hist.filter(t=>t.bot!=null&&!t.replay&&(t.t1||0)>=from&&(acc==='app'?!t.ex:t.ex===acc)&&(BA.bot==='all'||String(t.bot)===String(BA.bot))).sort((a,b)=>a.t1-b.t1)}
+function baGroup(A,key){const m={};A.forEach(t=>{const k=key(t);if(k==null||k==='')return;(m[k]=m[k]||[]).push(t)});return Object.entries(m).map(([k,v])=>({k,...baStat(v)}))}
+function baTable(title,G,order){if(!G.length)return'';if(order)G.sort((a,b)=>order.indexOf(a.k)-order.indexOf(b.k));const mx=Math.max(...G.map(g=>Math.abs(g.avgR)),.01);
+ return `<h5>${title}</h5><table><tr class="mut"><td></td><td class="n">Trades</td><td class="n">Treffer</td><td class="n">Ø R</td><td class="n">G/V</td></tr>${G.map(g=>`<tr><td>${g.k}<div class="br" style="width:${Math.max(4,Math.abs(g.avgR)/mx*100)}%;background:${g.avgR>=0?'var(--up)':'var(--dn)'}"></div></td><td class="n">${g.n}</td><td class="n">${pct(g.wr)}</td><td class="n ${g.avgR>=0?'ok':'bad'}">${fR(g.avgR)}</td><td class="n ${g.pnl>=0?'ok':'bad'}">${money(g.pnl)}</td></tr>`).join('')}</table>`}
+function baSug(A){const out=[],MIN=10;const W=baGroup(A,t=>t.wave?String(t.wave):null),T=baGroup(A,t=>t.tf||null),WT=baGroup(A,t=>t.wave&&t.tf?t.wave+'|'+t.tf:null),D=baGroup(A,t=>t.dir>0?'Long':'Short');
+ const bad=g=>g.n>=MIN&&g.avgR<-0.1&&g.pf<0.8,good=g=>g.n>=MIN&&g.avgR>0.2&&g.pf>1.3;
+ WT.forEach(g=>{const[w,tf]=g.k.split('|');if(bad(g))out.push({c:'r',t:`${WNAME[w]||'Welle '+w} auf ${tf}: ${g.n} Trades, Ø ${fR(g.avgR)}, PF ${ff(g.pf.toFixed(2))} → abschalten?`,act:{w,tf}});else if(good(g))out.push({c:'g',t:`${WNAME[w]||'Welle '+w} auf ${tf}: ${g.n} Trades, Ø ${fR(g.avgR)} → läuft gut`})});
+ W.forEach(g=>{if(bad(g)&&!out.some(o=>o.act&&o.act.w===g.k))out.push({c:'r',t:`${WNAME[g.k]||'Welle '+g.k} insgesamt: ${g.n} Trades, Ø ${fR(g.avgR)} → abschalten?`,act:{w:g.k}})});
+ T.forEach(g=>{if(bad(g))out.push({c:'r',t:`Zeiteinheit ${g.k}: ${g.n} Trades, Ø ${fR(g.avgR)} → abschalten?`,act:{tf:g.k}})});
+ D.forEach(g=>{if(bad(g))out.push({c:'r',t:`${g.k}-Trades: ${g.n} Trades, Ø ${fR(g.avgR)} → nur ${g.k==='Long'?'Short':'Long'} handeln?`,act:{dir:g.k==='Long'?-1:1}})});
+ return out}
+function baApply(act){const ids=new Set(baTrades().map(t=>String(t.bot))),L=AC.bots.filter(b=>b.type==='elliott'&&b.state!=='stopped'&&b.state!=='done'&&!b.replay&&ids.has(String(b.id)));if(!L.length){toast('Kein laufender Elliott-Bot betroffen');return}
+ const what=act.dir!=null?`nur noch ${act.dir>0?'Long':'Short'}`:[act.w?(WNAME[act.w]||'Welle '+act.w):'',act.tf?'auf '+act.tf:''].filter(Boolean).join(' ')+' abschalten';
+ if(!confirm(`${what} bei ${L.length} Bot${L.length>1?'s':''} (${L.map(b=>b.label).join(', ')})?`))return;let ch=0,skipN=0;
+ L.forEach(b=>{if(act.dir!=null){b.dir=act.dir>0?'long':'short';ch++;return}if(act.w&&!act.tf){if(b.waves&&b.waves[act.w]){if(Object.values(b.waves).filter(Boolean).length>1){b.waves[act.w]=false;ch++}}return}
+  if(act.tf&&!act.w){if(Array.isArray(b.tfs)&&b.tfs.includes(act.tf)&&b.tfs.length>1){b.tfs=b.tfs.filter(x=>x!==act.tf);ch++}return}
+  if(act.w&&act.tf){if(Array.isArray(b.tfs)&&b.tfs.length===1&&b.tfs[0]===act.tf&&b.waves&&b.waves[act.w]&&Object.values(b.waves).filter(Boolean).length>1){b.waves[act.w]=false;ch++}else if(Array.isArray(b.tfs)&&b.tfs.includes(act.tf))skipN++}});
+ after();if(L.some(b=>b.ex==='bybit'))bxCfg();toast((ch?`Übernommen bei ${ch} Bot${ch>1?'s':''}`:'Nichts geändert')+(skipN?` · ${skipN} Bot${skipN>1?'s laufen':' läuft'} auf mehreren Zeiteinheiten – dort geht „Welle X nur auf ${act.tf} aus“ nicht; Tipp: ${act.tf} als eigenen Bot ohne diese Welle starten`:''));renderBA()}
+function renderBA(){const el=$('#baOut');if(!el)return;const A=baTrades(),z=baStat(A);
+ const bots=[...new Set(AC.hist.filter(t=>t.bot!=null&&!t.replay).map(t=>String(t.bot)))].map(id=>{const b=AC.bots.find(x=>String(x.id)===id);return{id,l:b?b.label+(b.ex==='bybit'?' 🟠':''):'Bot '+id}});
+ let h=`<div class="card ba"><h4><span>📊 Bot-Auswertung</span><button id="baTg" style="font-size:12px">${BA.open?'▲ zu':'▼ öffnen'}</button></h4><div class="mut" style="font-size:12px">${z.n} Trades · <b class="${z.pnl>=0?'ok':'bad'}">${money(z.pnl)}</b> · Treffer ${z.n?pct(z.wr):'–'} · Ø ${z.n?fR(z.avgR):'–'}</div>`;
+ if(!BA.open){el.innerHTML=h+'</div>';$('#baTg').onclick=()=>{BA.open=true;baSave();renderBA()};return}
+ h+=`<div class="seg" style="margin:8px 0 4px">${[['auto','Aktuelles Konto'],['app','App-Demo'],['bybit','Bybit-Demo']].map(([k,t])=>`<button data-bac="${k}" class="${BA.acc===k?'on':''}">${t}</button>`).join('')}</div>
+  <div class="seg" style="margin:0 0 4px">${[30,90,3650].map(d=>`<button data-bad="${d}" class="${BA.days===d?'on':''}">${d===3650?'Alles':d+' T'}</button>`).join('')}</div>
+  <select id="baBot" class="tkSel" style="width:100%;margin:2px 0 6px"><option value="all">Alle Bots</option>${bots.map(b=>`<option value="${b.id}" ${String(BA.bot)===b.id?'selected':''}>${b.l}</option>`).join('')}</select>`;
+ if(!A.length){el.innerHTML=h+'<div class="mut" style="font-size:13px">Noch keine geschlossenen Bot-Trades in diesem Zeitraum.</div></div>';baBind();return}
+ const crv=(()=>{let c=0;const P=A.map(t=>[t.t1,c+=(isFinite(t.R)?t.R:0)]);P.unshift([A[0].t0||A[0].t1-1,0]);return eqSVG(P).replace(/\$/g,'').replace(/ – /,' R … ')})();
+ h+=`<div class="hsum">${[['G/V',money(z.pnl),z.pnl>=0?'ok':'bad'],['Treffer',pct(z.wr)],['Trades',z.n],['Ø R',fR(z.avgR),z.avgR>=0?'ok':'bad'],['Profit-Faktor',z.pf>=99?'∞':ff(z.pf.toFixed(2)),z.pf>=1?'ok':'bad'],['Max. Drawdown',fR(z.dd),'bad']].map(([a,b,c])=>`<div><span>${a}</span><b class="${c||''}">${b}</b></div>`).join('')}</div>${crv}<div class="mut" style="font-size:10.5px">Kurve = R aufsummiert</div>`;
+ const S2=baSug(A);h+=`<h5>Vorschläge</h5>`+(S2.length?S2.map((x,i)=>`<div class="sg ${x.c}">${x.c==='r'?'🔴':'🟢'} <span>${x.t}</span>${x.act?`<button data-baa="${i}">Übernehmen</button>`:''}</div>`).join(''):`<div class="mut" style="font-size:12px">⚪ ${z.n<10?'Zu wenig Daten für Vorschläge (ab 10 Trades je Gruppe).':'Nichts Auffälliges – keine Gruppe mit mind. 10 Trades ist klar schlecht oder klar gut.'}</div>`);
+ h+=baTable('Nach Welle',baGroup(A,t=>t.wave?(WNAME[t.wave]||'Welle '+t.wave):null),Object.values(WNAME))+baTable('Nach Zeiteinheit',baGroup(A,t=>t.tf||null),TFL)+baTable('Nach Richtung',baGroup(A,t=>t.dir>0?'Long':'Short'),['Long','Short'])+baTable('Nach Ausstieg',baGroup(A,t=>exitOf(t.why)),['Ziel','Einstand','Stop','Von Hand','Sonstiges'])+baTable('Nach Tageszeit (Start)',baGroup(A,t=>sessOf(t.t0||t.t1)),['Asien','London','New York']);
+ h+=`<div class="row" style="margin-top:8px"><button id="baAi" ${BA.aiBusy?'disabled':''}>${BA.aiBusy?'Claude denkt …':'🧠 Claude fragen'}</button><span class="mut" style="font-size:11px">zählt gegen dein Claude-Tageslimit</span></div>${BA.ai?`<div style="font-size:13px;white-space:pre-wrap;margin-top:6px;padding:8px;border-radius:8px;background:var(--inp)">${BA.ai.replace(/[<>&]/g,c=>({'<':'&lt;','>':'&gt;','&':'&amp;'}[c]))}</div>`:''}</div>`;
+ el.innerHTML=h;BA.sug=S2;baBind()}
+function baBind(){const el=$('#baOut');const t=$('#baTg');if(t)t.onclick=()=>{BA.open=!BA.open;baSave();renderBA()};
+ el.querySelectorAll('[data-bac]').forEach(b=>b.onclick=()=>{BA.acc=b.dataset.bac;baSave();renderBA()});el.querySelectorAll('[data-bad]').forEach(b=>b.onclick=()=>{BA.days=+b.dataset.bad;baSave();renderBA()});
+ const sb=$('#baBot');if(sb)sb.onchange=()=>{BA.bot=sb.value;baSave();renderBA()};el.querySelectorAll('[data-baa]').forEach(b=>b.onclick=()=>baApply(BA.sug[+b.dataset.baa].act));
+ const ai=$('#baAi');if(ai)ai.onclick=async()=>{if(!lvTokOK()){toast('Dafür erst am Server anmelden (Menü → Börse & Live-Konto)');return}const A=baTrades(),st=baStat(A),G=(k,f)=>baGroup(A,f).map(g=>({[k]:g.k,n:g.n,treffer:+g.wr.toFixed(2),avgR:+g.avgR.toFixed(2),pf:+Math.min(g.pf,99).toFixed(2),pnl:+g.pnl.toFixed(2)}));
+  const ctx={konto:BA.acc,tage:BA.days,gesamt:{trades:st.n,treffer:+st.wr.toFixed(2),avgR:+st.avgR.toFixed(2),pf:+Math.min(st.pf,99).toFixed(2),pnl:+st.pnl.toFixed(2),maxDD_R:+st.dd.toFixed(2)},welle:G('welle',t=>t.wave||null),zeiteinheit:G('tf',t=>t.tf||null),welle_tf:G('kombi',t=>t.wave&&t.tf?t.wave+' '+t.tf:null),richtung:G('richtung',t=>t.dir>0?'Long':'Short'),ausstieg:G('ausstieg',t=>exitOf(t.why)),session:G('session',t=>sessOf(t.t0||t.t1)),bots:AC.bots.filter(b=>b.type==='elliott'&&b.state==='run').map(b=>({name:b.label,tfs:b.tfs,wellen:Object.keys(b.waves||{}).filter(k=>b.waves[k]),richtung:b.dir,risiko:b.risk,hebel:b.lev}))};
+  BA.aiBusy=true;renderBA();try{const r=await lvApi('/ai/run',{kind:'bots',model:'std',ctx},120000);if(r.error)throw new Error(r.msg||r.error);BA.ai=r.text}catch(e){toast('Claude: '+(e.code==='notfound'?'Server ist noch alt':e.message))}finally{BA.aiBusy=false;renderBA()}}}
+
+function renderBots(){try{renderBA()}catch(e){console.error(e)}const usd=num($('#bUsd').value);$('#bAmt').innerHTML=[10,25,50,100].map(v=>`<button data-a="${v}" class="${v===BT.amt&&!(usd>0)?'on':''}">${v} %<br><small>${money(AC.bal*v/100).replace(',00','')}</small></button>`).join('');$('#bAmt').style.opacity=usd>0?.4:1;
  $('#bAmt').querySelectorAll('button').forEach(b=>b.onclick=()=>{BT.amt=+b.dataset.a;$('#bUsd').value='';renderBots()});$('#bUsd').oninput=()=>{const u=num($('#bUsd').value);$('#bAmt').style.opacity=u>0?.4:1;$('#bAmt').querySelectorAll('button').forEach(b=>b.classList.toggle('on',!(u>0)&&+b.dataset.a===BT.amt));botUpd()};segSet('#bType',BT.type);botUpd();
  const isAct=b=>b.state!=='stopped'&&b.state!=='done',all=AC.bots.slice().reverse(),nA=all.filter(isAct).length,nE=all.length-nA,list=all.filter(b=>LV.bots==='old'?!isAct(b):isAct(b));
  const svHint=nA&&!svAct()&&SV.on&&all.some(b=>isAct(b)&&!b.replay&&bgSym(b.key))?`<div class="mut" style="font-size:12px;margin:0 0 8px">☁️ Bots laufen gerade nur, solange die App offen ist. <a href="#" id="svSet">Server-Bots einrichten</a></div>`:'';
