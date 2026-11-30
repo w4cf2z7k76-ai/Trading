@@ -12,7 +12,7 @@
 //   ANTHROPIC_API_KEY  (Secret)  für die Claude-Analyse in der App (console.anthropic.com)
 //   ALLOWED_ORIGIN     (Text)    https://w4cf2z7k76-ai.github.io
 
-const VERSION = '3.1';
+const VERSION = '3.2';
 const HOSTS = { demo: 'https://api-demo.bybit.com', live: 'https://api.bybit.com' };
 const RECV = '10000';
 
@@ -852,6 +852,15 @@ async function bxSpotSell(env, p, q) {
   await bxCall(env, 'POST', '/v5/order/create', { category: 'spot', symbol: p.code, side: 'Sell', orderType: 'Market', qty: bxS(qq, p.step), marketUnit: 'baseCoin', orderLinkId: 'wh' + p.id + 's' + p.sv });
   if (qq >= rem - p.step / 2) p.sold = true; else await bxPlaceTPs(env, p, rem - qq);
 }
+// 📈 Kontostand jede Stunde merken (für die Equity-Kurve in der App), 1 Jahr
+async function eqRun(env) {
+  const KV = env.WDESK; if (!KV || !(env.BYBIT_DEMO_KEY && env.BYBIT_DEMO_SECRET)) return;
+  const now = Date.now(), last = +(await KV.get('eqh_t')) || 0; if (now - last < 55 * 6e4) return;
+  await KV.put('eqh_t', String(now));
+  const wal = await bxCall(env, 'GET', '/v5/account/wallet-balance', { accountType: 'UNIFIED' }); const a = (wal.list || [])[0] || {}, eq = bxNum(a.totalEquity, null); if (eq == null) return;
+  const L = (await KV.get('eqh', 'json')) || []; L.push([now, Math.round(eq * 100) / 100]); while (L.length > 9000) L.shift(); await KV.put('eqh', JSON.stringify(L));
+}
+
 // 📜 Verlauf direkt von Bybit (nur lesen): Orders, Ausführungen, Funding, geschlossene Positionen – in 7-Tage-Stücken
 async function bxHistQ(env, b) {
   if (!(env.BYBIT_DEMO_KEY && env.BYBIT_DEMO_SECRET)) throw new Error('Kein Bybit-Demo-Schlüssel auf dem Server');
@@ -1246,7 +1255,7 @@ async function repRun(env, opt = {}) {
 }
 
 export default {
-  async scheduled(event, env, ctx) { KENV = env; ctx.waitUntil(Promise.all([watchRun(env).catch(() => null), engRun(env).catch(() => null), bxRun(env).catch(() => null), repRun(env).catch(() => null)])); },
+  async scheduled(event, env, ctx) { KENV = env; ctx.waitUntil(Promise.all([watchRun(env).catch(() => null), engRun(env).catch(() => null), bxRun(env).catch(() => null), repRun(env).catch(() => null), eqRun(env).catch(() => null)])); },
   async fetch(req, env) {
     KENV = env;
     const h = cors(env, req);
@@ -1353,6 +1362,7 @@ export default {
         else if (op === 'unkill') { const t = Date.now(); Object.values(cfg.bots).forEach(o => { o.resumeT = t; }); if (cfg.lock) { cfg.lockSkip = cfg.lock.d; cfg.lock = null; } await saveCfg(); }
         else if (op === 'daylim') { const v = +b.pct; cfg.dayLim = isFinite(v) ? Math.max(0, Math.min(50, v)) : 3; await saveCfg(); }
         else if (op === 'hand') { try { const r = await bxHand(env, b); const { bx } = await bxLoad(KV); return json(h, { ...r, hist: bx.hist.slice(0, 100) }); } catch (e) { return json(h, { error: 'bybit', msg: e.message }, 400); } }
+        else if (op === 'eqh') { const L = (await KV.get('eqh', 'json')) || [], from = Date.now() - Math.max(1, Math.min(3650, +b.days || 30)) * 864e5, A = L.filter(x => x[0] >= from), st = Math.max(1, Math.ceil(A.length / 400)); return json(h, { ok: true, list: A.filter((_, i) => i % st === 0 || i === A.length - 1) }); }
         else if (op === 'hist') { try { return json(h, await bxHistQ(env, b)); } catch (e) { return json(h, { error: 'bybit', msg: e.message }, 400); } }
         else if (op !== 'state') return json(h, { error: 'notfound' }, 404);
         let ran = null; if (op !== 'state' && op !== 'resume' && op !== 'hand') ran = await bxRun(env).catch(e => ({ err: String(e.message || e) }));

@@ -157,6 +157,11 @@ button.danger{border-color:var(--dn);color:var(--dn)}
 .hsum{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;font-size:12px;margin:4px 0 8px}.hsum div{background:var(--inp);border-radius:8px;padding:6px}.hsum span{display:block;color:var(--mut);font-size:10.5px}.hsum b{font-size:14px}
 .hrow{display:flex;justify-content:space-between;gap:8px;padding:7px 0;border-bottom:1px solid var(--line);font-size:12.5px}.hrow small{color:var(--mut)}.hrow .r{text-align:right;white-space:nowrap}
 .cal{display:grid;grid-template-columns:repeat(7,1fr);gap:3px;font-size:11px}.cal .wd{text-align:center;color:var(--mut);font-size:10.5px}.cal .d{min-height:44px;border-radius:7px;padding:3px;background:var(--inp);display:flex;flex-direction:column;justify-content:space-between;cursor:pointer}.cal .d.e{background:none;cursor:default}.cal .d .n{color:var(--mut);font-size:10px}.cal .d b{font-size:10px;font-weight:600;text-align:right}.cal .d.p{background:rgba(38,166,154,.22)}.cal .d.l{background:rgba(239,83,80,.22)}.cal .d.sel{box-shadow:0 0 0 2px var(--txt) inset}.cal .d.td .n{color:var(--txt);font-weight:700}
+#mkTabs .seg{margin:0 0 6px}#mkTabs .seg button{font-size:12px;padding:6px 2px}.mkt{display:flex;gap:4px;overflow-x:auto;margin:0 0 6px;scrollbar-width:none}.mkt button{flex:none;font-size:12px;padding:5px 9px;border-radius:14px;white-space:nowrap}
+.mkr{display:flex;align-items:center;gap:6px;padding:8px 2px;border-bottom:1px solid var(--line);cursor:pointer;font-variant-numeric:tabular-nums}.mkr .st{flex:none;width:22px;font-size:16px;background:none;border:none;padding:0;color:#f0b90b}.mkr .nm{flex:1;min-width:0;font-size:13.5px}.mkr .nm small{display:block;color:var(--mut);font-size:10.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.mkr svg{flex:none}.mkr .px{flex:none;width:78px;text-align:right;font-size:13px}.mkr .ch{flex:none;width:64px;text-align:center;font-size:12px;font-weight:600;border-radius:6px;padding:5px 0;color:#fff}.mkr .ch.u{background:var(--up);color:#06130f}.mkr .ch.d{background:var(--dn)}.mkr.on{background:rgba(255,255,255,.05)}
+.mkh{display:flex;gap:6px;font-size:10.5px;color:var(--mut);padding:0 2px 3px;border-bottom:1px solid var(--line)}.mkh span:nth-child(1){flex:1;padding-left:28px}.mkh span:nth-child(2){width:78px;text-align:right}.mkh span:nth-child(3){width:64px;text-align:center}
+.as{font-variant-numeric:tabular-nums}.as .tot{font-size:26px;font-weight:700;margin:2px 0}.as .gr{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;font-size:12px;margin:8px 0}.as .gr div{background:var(--inp);border-radius:8px;padding:6px}.as .gr span{display:block;color:var(--mut);font-size:10.5px}
+.as .cr{display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--line);font-size:13px}.as .cr small{color:var(--mut)}.as .bar{height:4px;border-radius:2px;background:var(--acc,#58a6ff);margin-top:3px}
 </style>
 </head>
 <body>
@@ -380,9 +385,10 @@ button.danger{border-color:var(--dn);color:var(--dn)}
 <div class="modal" id="mInbox"><div class="box" style="width:min(96%,520px)"><h3>🔔 Mitteilungen</h3><div id="inbOut" style="max-height:62vh;overflow:auto"></div><div class="row"><button id="inbRead">✓ Alle gelesen</button><button id="inbClr">Löschen</button><button data-close class="on">Schließen</button></div></div></div>
 <div class="modal" id="mLive"><div class="box" style="width:min(96%,500px)"><h3>🔗 Börse & Live-Konto</h3><div id="lvOut"></div><div class="row"><button data-close class="on">Fertig</button></div></div></div>
 <div class="modal" id="mSym"><div class="box" style="width:min(96%,480px)">
-  <h3>🔎 Coin wählen</h3>
-  <input id="symQ" class="inp" style="width:100%;margin-bottom:6px" placeholder="Suchen, z. B. SOL" autocomplete="off" autocapitalize="characters">
-  <div id="symList" style="max-height:55vh;overflow-y:auto"></div>
+  <h3>📊 Märkte</h3>
+  <input id="symQ" class="inp" style="width:100%;margin-bottom:6px" placeholder="Suchen, z. B. SOL, Gold, Tesla" autocomplete="off" autocapitalize="characters">
+  <div id="mkTabs"></div>
+  <div id="symList" style="max-height:60vh;overflow-y:auto"></div>
   <div class="row"><button data-close>Abbrechen</button></div>
 </div></div>
 <div class="modal" id="mJr"><div class="box" style="width:min(96%,540px)">
@@ -2799,8 +2805,41 @@ $('#bMenu').onclick=()=>{renderMenu();$('#mMenu').classList.add('open')};
 
 /* ---------- Coin-Auswahl mit Suche ---------- */
 const actMark=y=>{const k='binance:'+y,b=AC.bots.filter(x=>x.key===k&&!x.replay&&x.state!=='stopped'&&x.state!=='done').length,p=AC.pos.filter(x=>x.key===k&&!x.replay).length;return (b?' 🤖'+b:'')+(p?' 📈'+p:'')};
+
+/* ---------- 📊 Märkte wie bei Bybit (Kurse/24h live von Bybit, Mini-Charts, Favoriten = meine Liste) ---------- */
+const MK=Object.assign({tab:'fav',cat:'lin'},store('wdesk_mk')||{},{tk:{lin:null,sp:null},ts:{lin:0,sp:0},busy:false,t:null});const mkSave=()=>store('wdesk_mk',{tab:MK.tab,cat:MK.cat});
+const SPK={};// Code → {ts, c:[closes]}
+async function mkLoad(cat,force){const c=cat||MK.cat;if(MK.busy||(!force&&Date.now()-MK.ts[c]<4000))return;MK.busy=true;try{const j=await getJ(`https://api.bybit.com/v5/market/tickers?category=${c==='sp'?'spot':'linear'}`);const m={};((j&&j.result&&j.result.list)||[]).forEach(x=>{if(/USDT$/.test(x.symbol))m[x.symbol]={p:+x.lastPrice,ch:+x.price24hPcnt*100,to:+x.turnover24h,fr:x.fundingRate!=null&&x.fundingRate!==''?+x.fundingRate:null}});MK.tk[c]=m;MK.ts[c]=Date.now()}catch(_){}finally{MK.busy=false}}
+async function spkLoad(code,cat){const k=cat+':'+code,c=SPK[k];if(c&&(c.busy||Date.now()-c.ts<5*6e4))return;SPK[k]={busy:true,ts:Date.now(),c:c?c.c:null};
+ try{const j=await getJ(`https://api.bybit.com/v5/market/kline?category=${cat==='sp'?'spot':'linear'}&symbol=${code}&interval=60&limit=24`);const L=((j&&j.result&&j.result.list)||[]).map(x=>+x[4]).reverse();SPK[k]={ts:Date.now(),c:L}}catch(_){SPK[k]={ts:Date.now(),c:null}}
+ const el=document.querySelector(`#symList [data-spk="${k}"]`);if(el)el.outerHTML=spkSVG(k)}
+function spkSVG(k){const c=SPK[k]&&SPK[k].c;if(!c||c.length<2)return `<svg data-spk="${k}" width="54" height="22"></svg>`;let lo=Math.min(...c),hi=Math.max(...c);if(hi===lo)hi=lo+1;const pts=c.map((v,i)=>`${(i/(c.length-1)*52+1).toFixed(1)},${(21-(v-lo)/(hi-lo)*20).toFixed(1)}`).join(' ');return `<svg data-spk="${k}" width="54" height="22"><polyline points="${pts}" fill="none" stroke="${c[c.length-1]>=c[0]?'var(--up)':'var(--dn)'}" stroke-width="1.4"/></svg>`}
+const fmtVol=v=>!fin(v)?'':v>=1e9?ff((v/1e9).toFixed(2))+' Mrd':v>=1e6?ff((v/1e6).toFixed(1))+' Mio':v>=1e3?ff((v/1e3).toFixed(0))+'k':ff(v.toFixed(0));
+function mkRows(){const cat=MK.cat,tk=MK.tk[cat]||{},myC={};Object.keys(BIN).forEach(y=>{const c=cat==='sp'?spCode(y):(isLin(y)?BIN[y]:null);if(c)myC[c]=y});
+ const meta={};if(BYL.lin)BYL.lin.forEach(([c,b,g])=>{meta['lin:'+c]={b,g}});if(BYL.sp)BYL.sp.forEach(([c,b])=>{meta['sp:'+c]={b,g:''}});
+ const all=Object.keys(tk).map(c=>({c,y:myC[c]||null,b:(meta[cat+':'+c]||{}).b||c.replace(/USDT$/,''),g:(meta[cat+':'+c]||{}).g||'',...tk[c]}));
+ const T=MK.tab;let L;
+ if(T==='fav'){L=Object.keys(myC).map(c=>({c,y:myC[c],b:myC[c],g:'',...(tk[c]||{})}))}
+ else if(T==='tf')L=all.filter(x=>x.g&&x.g!=='crypto'&&x.g!=='');
+ else L=all.filter(x=>!x.g||x.g==='crypto');
+ if(T==='up')L.sort((a,b)=>(b.ch||0)-(a.ch||0));else if(T==='dn')L.sort((a,b)=>(a.ch||0)-(b.ch||0));else if(T==='vol'||T==='all'||T==='tf')L.sort((a,b)=>(b.to||0)-(a.to||0));
+ if(T==='up'||T==='dn')L=L.filter(x=>(x.to||0)>2e5);return L.slice(0,T==='fav'?400:80)}
+function mkHTML(){const cat=MK.cat,ok=!!MK.tk[cat],L=mkRows();
+ const tabs=[['fav','⭐ Favoriten'],['all','Alle'],['up','🚀 Gewinner'],['dn','📉 Verlierer'],['vol','🔥 Volumen'],['tf','🛢 Rohstoffe & Aktien']];
+ $('#mkTabs').innerHTML=`<div class="seg"><button data-mkc="lin" class="${cat==='lin'?'on':''}">Futures</button><button data-mkc="sp" class="${cat==='sp'?'on':''}">Spot</button></div><div class="mkt">${tabs.filter(t=>cat==='lin'||t[0]!=='tf').map(([k,t])=>`<button data-mkt="${k}" class="${MK.tab===k?'on':''}">${t}</button>`).join('')}</div>`;
+ $('#mkTabs').querySelectorAll('[data-mkc]').forEach(b=>b.onclick=()=>{MK.cat=b.dataset.mkc;if(MK.cat==='sp'&&MK.tab==='tf')MK.tab='all';mkSave();mkLoad(MK.cat).then(()=>renderSymList());renderSymList()});
+ $('#mkTabs').querySelectorAll('[data-mkt]').forEach(b=>b.onclick=()=>{MK.tab=b.dataset.mkt;mkSave();$('#symList').scrollTop=0;renderSymList()});
+ if(!ok)return '<div class="mut" style="padding:10px 2px">Lade Kurse von Bybit …</div>';
+ if(!L.length)return `<div class="mut" style="padding:10px 2px">${MK.tab==='fav'?'Noch keine Favoriten – oben suchen oder bei „Alle“ auf ☆ tippen.':'Nichts gefunden'}</div>`;
+ return `<div class="mkh"><span>Name / Vol 24h</span><span>Kurs</span><span>24h</span></div>`+L.map((x,i)=>{const k=cat+':'+x.c,on=!S.custom&&x.y&&x.y===S.sym,nm=x.y?(TFG[x.y]==='forex'?x.y:x.y.replace(/\/USDT?$/,'')):(x.c==='XAUTUSDT'?'XAUT (Gold)':x.b);if(i<30)setTimeout(()=>spkLoad(x.c,cat),20+i*40);
+  return `<div class="mkr ${on?'on':''}" data-mkr="${x.c}" ${x.y?`data-y="${x.y}"`:''}><button class="st" data-mks="${x.c}">${x.y?'⭐':'☆'}</button><div class="nm">${nm}${x.y?actMark(x.y):''}<small>${fin(x.to)?'Vol $'+fmtVol(x.to):''}${cat==='lin'&&x.fr!=null?' · FR '+ff((x.fr*100).toFixed(4))+' %':''}</small></div>${spkSVG(k)}<div class="px">${fin(x.p)?fmt(x.p):'–'}</div><div class="ch ${(x.ch||0)>=0?'u':'d'}">${fin(x.ch)?((x.ch>=0?'+':'')+ff(x.ch.toFixed(2))+' %'):'–'}</div></div>`}).join('')}
+function mkEntry(code){const cat=MK.cat,L=BYL.lin?BYL.lin.find(x=>x[0]===code):null,P=BYL.sp?BYL.sp.find(x=>x[0]===code):null;if(!L&&!P)return cat==='sp'?{c:code,b:code.replace(/USDT$/,''),g:'',lin:null,sp:code}:{c:code,b:code.replace(/USDT$/,''),g:'',lin:code,sp:null};return{c:code,b:(L||P)[1],g:L?L[2]||'':'',lin:L?code:null,sp:P?code:null}}
+function mkBind(){const el=$('#symList'),pick=v=>{$('#mSym').classList.remove('open');const s=$('#sym');buildSym();s.value=v;s.onchange({target:s})};
+ el.querySelectorAll('[data-mks]').forEach(b=>b.onclick=e=>{e.stopPropagation();const r=b.closest('[data-mkr]'),y=r.dataset.y;if(y){if(mysDel(y)){buildSym();toast(y+' aus Favoriten entfernt');renderSymList()}}else{const n=mysAdd(mkEntry(b.dataset.mks));buildSym();toast(n+' zu Favoriten');renderSymList()}});
+ el.querySelectorAll('[data-mkr]').forEach(r=>r.onclick=()=>{let y=r.dataset.y;if(!y){y=mysAdd(mkEntry(r.dataset.mkr));toast(y+' zu Favoriten hinzugefügt')}pick(y)})}
+function mkTimer(){clearInterval(MK.t);MK.t=setInterval(()=>{if(!$('#mSym').classList.contains('open')){clearInterval(MK.t);return}if(($('#symQ').value||'').trim()||SYE)return;mkLoad(MK.cat).then(()=>{if(!($('#symQ').value||'').trim()&&!SYE){const st=$('#symList').scrollTop;renderSymList();$('#symList').scrollTop=st}})},5000)}
 let SYE=false;
-function renderSymList(){const q=($('#symQ').value||'').trim().toUpperCase(),c=S.csvMem||store('wdesk_csvdata');
+function renderSymList(){if(!($('#symQ').value||'').trim()&&!SYE){$('#mkTabs').style.display='';$('#symList').innerHTML=mkHTML()+`<div style="margin-top:8px"><button id="symEd" style="padding:7px 10px">✏️ Liste bearbeiten</button>${(()=>{const c=S.csvMem||store('wdesk_csvdata');return c?` <button data-s="__csv" style="padding:7px 10px">📄 ${c.name}</button>`:''})()}</div>`;mkBind();const ed=$('#symEd');if(ed)ed.onclick=()=>{SYE=true;renderSymList()};const cv=$('#symList [data-s=__csv]');if(cv)cv.onclick=()=>{$('#mSym').classList.remove('open');const s=$('#sym');buildSym();s.value='__csv';s.onchange({target:s})};return}$('#mkTabs').style.display='none';const q=($('#symQ').value||'').trim().toUpperCase(),c=S.csvMem||store('wdesk_csvdata');
  const al=q.length>=3?Object.entries(SYAL).filter(([k])=>k.startsWith(q)).flatMap(([,v])=>v):[],ks=Object.keys(SYMS).filter(k=>!q||k.toUpperCase().includes(q)||al.some(a=>(BIN[k]||'').startsWith(a))),tagFS=k=>BIN[k]?` <small class="mut">${isLin(k)?'F':''}${isLin(k)&&spCode(k)?'+':''}${spCode(k)?'S':''}</small>`:'',btn=k=>`<button data-s="${k}" class="${!S.custom&&k===S.sym?'on':''}" style="text-align:left;padding:9px 8px">${SYE?'✕ ':''}${TFG[k]==='forex'?k:k.replace(/\/USDT?$/,'')}${BIN[k]?'':' <small class="mut">Demo</small>'}${SYE?'':tagFS(k)}<small>${actMark(k)}</small></button>`;
  const G=[['Krypto (USDT)',k=>BIN[k]&&!TFG[k]],['🛢 Rohstoffe',k=>TFG[k]==='rohstoff'],['📈 Aktien & ETFs',k=>TFG[k]==='aktie'],['💱 Devisen',k=>TFG[k]==='forex'],['Demo',k=>!BIN[k]]];
  let h='';G.forEach(([t,f])=>{const a=ks.filter(f);if(a.length)h+=`<div class="mut" style="font-size:12px;margin:10px 0 4px">${t}${t.startsWith('Krypto')?' · '+(XS.src==='bybit'?'Bybit Perpetual':'Binance'):''}</div><div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px">${a.map(btn).join('')}</div>`});
@@ -2814,7 +2853,7 @@ function renderSymList(){const q=($('#symQ').value||'').trim().toUpperCase(),c=S
  $('#symList').querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>{if(SYE&&b.dataset.s!=='__csv'){if(mysDel(b.dataset.s)){buildSym();renderSymList()}return}pick(b.dataset.s)});
  $('#symList').querySelectorAll('[data-add]').forEach(b=>b.onclick=()=>{const n=mysAdd(fd[+b.dataset.add]);toast(n+' ist jetzt in deiner Liste');pick(n)});
  const ed=$('#symEd');if(ed)ed.onclick=()=>{SYE=!SYE;renderSymList()}}
-$('#symBtn').onclick=()=>{$('#symQ').value='';SYE=false;renderSymList();if(!BYL.lin||Date.now()-BYL.ts>6*36e5)bylLoad().then(()=>{if($('#mSym').classList.contains('open'))renderSymList()});$('#mSym').classList.add('open')};$('#symQ').oninput=renderSymList;
+$('#symBtn').onclick=()=>{$('#symQ').value='';SYE=false;renderSymList();mkLoad(MK.cat,true).then(()=>{if($('#mSym').classList.contains('open'))renderSymList()});mkTimer();if(!BYL.lin||Date.now()-BYL.ts>6*36e5)bylLoad().then(()=>{if($('#mSym').classList.contains('open'))renderSymList()});$('#mSym').classList.add('open')};$('#symQ').oninput=renderSymList;
 
 /* ---------- Kerzen-Cache & Setup-Erkennung (Watchlist + Scanner) ---------- */
 const KC={};
@@ -3324,6 +3363,31 @@ function renderPanel(){if(S.bg)return;for(const k in PCK)delete PCK[k];
   {const vb=$('#pnVis');if(vb)vb.onclick=visOpen;const pb=$('#pnPanic');if(pb)pb.onclick=()=>{if(BY)acBxPanic(m);else panic(m)}}}
  else if(S.tab==='bots')renderBots()}
 
+/* ---------- 💼 Assets wie bei Bybit: Gesamtwert, heute, Equity-Kurve, Margin, Coins ---------- */
+const AS=Object.assign({days:30},store('wdesk_as')||{});const EQH={};
+function eqGet(days){const k=days,c=EQH[k];if(c&&(c.busy||Date.now()-c.ts<5*6e4))return c;const n=EQH[k]={busy:true,ts:Date.now(),list:c?c.list:null};
+ lvApi('/bx/eqh',{days},20000).then(r=>{n.list=r.list||[]}).catch(e=>{n.err=e.code==='notfound'?'Server wird gerade erneuert – gleich nochmal öffnen':e.message;n.list=n.list||[]}).finally(()=>{n.busy=false;n.ts=Date.now();renderAcct()});return n}
+function eqSVG(P){if(!P||P.length<2)return '';const W=340,H=96,t0=P[0][0],t1=P[P.length-1][0]||t0+1;let lo=Infinity,hi=-Infinity;P.forEach(p=>{lo=Math.min(lo,p[1]);hi=Math.max(hi,p[1])});if(hi-lo<1e-9){hi+=1;lo-=1}const pad=(hi-lo)*.08;lo-=pad;hi+=pad;
+ const X=t=>(t-t0)/Math.max(1,t1-t0)*(W-2)+1,Y=v=>H-2-(v-lo)/(hi-lo)*(H-4),pts=P.map(p=>X(p[0]).toFixed(1)+','+Y(p[1]).toFixed(1)).join(' '),up=P[P.length-1][1]>=P[0][1],col=up?'var(--up)':'var(--dn)';
+ return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:${H}px;display:block"><polygon points="1,${H} ${pts} ${W-1},${H}" fill="${col}" opacity=".13"/><polyline points="${pts}" fill="none" stroke="${col}" stroke-width="1.8"/></svg><div class="row mut" style="justify-content:space-between;font-size:10.5px;margin:0"><span>${new Date(t0).toLocaleDateString('de-DE',{day:'2-digit',month:'2-digit'})}</span><span>${money(lo+pad)} – ${money(hi-pad)}</span><span>jetzt</span></div>`}
+function assetsHTML(BY){const now=Date.now(),d0=new Date().setHours(0,0,0,0);let tot,today=null,todayP=null,used=null,free=null,upl=0,coins=[],P=null,note='';
+ if(BY){const W=LVD.w||{};tot=BXS&&BXS.equity!=null?BXS.equity:+W.totalEquity||null;const dy=BXS&&BXS.day;if(dy&&dy.eq0&&tot!=null){today=tot-dy.eq0;todayP=today/dy.eq0}
+  upl=+W.totalPerpUPL||((BXS&&BXS.pos)||[]).reduce((a,p)=>a+(+p.upnl||0),0);used=W.totalInitialMargin!=null?+W.totalInitialMargin:null;free=BXS&&BXS.avail!=null?BXS.avail:+W.totalAvailableBalance||null;
+  coins=(W.coin||[]).filter(c=>+c.usdValue>0.01||+c.walletBalance>0).map(c=>({c:c.coin,q:+c.walletBalance,v:+c.usdValue||+c.equity||0}));
+  const e=eqGet(AS.days);P=(e.list||[]).map(x=>[x[0],x[1]]);if(tot!=null)P.push([now,tot]);if(P.length<3)note=e.list?'Die Kurve wächst ab jetzt: dein Server merkt sich jede Stunde den Kontostand.':'Lade Verlauf …';if(e.err)note=e.err}
+ else{const cur=AC.pos.filter(mine);upl=cur.reduce((a,p)=>a+upnl(p),0);tot=AC.bal+upl;used=used0();free=avail();const H=AC.hist.filter(t=>t.ex!=='bybit'&&!t.replay&&t.t1).sort((a,b)=>a.t1-b.t1);
+  const td=H.filter(t=>t.t1>=d0).reduce((a,t)=>a+t.pnl,0)+upl;today=td;todayP=td/(tot-td||1);
+  let c=AC.start;const S0=[[H.length?Math.min(H[0].t0||H[0].t1,H[0].t1)-1:now-864e5,c]];H.forEach(t=>{c+=t.pnl;S0.push([t.t1,c])});S0.push([now,tot]);const from=now-AS.days*864e5;P=S0.filter(p=>p[0]>=from);if(P.length&&P[0][0]>from){const prev=S0.filter(p=>p[0]<from).pop();if(prev)P.unshift([from,prev[1]])}
+  coins=[{c:'USDT',q:AC.bal-used0(),v:AC.bal-used0()}];AC.pos.filter(p=>mine(p)&&pmode(p)==='spot').forEach(p=>coins.push({c:(p.label||'').split('/')[0],q:p.qty,v:p.qty*lastP()}))}
+ const sumC=coins.reduce((a,c)=>a+c.v,0)||1;coins.sort((a,b)=>b.v-a.v);
+ return `<div class="card as"><h4><span>💼 Assets ${BY?'· Bybit Demo':'· Spielgeld'}</span></h4><div class="mut" style="font-size:11.5px">Gesamtwert (USD)</div><div class="tot">${tot!=null?money(tot):'…'}</div>
+  ${today!=null?`<div style="font-size:13px">Heute <b class="${today>=0?'ok':'bad'}">${today>=0?'+':''}${money(today)} (${today>=0?'+':''}${ff((todayP*100).toFixed(2))} %)</b></div>`:''}
+  <div class="gr"><div><span>Offener G/V</span><b class="${upl>=0?'ok':'bad'}">${upl>=0?'+':''}${money(upl)}</b></div><div><span>Belegte Margin</span><b>${used!=null?money(used):'–'}</b></div><div><span>Frei</span><b>${free!=null?money(free):'–'}</b></div></div>
+  <div class="seg" style="margin:4px 0">${[7,30,90,3650].map(d=>`<button data-asd="${d}" class="${AS.days===d?'on':''}">${d===3650?'Alles':d+' T'}</button>`).join('')}</div>
+  ${eqSVG(P)}${note?`<div class="mut" style="font-size:11px;margin-top:4px">${note}</div>`:''}
+  ${coins.length?`<div style="font-size:12px;margin-top:8px" class="mut">Guthaben</div>`+coins.slice(0,12).map(c=>`<div class="cr"><div><b>${c.c}</b><br><small>${ff(+(+c.q).toPrecision(6))}</small></div><div style="text-align:right;min-width:110px">${money(c.v)}<br><small>${ff((c.v/sumC*100).toFixed(1))} %</small><div class="bar" style="width:${Math.max(2,c.v/sumC*100)}%;margin-left:auto"></div></div></div>`).join(''):''}</div>`}
+function used0(){try{return used()}catch(_){return 0}}
+
 /* account modal */
 function acOpen(){$('#mAcct').classList.add('open');renderAcct()}
 let resetArm=0;
@@ -3337,10 +3401,11 @@ function renderAcct(){if(S.bg)return;if(!$('#mAcct').classList.contains('open'))
  const cur=AC.pos.filter(mine),un=cur.reduce((s,p)=>s+upnl(p),0)+AC.bots.filter(b=>mine(b)&&b.state!=='stopped'&&b.state!=='done').reduce((s,b)=>s+botUnreal(b),0),gain=(AC.bal-AC.start)/AC.start;
  let h;if(BY){const e=BXS&&BXS.equity,dy=BXS&&BXS.day,up=((BXS&&BXS.pos)||[]).reduce((a,p)=>a+(+p.upnl||0),0),td=dy&&dy.eq0&&e!=null?e-dy.eq0:null;
   h=`<div class="card">${e==null?'<div class="mut">Bybit-Konto lädt …</div>':`<table><tr><td>Kontostand</td><td><b>${money(e)}</b></td></tr><tr><td>Frei verfügbar</td><td>${money(BXS.avail!=null?BXS.avail:e)}</td></tr><tr><td>Offener G/V (alle)</td><td class="${up>=0?'ok':'bad'}">${money(up)}</td></tr>${td!=null?`<tr><td>Heute</td><td class="${td>=0?'ok':'bad'}">${money(td)} (${td>=0?'+':''}${(td/dy.eq0*100).toFixed(2).replace('.',',')} %)</td></tr>`:''}</table>${dy&&dy.lock?'<div class="bad" style="font-size:12px">🛑 Tagesverlust-Grenze erreicht – gesperrt bis Mitternacht</div>':''}`}
-  <div class="row"><button id="acNew" class="on">+ Neue Order</button><button id="acPanic" class="danger">🚨 Alles bei Bybit schließen</button></div></div>`}
+  <div class="row"><button id="acNew" class="on">+ Neue Order</button><button id="acPanic" class="danger">🚨 Alles bei Bybit schließen</button></div></div>`;if(LIVE.mode==='bdemo'&&lvTokOK()&&(!LVD.w||Date.now()-LVD.ts>30000))lvRefresh(true)}
  else h=`<div class="card"><table><tr><td>Kontostand</td><td><b>${money(AC.bal)}</b></td></tr><tr><td>Frei verfügbar</td><td>${money(avail())}</td></tr><tr><td>Offener G/V (${S.custom||S.sym})</td><td class="${un>=0?'ok':'bad'}">${money(un)}</td></tr>
  <tr><td>Seit Start (${money(AC.start)})</td><td class="${gain>=0?'ok':'bad'}">${gain>=0?'+':''}${pct(gain)}</td></tr></table>
  <div class="row"><button id="acNew" class="on">+ Neue Order</button><button id="acPanic" class="danger">🚨 Alles schließen</button></div></div>`;
+ h=assetsHTML(BY)+h;
  if(BY){const hd=bxHandHTML('fut')+bxHandHTML('spot'),bp=((BXS&&BXS.pos)||[]).filter(p=>!p.hand),n=((BXS&&BXS.hand)||[]).length+bp.length;h+=`<div class="card"><h4><span>Offene Positionen bei Bybit (${n})</span></h4>${hd}${bp.map(p=>`<div class="pos" style="border-color:#ffb347">🤖 ${p.dir>0?'<b class="ok">Long</b>':'<b class="bad">Short</b>'} ${p.label} ${ff(p.size)} @ ${fmt(p.entry)} · Stop ${p.sl?fmt(p.sl):'–'} · <span class="${p.upnl>=0?'ok':'bad'}">${money(p.upnl)}</span>${capHTML({qty:p.size,entry:p.entry,lev:p.lev,open:true,up:+p.upnl})}</div>`).join('')}${n?'':'<div class="mut" style="font-size:13px">Keine</div>'}</div>`}
  else{h+=`<div class="card"><h4><span>Offene Positionen (${AC.pos.length})</span></h4>`;if(!AC.pos.length)h+='<div class="mut" style="font-size:13px">Keine</div>';AC.pos.forEach(p=>h+=posHTML(p));h+='</div>'}
  if(!BY&&AC.ord.length){h+=`<div class="card"><h4><span>Offene Orders (${AC.ord.length})</span></h4>`;AC.ord.forEach(o=>h+=ordHTML(o));h+='</div>'}
@@ -3353,7 +3418,7 @@ function renderAcct(){if(S.bg)return;if(!$('#mAcct').classList.contains('open'))
  h+=`</table><div class="mut" style="font-size:11px;margin-top:4px">Trade antippen → Tagebuch mit Bildern und Notiz.</div></div>`+(BY?'':statHTML()+kellyHTML())+(BY?'':`<div class="card"><h4><span>Konto</span></h4><div class="row">Startkapital <select id="acStart">${[1000,5000,10000,50000,100000].map(v=>`<option value="${v}" ${v===AC.start?'selected':''}>${money(v)}</option>`).join('')}</select></div>
  <div class="row">Gebühr je Seite <select id="acFee">${[[0,'0 %'],[.0002,'0,02 % (Maker)'],[.0004,'0,04 % (Taker)'],[.001,'0,1 % (Spot)']].map(([v,l])=>`<option value="${v}" ${v===AC.fee?'selected':''}>${l}</option>`).join('')}</select></div>
  <button id="acReset" class="danger">Konto zurücksetzen</button></div>`);
- el.innerHTML=h;bindPos(el);if(BY)bxHandBind(el);el.querySelectorAll('[data-jr]').forEach(tr=>tr.onclick=()=>{const t=AC.hist.find(x=>String(x.id)===tr.dataset.jr);if(t)jrOpen(t)});el.querySelectorAll('#sgC button').forEach(b=>b.onclick=()=>{SG=b.dataset.g;renderAcct()});
+ el.innerHTML=h;bindPos(el);if(BY)bxHandBind(el);pcBind(el);el.querySelectorAll('[data-asd]').forEach(b=>b.onclick=()=>{AS.days=+b.dataset.asd;store('wdesk_as',{days:AS.days});renderAcct()});el.querySelectorAll('[data-jr]').forEach(tr=>tr.onclick=()=>{const t=AC.hist.find(x=>String(x.id)===tr.dataset.jr);if(t)jrOpen(t)});el.querySelectorAll('#sgC button').forEach(b=>b.onclick=()=>{SG=b.dataset.g;renderAcct()});
  $('#acNew').onclick=()=>{$('#mAcct').classList.remove('open');tkOpen(false)};$('#acPanic').onclick=()=>{if(BY){acBxPanic();return}panic()};
  if(!BY){$('#acFee').onchange=e=>{AC.fee=+e.target.value;saveAcct()};$('#acStart').onchange=e=>{toast('Wird beim Zurücksetzen übernommen');AC._ns=+e.target.value};
  $('#acReset').onclick=()=>{if(Date.now()-resetArm<2500){const ns=AC._ns||AC.start;Object.assign(AC,{bal:ns,start:ns,pos:[],ord:[],hist:[],bots:[]});delete AC._ns;shotClear().catch(()=>{});after();toast('Konto zurückgesetzt')}else{resetArm=Date.now();toast('Nochmal tippen: Positionen, Bots und Journal werden gelöscht')}}}
