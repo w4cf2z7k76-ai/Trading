@@ -12,7 +12,7 @@
 //   ANTHROPIC_API_KEY  (Secret)  für die Claude-Analyse in der App (console.anthropic.com)
 //   ALLOWED_ORIGIN     (Text)    https://w4cf2z7k76-ai.github.io
 
-const VERSION = '3.2';
+const VERSION = '3.3';
 const HOSTS = { demo: 'https://api-demo.bybit.com', live: 'https://api.bybit.com' };
 const RECV = '10000';
 
@@ -118,7 +118,7 @@ async function sendPush(env, sub, msg) {
   return { status: r.status, txt };
 }
 async function pushAll(env, msg, skipAlive) {
-  const KV = env.WDESK; const subs = (await KV.get('subs', 'json')) || []; if (!subs.length) return { sent: 0 };
+  const KV = env.__KV0 || env.WDESK; const subs = (await KV.get('subs', 'json')) || []; if (!subs.length) return { sent: 0 };
   const alive = skipAlive ? ((await KV.get('alive', 'json')) || {}) : {}; const keep = [], res = []; let sent = 0, gone = false;
   for (const s of subs) {
     const host = (() => { try { return new URL(s.endpoint).host; } catch (_) { return '?'; } })();
@@ -648,11 +648,21 @@ const bxRnd = (x, s, dir) => +((dir > 0 ? Math.ceil(x / s - 1e-9) : dir < 0 ? Ma
 const bxS = (x, s) => x.toFixed(bxDec(s));
 const bxMoney = v => (v < 0 ? '-' : '+') + '$' + new Intl.NumberFormat('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Math.abs(v));
 async function bxCall(env, method, path, params) {
-  const r = await bybit(env, 'demo', method, path, params); const b = r.body || {};
+  const r = await bybit(env, env.__live ? 'live' : 'demo', method, path, params); const b = r.body || {};
   if (r.status !== 200 || b.retCode !== 0) { const e = new Error((b.retMsg || b.msg || b.error || 'Fehler') + (b.retCode != null ? ` (${b.retCode})` : '')); e.code = b.retCode; throw e; }
   return b.result || {};
 }
 const BXI = {};
+// 🔴 Bybit LIVE: eigenes Konto (Schlüssel BYBIT_KEY/BYBIT_SECRET), eigener Speicher (Präfix L:), feste Grenzen
+const LIVE_CAP = { usd: 100, lev: 5, pos: 2, day: 3 };
+const liveOn = env => String(env.LIVE_TRADING || '').trim().toLowerCase() === 'ja';
+const liveLim = cfg => { const l = cfg.lim || {}, m = (k, v) => Math.max(k === 'lev' ? 1 : 0.01, Math.min(LIVE_CAP[k], isFinite(+v) && +v > 0 ? +v : LIVE_CAP[k])); return { usd: m('usd', l.usd), lev: Math.floor(m('lev', l.lev)), pos: Math.floor(m('pos', l.pos)), day: Math.min(LIVE_CAP.day, cfg.dayLim == null ? LIVE_CAP.day : Math.max(0.5, cfg.dayLim)) }; };
+const lvTxt = t => String(t || '').replace(/🟠 Bybit Demo/g, '🔴 Bybit LIVE').replace(/Bybit[- ]Demo/g, 'Bybit LIVE');
+function liveEnv(env) {
+  if (env.__live) return env; const K = env.WDESK, P = 'L:';
+  const KV = K ? { get: (k, t) => K.get(P + k, t), put: (k, v, o) => K.put(P + k, v, o), delete: k => K.delete(P + k) } : null;
+  return Object.assign(Object.create(env), { __live: true, __KV0: K, WDESK: KV, BYBIT_DEMO_KEY: env.BYBIT_KEY, BYBIT_DEMO_SECRET: env.BYBIT_SECRET });
+}
 async function bxInstr(env, code) {
   if (BXI[code]) return BXI[code];
   const r = await bxCall(env, 'GET', '/v5/market/instruments-info', { category: 'linear', symbol: code }); const x = (r.list || [])[0];
@@ -674,7 +684,7 @@ async function bxLoad(KV) {
   return { bx, cfg: c };
 }
 const bxPaused = (bx, cfg, id) => { const s = bx.bots[id], c = cfg.bots[id]; return !!(s && s.paused && !(c && c.resumeT > s.pausedT)); };
-async function bxPush(env, title, body, sym) { try { await pushAll(env, { title, body, tag: 'bx-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6), nav: { sym, tab: 'bots' } }, false); } catch (_) {} }
+async function bxPush(env, title, body, sym) { if (env.__live) { title = lvTxt(title); body = lvTxt(body); } try { await pushAll(env, { title, body, tag: 'bx-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6), nav: { sym, tab: 'bots' } }, false); } catch (_) {} }
 function bxPause(bx, id, why, now) { const s = bx.bots[id] || (bx.bots[id] = {}); s.paused = why; s.pausedT = now; }
 // Position bei Bybit schließen (Orders weg, Rest per Market reduce-only)
 async function bxClose(env, p, x, why) {
@@ -891,6 +901,15 @@ async function bxHand(env, b, opt = {}) {
   const { bx } = await bxLoad(KV), now = opt.now || Date.now(), ev = [], res = { ok: true };
   const find = () => bx.pos.find(q => q.id === +b.id || (b.code && q.code === b.code && (q.mode || 'fut') === (b.mode || 'fut')));
   const op = b.op;
+  if (env.__live && op === 'open') { // Sperren + Grenzen für echtes Geld
+    if (!liveOn(env)) throw new Error('Live-Handel ist auf dem Server gesperrt – in Cloudflare das Secret LIVE_TRADING = ja eintragen');
+    const L = liveLim((await KV.get('bxcfg', 'json')) || {}), px = b.type === 'market' ? +b.ref : +b.price, val = (+b.qty) * px;
+    if (!(val > 0)) throw new Error('Positionswert unklar – Order nicht gesendet');
+    if (val > L.usd * 1.001) throw new Error(`Live-Grenze: max. $${L.usd} Positionswert pro Trade (diese Order: $${val.toFixed(2)})`);
+    if (b.mode !== 'spot' && (+b.lev || 1) > L.lev) throw new Error(`Live-Grenze: max. ${L.lev}× Hebel`);
+    if (b.mode !== 'spot' && !isFinite(+b.sl)) throw new Error('Live: Stop-Loss ist Pflicht');
+    if (bx.pos.filter(q => q.kind === 'hand').length >= L.pos) throw new Error(`Live-Grenze: max. ${L.pos} offene Live-Positionen/Orders`);
+  }
   if (op === 'open') { const cfg0 = await KV.get('bxcfg', 'json') || {}; if (bxLocked(cfg0, now)) throw new Error(`Tagesverlust-Grenze erreicht (−${String(cfg0.lock.loss).replace('.', ',')} %) – neue Orders erst ab Mitternacht wieder möglich`); }
   if (op === 'open') {
     const code = String(b.code || ''), mode = b.mode === 'spot' ? 'spot' : 'fut', dir = mode === 'spot' ? 1 : (+b.dir < 0 ? -1 : 1);
@@ -1255,7 +1274,7 @@ async function repRun(env, opt = {}) {
 }
 
 export default {
-  async scheduled(event, env, ctx) { KENV = env; ctx.waitUntil(Promise.all([watchRun(env).catch(() => null), engRun(env).catch(() => null), bxRun(env).catch(() => null), repRun(env).catch(() => null), eqRun(env).catch(() => null)])); },
+  async scheduled(event, env, ctx) { KENV = env; ctx.waitUntil(Promise.all([watchRun(env).catch(() => null), engRun(env).catch(() => null), bxRun(env).catch(() => null), repRun(env).catch(() => null), eqRun(env).catch(() => null), ...(env.BYBIT_KEY && env.BYBIT_SECRET && env.WDESK ? [bxRun(liveEnv(env)).catch(() => null), eqRun(liveEnv(env)).catch(() => null)] : [])])); },
   async fetch(req, env) {
     KENV = env;
     const h = cors(env, req);
@@ -1348,6 +1367,7 @@ export default {
 
       // ---- 🟠 Bybit-Demo-Bots ----
       if (url.pathname.startsWith('/bx/') && req.method === 'POST') {
+        { const b0 = await req.clone().json().catch(() => ({})); if (b0.acc === 'live') { const op0 = url.pathname.slice(4); if (!['state', 'hand', 'hist', 'eqh', 'daylim', 'lim'].includes(op0)) return json(h, { error: 'bybit', msg: 'Im Live-Konto nicht möglich (Bots laufen nur im Demo)' }, 400); if (!(env.BYBIT_KEY && env.BYBIT_SECRET)) return json(h, { error: 'bybit', msg: 'Kein Live-Schlüssel auf dem Server (BYBIT_KEY / BYBIT_SECRET)' }, 400); env = liveEnv(env); } }
         const KV = env.WDESK; if (!KV) return json(h, { error: 'nokv', msg: 'Speicher (KV) fehlt' }, 400);
         const b = await req.json().catch(() => ({})), op = url.pathname.slice(4);
         const cfg = (await KV.get('bxcfg', 'json')) || { bots: {}, map: {} }; cfg.bots = cfg.bots || {}; cfg.map = cfg.map || {};
@@ -1360,14 +1380,15 @@ export default {
         else if (op === 'resume') { const o = cfg.bots[b.id]; if (o) { o.resumeT = Date.now(); await saveCfg(); } }
         else if (op === 'kill') { cfg.kill = Date.now(); await saveCfg(); }
         else if (op === 'unkill') { const t = Date.now(); Object.values(cfg.bots).forEach(o => { o.resumeT = t; }); if (cfg.lock) { cfg.lockSkip = cfg.lock.d; cfg.lock = null; } await saveCfg(); }
-        else if (op === 'daylim') { const v = +b.pct; cfg.dayLim = isFinite(v) ? Math.max(0, Math.min(50, v)) : 3; await saveCfg(); }
-        else if (op === 'hand') { try { const r = await bxHand(env, b); const { bx } = await bxLoad(KV); return json(h, { ...r, hist: bx.hist.slice(0, 100) }); } catch (e) { return json(h, { error: 'bybit', msg: e.message }, 400); } }
+        else if (op === 'daylim') { const v = +b.pct; cfg.dayLim = isFinite(v) ? (env.__live ? Math.max(0.5, Math.min(LIVE_CAP.day, v)) : Math.max(0, Math.min(50, v))) : 3; await saveCfg(); }
+        else if (op === 'lim') { if (!env.__live) return json(h, { error: 'notfound' }, 404); const L = b.lim || {}; cfg.lim = { usd: +L.usd || null, lev: +L.lev || null, pos: +L.pos || null }; await saveCfg(); }
+        else if (op === 'hand') { try { const r = await bxHand(env, b); const { bx } = await bxLoad(KV); if (env.__live && r.events) r.events = r.events.map(lvTxt); return json(h, { ...r, hist: bx.hist.slice(0, 100), acc: env.__live ? 'live' : 'demo' }); } catch (e) { return json(h, { error: 'bybit', msg: e.message }, 400); } }
         else if (op === 'eqh') { const L = (await KV.get('eqh', 'json')) || [], from = Date.now() - Math.max(1, Math.min(3650, +b.days || 30)) * 864e5, A = L.filter(x => x[0] >= from), st = Math.max(1, Math.ceil(A.length / 400)); return json(h, { ok: true, list: A.filter((_, i) => i % st === 0 || i === A.length - 1) }); }
         else if (op === 'hist') { try { return json(h, await bxHistQ(env, b)); } catch (e) { return json(h, { error: 'bybit', msg: e.message }, 400); } }
         else if (op !== 'state') return json(h, { error: 'notfound' }, 404);
-        let ran = null; if (op !== 'state' && op !== 'resume' && op !== 'hand') ran = await bxRun(env).catch(e => ({ err: String(e.message || e) }));
+        let ran = null; if (op !== 'state' && op !== 'resume' && op !== 'hand' && op !== 'lim') ran = await bxRun(env).catch(e => ({ err: String(e.message || e) }));
         const cfgN = ran ? ((await KV.get('bxcfg', 'json')) || cfg) : cfg;
-        const { bx } = await bxLoad(KV); { const d = await bxDead(KV); bx.pos = bx.pos.filter(q => !(q.id != null && d[q.id])); } const out = { ok: true, key: !!(env.BYBIT_DEMO_KEY && env.BYBIT_DEMO_SECRET), ran, kill: cfgN.kill || 0, bots: {}, pos: [], hist: bx.hist.slice(0, 100), err: bx.err.filter(e => !/HTTP 403/.test(e.m)).slice(0, 10), w: bx.w || null, via: BXVIA.eu, day: { eq0: bx.day && bx.day.d === bxDay(Date.now()) ? bx.day.eq0 : null, lim: bxLim(cfgN), lock: bxLocked(cfgN, Date.now()) ? cfgN.lock : null },
+        const { bx } = await bxLoad(KV); { const d = await bxDead(KV); bx.pos = bx.pos.filter(q => !(q.id != null && d[q.id])); } const out = { ok: true, acc: env.__live ? 'live' : 'demo', lim: env.__live ? liveLim(cfgN) : null, liveOn: env.__live ? liveOn(env) : null, key: !!(env.BYBIT_DEMO_KEY && env.BYBIT_DEMO_SECRET), ran, kill: cfgN.kill || 0, bots: {}, pos: [], hist: bx.hist.slice(0, 100), err: bx.err.filter(e => !/HTTP 403/.test(e.m)).slice(0, 10), w: bx.w || null, via: BXVIA.eu, day: { eq0: bx.day && bx.day.d === bxDay(Date.now()) ? bx.day.eq0 : null, lim: bxLim(cfgN), lock: bxLocked(cfgN, Date.now()) ? cfgN.lock : null },
           conn: { okT: bx.okT || null, failT: bx.failT || null, failMsg: bx.failMsg || null, down: !!bx.failPushed },
           hand: bx.pos.filter(p => p.kind === 'hand').map(p => ({ id: p.id, mode: p.mode, sym: p.sym, code: p.code, label: p.label, base: p.base, dir: p.dir, type: p.type, filled: !!p.filled, entry: p.entry, sl: p.sl, tps: p.tps.map(t => ({ p: t.pb || t.p, pct: t.pct, hit: !!t.hit })), hits: p.hits || 0, qty: p.qtyNet || p.qty0b || p.qtyAsk, lev: p.levB || null, be: p.be, trail: p.trail, lastPx: p.lastPx || null, t0: p.t0, lcs: p.lcs || [] })) };
         Object.keys(bx.bots).forEach(id => { out.bots[id] = { ...bx.bots[id], paused: bxPaused(bx, cfg, id) ? bx.bots[id].paused : null }; });

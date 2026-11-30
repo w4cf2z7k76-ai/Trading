@@ -162,7 +162,7 @@ button.danger{border-color:var(--dn);color:var(--dn)}
 .mkh{display:flex;gap:6px;font-size:10.5px;color:var(--mut);padding:0 2px 3px;border-bottom:1px solid var(--line)}.mkh span:nth-child(1){flex:1;padding-left:28px}.mkh span:nth-child(2){width:78px;text-align:right}.mkh span:nth-child(3){width:64px;text-align:center}
 .as{font-variant-numeric:tabular-nums}.as .tot{font-size:26px;font-weight:700;margin:2px 0}.as .gr{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;font-size:12px;margin:8px 0}.as .gr div{background:var(--inp);border-radius:8px;padding:6px}.as .gr span{display:block;color:var(--mut);font-size:10.5px}
 .as .cr{display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--line);font-size:13px}.as .cr small{color:var(--mut)}.as .bar{height:4px;border-radius:2px;background:var(--acc,#58a6ff);margin-top:3px}
-</style>
+html.is-live .pc.bx{border-color:rgba(255,92,122,.75)}</style>
 </head>
 <body>
 <div id="app">
@@ -1072,7 +1072,7 @@ function drawHTF(a,b){const B=S.bars,ms=S.tfms||0;if(S.custom||B.length<20||!ms|
   const x0=Math.max(0,xOf(i+1)-S.bw/2);[[hi,'H'],[lo,'T']].forEach(([p,t])=>{const y=Math.round(yOf(p))+.5;if(y<2||y>PH-2)return;ctx.strokeStyle=col;ctx.globalAlpha=.75;ctx.setLineDash([1,3]);ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(x0,y);ctx.lineTo(PW,y);ctx.stroke();ctx.setLineDash([]);
    if(used.some(u=>Math.abs(u-y)<11))return;used.push(y);ctx.globalAlpha=1;ctx.fillStyle=col;ctx.fillText(`${nm} ${t==='H'?'Hoch':'Tief'} ${fmt(p)}`,PW-4,y-1)})});ctx.restore()}
 function barIdxAt(t){const B=S.bars;if(!B.length||t<B[0].t)return -1;let lo=0,hi=B.length-1;while(lo<hi){const m=(lo+hi+1)>>1;if(B[m].t<=t)lo=m;else hi=m-1}return lo}
-function drawMyTrades(a,b){if(S.custom||isRp()||S.tab==='heat')return;const k=pkey(),BY=LIVE.mode==='bdemo',H=AC.hist.filter(t=>t.key===k&&!t.replay&&(BY?t.ex==='bybit':t.ex!=='bybit')).slice(-60);if(!H.length)return;
+function drawMyTrades(a,b){if(S.custom||isRp()||S.tab==='heat')return;const k=pkey(),BY=BYm(),H=AC.hist.filter(t=>t.key===k&&!t.replay&&(BY?t.ex===exAcc():!t.ex)).slice(-60);if(!H.length)return;
  ctx.save();ctx.font='bold 10px system-ui,sans-serif';ctx.textAlign='center';
  H.forEach(t=>{const i0=barIdxAt(t.t0),i1=barIdxAt(t.t1);if(i1<0||i1<a-2||(i0>=0&&i0>b+2))return;const win=t.pnl>=0,col=win?TH.up:TH.dn,x1=xOf(i1),y1=yOf(t.exit);
   if(i0>=0&&isFinite(t.entry)){const x0=xOf(i0),y0=yOf(t.entry);ctx.strokeStyle=col;ctx.globalAlpha=.7;ctx.setLineDash([2,3]);ctx.beginPath();ctx.moveTo(x0,y0);ctx.lineTo(x1,y1);ctx.stroke();ctx.setLineDash([]);ctx.globalAlpha=1;
@@ -1564,7 +1564,7 @@ function botTick(h,l,c){if(SY.ro)return;let ch=false;
     if(!s.held&&s.armed&&l<=L){s.held=true;s.just=true;s.qty=bt.inv/bt.slots.length/L;s.buyP=L;const f=L*s.qty*AC.fee;AC.bal-=f;bt.pnl-=f;ch=true}})}});
  return ch}
 function botUnreal(bt){const px=lastP();if(bt.type==='elliott')return AC.pos.filter(p=>p.bot===bt.id).reduce((s,p)=>s+upnl(p),0);if(bt.type==='channel')return bt.state==='hold'?(px-bt.buyP)*bt.qty:0;return bt.slots.reduce((s,x)=>s+(x.held?(px-x.buyP)*x.qty:0),0)}
-function botStop(bt){if(syRO())return;if(bt.ex==='bybit'){bt.state='stopped';after();toast('Bybit-Bot gestoppt – offene Position wird bei Bybit geschlossen');lvApi('/bx/stop',{id:bt.id}).then(r=>{BXS=r;BXS.t=Date.now();renderBots()}).catch(e=>toast('Bybit: '+e.message));bxCfg();return}const px=lastP();if(bt.type==='elliott')AC.pos.filter(p=>p.bot===bt.id).forEach(p=>closePart(p,px,p.qty,'Bot gestoppt'));if(bt.type==='channel'&&bt.state==='hold')botSell(bt,px);
+function botStop(bt){if(syRO())return;if(bt.ex==='bybit'){bt.state='stopped';after();toast('Bybit-Bot gestoppt – offene Position wird bei Bybit geschlossen');lvApi('/bx/stop',{id:bt.id}).then(r=>{if(!isLvT()){BXS=r;BXS.t=Date.now()}renderBots()}).catch(e=>toast('Bybit: '+e.message));bxCfg();return}const px=lastP();if(bt.type==='elliott')AC.pos.filter(p=>p.bot===bt.id).forEach(p=>closePart(p,px,p.qty,'Bot gestoppt'));if(bt.type==='channel'&&bt.state==='hold')botSell(bt,px);
  if(bt.type==='grid')bt.slots.forEach(s=>{if(s.held){const pnl=(px-s.buyP)*s.qty-px*s.qty*AC.fee;AC.bal+=pnl;bt.pnl+=pnl;s.held=false}});bt.state='stopped';after()}
 const BT={type:'channel',amt:25};
 function botRead(){return{type:BT.type,low:num($('#bLow').value),high:num($('#bHigh').value),stop:num($('#bStop').value),n:Math.round(num($('#bN').value)||10),inv:(()=>{const u=num($('#bUsd').value);return u>0?u:AC.bal*BT.amt/100})(),auto:$("#bAutoR").checked}}
@@ -2071,7 +2071,7 @@ setInterval(()=>foLoad(),5*6e4);
 /* ---- 6. Wochen-Bericht ---- */
 const weekStart=(off)=>{const d=new Date();d.setHours(0,0,0,0);const wd=(d.getDay()+6)%7;d.setDate(d.getDate()-wd-7*(off||0));return d.getTime()};
 let RPW=0;
-let RPX=null;const repOf=t=>(RPX||(LIVE.mode==='bdemo'?'bybit':'app'))==='bybit'?t.ex==='bybit':t.ex!=='bybit';
+let RPX=null;const repOf=t=>(RPX||(LIVE.mode==='bdemo'?'bybit':'app'))==='bybit'?t.ex===exAcc():!t.ex;
 function repCalc(off){const a=weekStart(off),b=a+7*864e5,L=AC.hist.filter(t=>!t.replay&&t.t1>=a&&t.t1<b&&repOf(t));const n=L.length,w=L.filter(t=>t.R>0).length,pnl=L.reduce((s,t)=>s+t.pnl,0),sR=L.reduce((s,t)=>s+t.R,0);return{a,b,L,n,w,wr:n?w/n:0,pnl,sR,aR:n?sR/n:0}}
 function repOpen(){renderRep();$('#mRep').classList.add('open');store('wdesk_repseen',weekStart(0))}
 function renderRep(){const R=repCalc(RPW),P=repCalc(RPW+1),d=x=>new Date(x).toLocaleDateString('de-DE',{day:'2-digit',month:'2-digit'});
@@ -2139,7 +2139,11 @@ let LVT=(()=>{const t=store('wdesk_lvtok');return t&&t.exp>Date.now()?t:null})()
 let LVU=false;const LVD={w:null,pos:null,ts:0,err:null,busy:false,env:null};
 const lvEnv=()=>LIVE.mode==='blive'?'live':'demo';
 const lvTokOK=()=>!!(LVT&&LVT.exp>Date.now());
-async function lvApi(path,body,ms){if(!LIVE.url)throw new Error('Keine Server-Adresse eingetragen');const ctl=new AbortController(),to=setTimeout(()=>ctl.abort(),ms||15000);let r;
+// 🔴 Bybit LIVE handeln: nur wenn in der App freigeschaltet (Face ID) – Demo und Live sind auf dem Server getrennt
+const isLvT=()=>LIVE.mode==='blive'&&!!LIVE.trade&&LVU;const BYm=()=>LIVE.mode==='bdemo'||isLvT();const exAcc=()=>isLvT()?'bybitL':'bybit';
+const BXLIVE_OPS=['/bx/state','/bx/hand','/bx/hist','/bx/eqh','/bx/daylim','/bx/lim'];
+async function lvApi(path,body,ms){if(!LIVE.url)throw new Error('Keine Server-Adresse eingetragen');
+ if(isLvT()&&body&&BXLIVE_OPS.includes(path)){body={...body,acc:'live'};if(path==='/bx/hand'){if(!LIVE.pk)throw new Error('Für Live-Handel zuerst Face ID einrichten');if(!(await faceCheck()))throw new Error('Face ID abgebrochen – nichts gesendet')}}const ctl=new AbortController(),to=setTimeout(()=>ctl.abort(),ms||15000);let r;
  try{r=await fetch(LIVE.url.replace(/\/+$/,'')+path,{method:body?'POST':'GET',headers:{'Content-Type':'application/json',...(LVT&&path!=='/login'?{Authorization:'Bearer '+LVT.tok}:{})},body:body?JSON.stringify(body):undefined,signal:ctl.signal})}
  catch(e){throw new Error(e.name==='AbortError'?'Server antwortet nicht (Zeitüberschreitung)':'Server nicht erreichbar – Adresse prüfen')}finally{clearTimeout(to)}
  const j=await r.json().catch(()=>({error:'http',msg:'HTTP '+r.status}));
@@ -2164,14 +2168,14 @@ async function setMode(m){if(m===LIVE.mode)return;
   if(m==='bdemo'&&!LVT.demo){toast('Auf dem Server ist kein Bybit-Demo-Schlüssel eingetragen');return}
   if(m==='blive'){if(!LVT.live){toast('Auf dem Server ist kein Live-Schlüssel eingetragen');return}
    if(LIVE.pk){if(!(await faceCheck()))return}else if(faceAvail()){toast('Für Live bitte zuerst Face ID einrichten');return}LVU=true}}
- LIVE.mode=m;liveSave();LVD.w=null;LVD.pos=null;LVD.err=null;updMode();renderPanel();try{tkChips();if($('#mAcct').classList.contains('open'))renderAcct()}catch(_){}lvRefresh(true);if($('#mLive').classList.contains('open'))lvOpen();
+ LIVE.mode=m;liveSave();LVD.w=null;LVD.pos=null;LVD.err=null;BXS=null;updMode();renderPanel();try{tkChips();if($('#mAcct').classList.contains('open'))renderAcct()}catch(_){}lvRefresh(true);if($('#mLive').classList.contains('open'))lvOpen();
  toast(m==='app'?'Demo (App-Übungskonto)':m==='bdemo'?'Bybit-Demo aktiv':'⚠️ BYBIT LIVE – echtes Geld')}
-function updMode(){const b=$('#modeBtn');if(!b)return;const m=LIVE.mode;b.className='mode-'+m;b.textContent=m==='app'?'DEMO':m==='bdemo'?'BYBIT-DEMO':(LVU?'LIVE':'LIVE 🔒');
+function updMode(){const b=$('#modeBtn');if(!b)return;const m=LIVE.mode;b.className='mode-'+m;b.textContent=m==='app'?'DEMO':m==='bdemo'?'BYBIT-DEMO':(LVU?(LIVE.trade?'LIVE 🔴':'LIVE 👁'):'LIVE 🔒');
  document.documentElement.classList.toggle('is-live',m==='blive');document.documentElement.classList.toggle('is-bdemo',m==='bdemo')}
 // --- Daten von Bybit (Anzeige) ---
 async function lvRefresh(force){if(LIVE.mode==='app'||!lvTokOK()||LVD.busy)return;if(LIVE.mode==='blive'&&!LVU)return;if(!force&&Date.now()-LVD.ts<8000)return;LVD.busy=true;const env=lvEnv();
  try{const [w,p]=await Promise.all([bb('GET','/v5/account/wallet-balance',{accountType:'UNIFIED'},env),bb('GET','/v5/position/list',{category:'linear',settleCoin:'USDT'},env)]);
-  if(env!==lvEnv())return;if(LIVE.mode==='bdemo')bxRefresh(true);LVD.w=w&&w.list&&w.list[0]||null;LVD.pos=(p&&p.list||[]).filter(x=>+x.size>0);LVD.err=null;LVD.ts=Date.now();LVD.env=env}
+  if(env!==lvEnv())return;if(BYm())bxRefresh(true);LVD.w=w&&w.list&&w.list[0]||null;LVD.pos=(p&&p.list||[]).filter(x=>+x.size>0);LVD.err=null;LVD.ts=Date.now();LVD.env=env}
  catch(e){LVD.err=e.message}finally{LVD.busy=false}if(S.tab==='spot'||S.tab==='fut')renderPanel()}
 setInterval(()=>{if(S.tab==='spot'||S.tab==='fut')lvRefresh()},10000);
 function lvCard(m){if(LIVE.mode==='app')return '';const live=LIVE.mode==='blive',nm=live?'<b style="color:#ff5c7a">● BYBIT LIVE</b>':'<b style="color:#ffb347">● BYBIT-DEMO</b>';
@@ -2193,6 +2197,20 @@ function lvKeyCheck(){['demo','live'].forEach(e=>{const l=lvKeyLeft(e);if(l==nul
 setTimeout(lvKeyCheck,6000);setInterval(lvKeyCheck,6*36e5);
 // --- Einstellungs-Fenster ---
 
+// 🔴 Live-Handel: Schalter (Face ID) + eigene Grenzen (nur kleiner als die festen Server-Grenzen)
+function lvTradeCard(){const on=!!LIVE.trade,ok=lvTokOK()&&LVT&&LVT.live,L=(isLvT()&&BXS&&BXS.lim)||LIVE.lim||{usd:100,lev:5,pos:2,day:3};
+ return `<div class="card" style="border-color:#ff5c7a"><h4><span>🔴 Live-Handel (echtes Geld)</span><span style="font-size:12px" class="${on?'bad':'mut'}">${on?'freigeschaltet':'gesperrt 🔒'}</span></h4>
+  <div style="font-size:12px">Drei Sperren müssen offen sein: <b>1.</b> Live-Schlüssel auf dem Server ${(lvTokOK()&&LVT&&LVT.live)?'✅':'❌'} · <b>2.</b> Secret <code>LIVE_TRADING = ja</code> in Cloudflare ${isLvT()&&BXS?(BXS.liveOn?'✅':'❌'):'(wird im Live-Modus geprüft)'} · <b>3.</b> dieser Schalter ${on?'✅':'❌'}. Vor jeder Live-Aktion fragt die App Face ID.</div>
+  <div class="row" style="margin-top:6px"><button id="lvTr" class="${on?'':'danger'}">${on?'🔒 Live-Handel sperren':'🔓 Live-Handel freischalten (Face ID)'}</button></div>
+  <div class="mut" style="font-size:12px;margin-top:6px">Grenzen (der Server erlaubt höchstens $100 · 5× · 2 Positionen · 3 % Tagesverlust):</div>
+  <div class="fld"><label>Max. $/Trade</label><input id="lvLu" class="inp" inputmode="decimal" value="${L.usd}"></div><div class="fld"><label>Max. Hebel</label><input id="lvLl" class="inp" inputmode="numeric" value="${L.lev}"></div><div class="fld"><label>Max. Positionen</label><input id="lvLp" class="inp" inputmode="numeric" value="${L.pos}"></div><div class="fld"><label>Tagesverlust %</label><input id="lvLd" class="inp" inputmode="decimal" value="${L.day}"></div>
+  <div class="row"><button id="lvLs" ${isLvT()?'':'disabled'}>Grenzen speichern</button></div><div class="mut" style="font-size:11px">Speichern geht im Live-Modus mit freigeschaltetem Handel. Bots laufen nur im Demo.</div></div>`}
+function lvTradeBind(){const b=$('#lvTr');if(b)b.onclick=async()=>{if(LIVE.trade){LIVE.trade=false;liveSave();BXS=null;updMode();renderPanel();lvOpen();toast('Live-Handel gesperrt 🔒');return}
+  if(!(lvTokOK()&&LVT&&LVT.live)){toast('Erst einen Live-Schlüssel (BYBIT_KEY/BYBIT_SECRET) in Cloudflare eintragen und neu anmelden');return}if(!LIVE.pk){toast('Erst Face ID einrichten');return}
+  if(!confirm('Live-Handel mit ECHTEM GELD freischalten? Es gelten die Grenzen unten.'))return;if(!(await faceCheck()))return;LIVE.trade=true;liveSave();BXS=null;updMode();if(LIVE.mode==='blive')bxRefresh(true);renderPanel();lvOpen();toast('🔴 Live-Handel freigeschaltet')};
+ const sv=$('#lvLs');if(sv)sv.onclick=async()=>{const v=id=>num($(id).value),lim={usd:Math.min(100,v('#lvLu')||100),lev:Math.min(5,Math.floor(v('#lvLl')||5)),pos:Math.min(2,Math.floor(v('#lvLp')||2))},day=Math.min(3,Math.max(.5,v('#lvLd')||3));
+  try{await lvApi('/bx/lim',{lim});await lvApi('/bx/daylim',{pct:day});LIVE.lim={...lim,day};liveSave();toast('Live-Grenzen gespeichert');bxRefresh(true).then(()=>lvOpen())}catch(e){toast('Fehler: '+e.message)}}}
+
 function lvOpen(){const el=$('#lvOut'),ok=lvTokOK(),mode=LIVE.mode;
  const seg=`<div class="seg" style="margin:0 0 8px"><button data-md="app" class="${mode==='app'?'on':''}">Demo (App)</button><button data-md="bdemo" class="${mode==='bdemo'?'on':''}">Bybit-Demo</button><button data-md="blive" class="${mode==='blive'?'on':''}" style="${mode==='blive'?'color:#ff5c7a':''}">Bybit Live</button></div>`;
  const kd=e=>{const l=lvKeyLeft(e),t=LIVE.kd[e];return `<label class="row" style="font-size:13px">${e==='live'?'Live':'Demo'}-Schlüssel erstellt am <input type="date" data-kd="${e}" class="inp" value="${t?new Date(t).toISOString().slice(0,10):''}" style="flex:none;width:150px;margin-left:auto"></label>${l!=null?`<div class="${l<=10?'warn':'mut'}" style="font-size:12px;margin:-2px 0 4px">${l>0?'noch '+l+' Tage gültig':'abgelaufen – neuen erstellen'}</div>`:''}`};
@@ -2208,6 +2226,7 @@ function lvOpen(){const el=$('#lvOut'),ok=lvTokOK(),mode=LIVE.mode;
  ${syCard()}
  ${puCard()}
  ${svCard()}
+ ${lvTradeCard()}
  ${bxCard()}
  <div class="card"><h4><span>🔐 Face ID</span>${LIVE.pk?'<span class="ok" style="font-size:12px">eingerichtet</span>':''}</h4>
   ${faceAvail()?`<div class="row"><button id="lvFace">${LIVE.pk?'Neu einrichten':'Face ID einrichten'}</button>${LIVE.pk?'<button id="lvFaceT">Testen</button>':''}</div>
@@ -2215,7 +2234,7 @@ function lvOpen(){const el=$('#lvOut'),ok=lvTokOK(),mode=LIVE.mode;
   <div class="mut" style="font-size:11px">Bybit Live lässt sich nur mit Passwort-Anmeldung und Face ID einschalten.</div></div>
  <div class="card"><h4><span>🔑 Schlüssel-Erinnerung</span></h4>${kd('demo')}${kd('live')}<div class="mut" style="font-size:11px">Bybit-Schlüssel ohne IP-Sperre gelten 90 Tage. Die App erinnert dich ab 10 Tagen vorher.</div></div>
  <div class="card"><h4><span>🧰 Einrichtungs-Hilfe</span></h4><div class="row"><button id="lvGen">TOKEN_SECRET erzeugen</button></div><div id="lvGenOut" style="font-size:12px;word-break:break-all"></div></div>`;
- const msg=(t,c)=>{$('#lvMsg').innerHTML=`<span class="${c||''}">${t}</span>`};
+ const msg=(t,c)=>{$('#lvMsg').innerHTML=`<span class="${c||''}">${t}</span>`};lvTradeBind();
  el.querySelectorAll('[data-md]').forEach(b=>b.onclick=()=>setMode(b.dataset.md));
  el.querySelectorAll('[data-xs]').forEach(b=>b.onclick=()=>{XS.src=b.dataset.xs;xsSave();Object.keys(FEED).forEach(k=>delete FEED[k]);Object.keys(KC).forEach(k=>delete KC[k]);Object.values(BGX).forEach(c=>{try{bgWS(c)}catch(_){}});loadData();lvOpen();toast('Kursquelle: '+(XS.src==='bybit'?'Bybit Perpetual':'Binance'))});
  $('#lvUrl').onchange=()=>{let u=$('#lvUrl').value.trim();if(u&&!/^https?:\/\//.test(u))u='https://'+u;LIVE.url=u.replace(/\/+$/,'');liveSave();LVT=null;store('wdesk_lvtok',null);lvOpen()};
@@ -2379,6 +2398,7 @@ async function bxTicket(){if(!lvTokOK()){toast('Erst im Live-Konto am Server anm
  if(!BXS||BXS.equity==null||Date.now()-BXS.t>10000){toast('Lade Bybit-Konto …');await bxRefresh(true)}if(!BXS||BXS.equity==null){toast('Bybit-Konto nicht erreichbar');return}
  const err=bxWith(()=>tkCheck(o));if(err){toast(err);return}const ref=bxWith(()=>tkRef(o)),z=bxWith(()=>sizeOf(o,ref));
  if(z.margin>(BXS.avail!=null?BXS.avail:BXS.equity)+1e-6){toast(o.mode==='spot'?'Nicht genug freies USDT bei Bybit':'Nicht genug freie Margin bei Bybit – Hebel erhöhen oder Risiko senken');return}
+ if(isLvT()){const LM=(BXS&&BXS.lim)||{usd:100,lev:5};if(!(BXS&&BXS.liveOn)){toast('Live-Handel ist auf dem Server gesperrt (Secret LIVE_TRADING fehlt)');return}if(z.notional>LM.usd*1.001){toast(`Live-Grenze: max. ${money(LM.usd)} Positionswert – diese Order wäre ${money(z.notional)}. Menge kleiner wählen.`);return}if(o.mode!=='spot'&&o.lev>LM.lev){toast(`Live-Grenze: max. ${LM.lev}× Hebel`);return}}
  const sp=o.mode==='spot',dirT=sp?'Spot-Kauf':(o.dir>0?'Long':'Short'),coin=S.sym.replace(/\/USDT?$/,''),typT=({market:'Market',limit:'Limit @ '+fmt(o.price),stop:'Stop-Order @ '+fmt(o.price)})[o.type];
  const miss=[o.ttp>0?'Trailing-Take-Profit':null,o.csl?'Kerzen-Stop':null].filter(Boolean);
  $('#bxcOut').innerHTML=`<div style="font-size:15px"><b>${dirT} ${S.sym}</b> · ${typT}</div>
@@ -2392,10 +2412,10 @@ async function bxTicket(){if(!lvTokOK()){toast('Erst im Live-Konto am Server anm
   <tr><td>Bybit-Guthaben</td><td style="text-align:right">${money(BXS.equity)} · frei ${money(BXS.avail!=null?BXS.avail:BXS.equity)}</td></tr></table>
   ${o.type==='limit'||!sp?`<div class="mut" style="font-size:12px">${o.type==='limit'?(o.po?'Post-Only':'Gültigkeit '+o.tif):''}${o.type==='limit'&&!sp?' · ':''}${sp?'':'Stop auslösen nach '+(o.trig==='MarkPrice'?'Markpreis':'letztem Preis')}</div>`:''}
   ${miss.length?`<div class="warn" style="font-size:12px">Bei Bybit nicht dabei: ${miss.join(', ')}</div>`:''}
-  <div class="mut" style="font-size:12px;margin-top:4px">🟠 Bybit-Demo-Konto – kein echtes Geld, aber echte Börse, Füllpreise und Gebühren. Menge wird nach Bybit-Regeln gerundet.</div>`;
- BX.rep=null;$('#bxcGo').textContent='🟠 An Bybit senden';
+  ${isLvT()?`<div style="font-size:13px;margin-top:6px;padding:8px;border-radius:8px;background:rgba(255,92,122,.15);border:1px solid #ff5c7a">🔴 <b>ECHTES GELD</b> – Bybit Live. Grenzen: max. ${money(((BXS&&BXS.lim)||{}).usd||100)} pro Trade · ${((BXS&&BXS.lim)||{}).lev||5}× Hebel. Nach dem Tippen kommt Face ID.</div>`:'<div class="mut" style="font-size:12px;margin-top:4px">🟠 Bybit-Demo-Konto – kein echtes Geld, aber echte Börse, Füllpreise und Gebühren. Menge wird nach Bybit-Regeln gerundet.</div>'}`;
+ BX.rep=null;$('#bxcGo').textContent=isLvT()?'🔴 LIVE senden (Face ID)':'🟠 An Bybit senden';
  $('#bxcGo').onclick=async()=>{const bt=$('#bxcGo');bt.disabled=true;bt.textContent='Sende …';
-  try{if(BX.rep){const id=BX.rep;BX.rep=null;await lvApi('/bx/hand',{op:'cancel',id},30000);toast('Alte Order storniert – sende neue …')}const r=await lvApi('/bx/hand',{op:'open',mode:o.mode,sym:S.sym,code:sp?spCode(S.sym):BIN[S.sym],dir:o.dir,type:o.type,price:o.price,ref:lastP(),sl:fin(o.sl)?o.sl:null,tps:o.tps,qty:z.qty,lev:Math.min(o.lev,BX.levMax),be:o.be,trail:o.trail,risk:z.risk$,strat:o.strat||null,tif:o.type==='limit'?(o.po?'PostOnly':o.tif):null,trig:o.trig},30000);
+  try{if(BX.rep){const id=BX.rep;BX.rep=null;await lvApi('/bx/hand',{op:'cancel',id},30000);toast('Alte Order storniert – sende neue …')}const r=await lvApi('/bx/hand',{op:'open',mode:o.mode,sym:S.sym,code:sp?spCode(S.sym):BIN[S.sym],dir:o.dir,type:o.type,price:o.price,ref:lastP(),sl:fin(o.sl)?o.sl:null,tps:o.tps,qty:z.qty,lev:Math.min(o.lev,isLvT()?(((BXS&&BXS.lim)||{}).lev||5):BX.levMax),be:o.be,trail:o.trail,risk:z.risk$,strat:o.strat||null,tif:o.type==='limit'?(o.po?'PostOnly':o.tif):null,trig:o.trig},30000);
    $('#mBxc').classList.remove('open');$('#mTrade').classList.remove('open');TKV=null;(r.events||[]).forEach(e=>{const[t,...b]=e.split(' · ');notify('trade',t,b.join(' · '),{tab:sp?'spot':'fut'})});toast(r.events&&r.events[0]?r.events[0]:'An Bybit gesendet');
    if(r.warn&&r.warn.length)setTimeout(()=>toast('⚠️ '+r.warn.join(' · ')),2500);BXS=Object.assign(BXS||{},{t:0});LVD.ts=0;lvRefresh(true);bxRefresh(true);req()}
   catch(e){const msg=e.message||'';if(/schon eine Bybit-Position oder Order|schon ein Spot-Trade|schon eine Position offen/.test(msg)){try{await bxRefresh(true)}catch(_){}
@@ -2403,7 +2423,7 @@ async function bxTicket(){if(!lvTokOK()){toast('Erst im Live-Konto am Server anm
     if(old&&!old.filled){BX.rep=old.id;toast(`Auf ${S.sym} wartet schon eine ${sp?'Spot-Kauf-':''}Order @ ${fmt(old.entry)} – Knopf tippen: alte stornieren und diese senden`)}
     else toast(`Auf ${S.sym} läuft schon eine ${sp?'Spot-Position':'Position'} bei Bybit${old?'':' (z. B. von einem Bot)'} – pro Paar ist nur ein Trade möglich. Erst schließen, dann neu senden.`)}
    else toast('Bybit: '+(e.code==='notfound'?'Server ist noch alt – worker.js einspielen':msg))}
-  finally{bt.disabled=false;bt.textContent=BX.rep?'↺ Alte Order stornieren + diese senden':'🟠 An Bybit senden'}};
+  finally{bt.disabled=false;bt.textContent=BX.rep?'↺ Alte Order stornieren + diese senden':isLvT()?'🔴 LIVE senden (Face ID)':'🟠 An Bybit senden'}};
  $('#mBxc').classList.add('open')}
 // 💰 Kapital-Zeile: Spot = Einsatz/Wert, Futures = Positionswert/Margin (mit Hebel), dazu G/V in $ und %
 function capHTML(o){const q=+o.qty,e=+o.entry;if(!(q>0)||!(e>0))return'';const pv=q*e,cur=+o.cur>0?+o.cur:null,pc=v=>(v>=0?'+':'')+v.toFixed(2).replace('.',',')+' %';
@@ -2447,7 +2467,7 @@ function pcHTML(d){const k='k'+(++pcN);PCK[k]=d;const up=d.up,mg=d.margin,roi=fi
 function pcBxHand(x){const sp=x.mode==='spot',pos=!sp&&(LVD.pos||[]).find(p=>p.symbol===x.code),cur=pos?+pos.markPrice:(x.lastPx||lastPOf(x.sym));
  if(!x.filled)return pcHTML({bx:true,pend:true,id:x.id,code:x.code,mode:x.mode,sym:x.sym,spot:sp,dir:x.dir,typ:x.type==='stop'?'Conditional':'Limit',price:x.entry,qty:x.qty,sl:x.sl,tps:x.tps,canAmend:true});
  const qty=pos?+pos.size:+x.qty,entry=pos?+pos.avgPrice||x.entry:x.entry,lev=pos?+pos.leverage:x.lev||1,up=pos?+pos.unrealisedPnl:(cur?(cur-entry)*qty:null),sl=pos&&+pos.stopLoss?+pos.stopLoss:x.sl;
- return pcHTML({bx:true,icon:'🟠',id:x.id,code:x.code,mode:x.mode,sym:x.sym,spot:sp,base:x.base,dir:sp?1:x.dir,qty,entry,mark:cur,lev,liq:pos?+pos.liqPrice:null,margin:sp?qty*entry:qty*entry/lev,up,sl,tps:x.tps,lcs:x.lcs,can:{tpsl:true,lclose:true,be:true},
+ return pcHTML({bx:true,icon:isLvT()?'🔴':'🟠',id:x.id,code:x.code,mode:x.mode,sym:x.sym,spot:sp,base:x.base,dir:sp?1:x.dir,qty,entry,mark:cur,lev,liq:pos?+pos.liqPrice:null,margin:sp?qty*entry:qty*entry/lev,up,sl,tps:x.tps,lcs:x.lcs,can:{tpsl:true,lclose:true,be:true},
   note:[x.be?'Einstand nach Ziel 1':'',x.trail>0?'Nachzieh-Stop '+ff(x.trail)+' %':'',sp&&sl?'Stop überwacht dein Server':''].filter(Boolean).join(' · ')})}
 // Bybit-Demo: Bot-Positionen / direkt bei Bybit eröffnete → Karte
 function pcBxPos(p){const Lg=p.side==='Buy',bp=((BXS&&BXS.pos)||[]).find(x=>!x.hand&&BIN[x.sym]===p.symbol),bot=bp&&AC.bots.find(b=>b.ex==='bybit'&&b.key==='binance:'+bp.sym&&b.state==='run'),h=bp?bp.hits||0:0,T=bp&&bp.tps&&bp.tps.length?bp.tps:(+p.takeProfit?[+p.takeProfit]:[]);
@@ -2560,8 +2580,8 @@ async function bxAct(b){toast('Sende an Bybit …');try{const r=await lvApi('/bx
   (r.events||[]).forEach(e=>{const[t,...x]=e.split(' · ');notify('trade',t,x.join(' · '),{tab:S.tab})});if(r.warn&&r.warn.length)setTimeout(()=>toast('⚠️ '+r.warn.join(' · ')),2500);if(r.hist){BXS=Object.assign(BXS||{},{hist:r.hist});bxMerge()}}
  catch(e){toast('Bybit: '+e.message)}LVD.ts=0;lvRefresh(true);bxRefresh(true)}
 // Bybit-Trades (Bots + Hand) ins Trade-Tagebuch, mit 🟠 markiert
-function bxMerge(){if(!BXS||!Array.isArray(BXS.hist))return;let n=0;BXS.hist.forEach(h=>{const id='bx'+h.id,ex=AC.hist.find(x=>x.id===id);if(ex){if(h.fixed&&(ex.pnl!==h.pnl||ex.exit!==h.exit)){ex.pnl=h.pnl;ex.exit=h.exit;if(h.R!=null)ex.R=h.R;n++}return}
-  AC.hist.push({key:'binance:'+h.sym,label:(h.label||h.sym)+' 🟠',mode:h.mode||'fut',lev:h.lev||1,dir:h.dir,entry:h.entry,exit:h.exit,pnl:h.pnl,R:h.R!=null?h.R:0,t0:h.t0,t1:h.t1,why:h.why+' · Bybit Demo',replay:false,bot:h.bot||null,wave:h.wave||null,id,tf:h.tf||null,strat:h.bot?'Elliott-Bot':(h.strat||'Bybit Demo'),note:'',ex:'bybit'});n++;if(Date.now()-(h.t1||0)<2*864e5)SHQ.push({id,key:'binance:'+h.sym,t:Date.now()})});
+function bxMerge(){if(!BXS||!Array.isArray(BXS.hist))return;const LV=BXS.acc==='live';let n=0;BXS.hist.forEach(h=>{const id=(LV?'bl':'bx')+h.id,ex=AC.hist.find(x=>x.id===id);if(ex){if(h.fixed&&(ex.pnl!==h.pnl||ex.exit!==h.exit)){ex.pnl=h.pnl;ex.exit=h.exit;if(h.R!=null)ex.R=h.R;n++}return}
+  AC.hist.push({key:'binance:'+h.sym,label:(h.label||h.sym)+(LV?' 🔴':' 🟠'),mode:h.mode||'fut',lev:h.lev||1,dir:h.dir,entry:h.entry,exit:h.exit,pnl:h.pnl,R:h.R!=null?h.R:0,t0:h.t0,t1:h.t1,why:h.why+(LV?' · Bybit LIVE':' · Bybit Demo'),replay:false,bot:h.bot||null,wave:h.wave||null,id,tf:h.tf||null,strat:h.bot?'Elliott-Bot':(h.strat||(LV?'Bybit LIVE':'Bybit Demo')),note:'',ex:LV?'bybitL':'bybit'});n++;if(Date.now()-(h.t1||0)<2*864e5)SHQ.push({id,key:'binance:'+h.sym,t:Date.now()})});
  if(n){AC.hist.sort((a,b)=>(a.t1||0)-(b.t1||0));saveAcct();store('wdesk_shotq',SHQ);shqRun()}}
 // Bybit-Trades schließt der Server – das Chart-Bild fürs Tagebuch holt die App nach, sobald der Chart dieses Paars offen ist
 const SHQ=store('wdesk_shotq')||[];
@@ -2574,10 +2594,10 @@ const BX={levMax:20,posMax:3};let BXS=null;
 function bxCan(){return !!(lvTokOK()&&LVT&&LVT.demo&&S.src==='binance'&&!S.custom&&!isRp()&&BIN[S.sym])}
 function bxWhy(){return !lvTokOK()?'erst im Live-Konto am Server anmelden':!(LVT&&LVT.demo)?'auf dem Server ist noch kein Bybit-Demo-Schlüssel eingetragen':S.custom||S.src!=='binance'||!BIN[S.sym]?'dieses Paar gibt es nicht bei Bybit':isRp()?'nicht im Replay':'nicht verfügbar'}
 function bxCfg(){if(!lvTokOK())return Promise.resolve();const L=AC.bots.filter(b=>b.ex==='bybit'),map={};L.forEach(b=>{const y=bgSym(b.key);if(y&&BIN[y])map[y]=BIN[y]});
- return lvApi('/bx/cfg',{bots:L.map(b=>{const{st,...r}=b;return r}),map}).then(r=>{BXS=r;BXS.t=Date.now();if(S.tab==='bots')renderBots()}).catch(e=>toast('Bybit: '+(e.code==='notfound'?'Server ist noch alt – worker.js (v1.7) einspielen':e.message)))}
+ return lvApi('/bx/cfg',{bots:L.map(b=>{const{st,...r}=b;return r}),map}).then(r=>{if(!isLvT()){BXS=r;BXS.t=Date.now()}if(S.tab==='bots')renderBots()}).catch(e=>toast('Bybit: '+(e.code==='notfound'?'Server ist noch alt – worker.js (v1.7) einspielen':e.message)))}
 let bxBusy=false;
-async function bxRefresh(force){if(bxBusy&&force){BX.again=true;return}if(bxBusy||!lvTokOK()||!(AC.bots.some(b=>b.ex==='bybit')||LIVE.mode==='bdemo'))return;if(!force&&BXS&&Date.now()-BXS.t<20000)return;bxBusy=true;
- try{BXS=await lvApi('/bx/state',{});BXS.t=Date.now();bxMerge();if(S.tab==='bots'&&!document.hidden)renderBots();if(S.tab==='spot'||S.tab==='fut')renderPanel();try{if($('#mAcct').classList.contains('open'))renderAcct();tkChips()}catch(_){}if($('#mLive').classList.contains('open')){const o=$('#bxOut');if(o)o.innerHTML=bxOutHTML()}}catch(_){}finally{bxBusy=false;if(BX.again){BX.again=false;setTimeout(()=>bxRefresh(true),50)}}}
+async function bxRefresh(force){if(bxBusy&&force){BX.again=true;return}if(bxBusy||!lvTokOK()||!(AC.bots.some(b=>b.ex==='bybit')||BYm()))return;if(!force&&BXS&&Date.now()-BXS.t<20000)return;bxBusy=true;
+ try{const r0=await lvApi('/bx/state',{});if((r0.acc==='live')!==isLvT())return;BXS=r0;BXS.t=Date.now();bxMerge();if(S.tab==='bots'&&!document.hidden)renderBots();if(S.tab==='spot'||S.tab==='fut')renderPanel();try{if($('#mAcct').classList.contains('open'))renderAcct();tkChips()}catch(_){}if($('#mLive').classList.contains('open')){const o=$('#bxOut');if(o)o.innerHTML=bxOutHTML()}}catch(_){}finally{bxBusy=false;if(BX.again){BX.again=false;setTimeout(()=>bxRefresh(true),50)}}}
 function bxAuto(){if(!BXS||Date.now()-BXS.t>20000)setTimeout(()=>bxRefresh(),50)}
 setInterval(()=>{if(!document.hidden&&S.tab==='bots')bxRefresh()},20000);
 function bxBotCard(bt,act,st){const bs=(BXS&&BXS.bots&&BXS.bots[bt.id])||{},ps=((BXS&&BXS.pos)||[]).filter(p=>p.bot==bt.id),w=Object.keys(bt.waves).filter(k=>bt.waves[k]).join(','),bst=bs.st||{};
@@ -2609,7 +2629,7 @@ const OV=Object.assign({start:true},store('wdesk_ov')||{});
 function ovHTML(){const d0=new Date();d0.setHours(0,0,0,0);const T0=d0.getTime(),sec=(t,b)=>`<div class="card" style="font-size:13px"><h4><span>${t}</span></h4>${b}</div>`,row=(a,b,c)=>`<tr><td>${a}</td><td style="text-align:right"${c?` class="${c}"`:''}>${b}</td></tr>`;
  let h='';
  // heutiges Ergebnis
- {const L=AC.hist.filter(t=>!t.replay&&t.t1>=T0&&t.ex!=='bybit'),LB=AC.hist.filter(t=>t.t1>=T0&&t.ex==='bybit'),pl=L.reduce((a,t)=>a+t.pnl,0),w=L.filter(t=>t.R>0).length;let b=`<table style="width:100%">${row('Spielgeld: abgeschlossen heute',L.length?`${L.length} Trade${L.length>1?'s':''} · ${w} im Plus`:'noch keine')}${L.length?row('Spielgeld: Ergebnis heute',money(pl),pl>=0?'ok':'bad'):''}${LB.length?row('🟠 Bybit: abgeschlossen heute',`${LB.length} Trade${LB.length>1?'s':''} · ${LB.filter(t=>t.R>0).length} im Plus`):''}`;
+ {const L=AC.hist.filter(t=>!t.replay&&t.t1>=T0&&!t.ex),LB=AC.hist.filter(t=>t.t1>=T0&&t.ex==='bybit'),pl=L.reduce((a,t)=>a+t.pnl,0),w=L.filter(t=>t.R>0).length;let b=`<table style="width:100%">${row('Spielgeld: abgeschlossen heute',L.length?`${L.length} Trade${L.length>1?'s':''} · ${w} im Plus`:'noch keine')}${L.length?row('Spielgeld: Ergebnis heute',money(pl),pl>=0?'ok':'bad'):''}${LB.length?row('🟠 Bybit: abgeschlossen heute',`${LB.length} Trade${LB.length>1?'s':''} · ${LB.filter(t=>t.R>0).length} im Plus`):''}`;
   const dy=BXS&&BXS.day;if(dy&&dy.eq0&&BXS.equity!=null){const x=BXS.equity-dy.eq0;b+=row('🟠 Bybit Demo heute',`${money(x)} (${(x/dy.eq0*100).toFixed(2).replace('.',',')} %)`,x>=0?'ok':'bad')}
   if(dy&&dy.lock)b+=row('','🛑 Tagesgrenze erreicht – gesperrt','bad');
   b+=row('App-Demo-Konto',money(AC.bal))+(BXS&&BXS.equity!=null?row('🟠 Bybit-Guthaben',money(BXS.equity)):'')+'</table>';h+=sec('📅 Heute',b)}
@@ -2631,7 +2651,7 @@ function ovRender(){const el=$('#ovOut');if(!el)return;el.innerHTML=ovHTML();
  el.querySelectorAll('[data-ovs]').forEach(d=>d.onclick=()=>{const y=d.dataset.ovs;$('#mOV').classList.remove('open');if(y&&BIN[y]&&(y!==S.sym||S.custom))openSymTf(y,S.tf);setTab('chart')});
  const ib=$('#ovInb');if(ib)ib.onclick=()=>{$('#mOV').classList.remove('open');inbOpen()}}
 function ovOpen(){$('#mOV').classList.add('open');const c=$('#ovStart');c.checked=!!OV.start;c.onchange=()=>{OV.start=c.checked;store('wdesk_ov',OV)};ovRender();
- Promise.all([calLoad().catch(()=>{}),(lvTokOK()&&(AC.bots.some(b=>b.ex==='bybit')||LIVE.mode==='bdemo'))?bxRefresh(true).catch(()=>{}):null]).then(()=>{if($('#mOV').classList.contains('open'))ovRender()})}
+ Promise.all([calLoad().catch(()=>{}),(lvTokOK()&&(AC.bots.some(b=>b.ex==='bybit')||BYm()))?bxRefresh(true).catch(()=>{}):null]).then(()=>{if($('#mOV').classList.contains('open'))ovRender()})}
 function bxCard(){return `<div class="card"><h4><span>🟠 Bybit Demo · Bots</span></h4>
  <div class="mut" style="font-size:12px">Bots mit Ausführung „Bybit Demo“ handeln über deinen Server im Bybit-Demo-Konto – auch bei geschlossener App. Stop und Ziele liegen direkt bei Bybit.</div>
  <div id="bxOut" style="font-size:13px;margin-top:6px">${bxOutHTML()}</div>
@@ -3008,7 +3028,7 @@ function renderJr(){const t=JR;if(!t)return;const d=x=>new Date(x).toLocaleStrin
 let SG='strat';
 const SGN={strat:'Strategie',wave:'Welle',dir:'Richtung',tf:'Zeiteinheit',sym:'Coin'};
 function statKey(t,g){if(g==='strat')return t.bot?'Elliott-Bot':(t.strat||'Manuell');if(g==='wave')return t.wave?WNAME[t.wave]||t.wave:'ohne Welle';if(g==='dir')return t.mode==='spot'?'Spot (Kauf)':t.dir>0?'Long':'Short';if(g==='tf')return t.tf||'unbekannt';return (t.label||'').replace(/ 🤖.*/,'')}
-function statHTML(){const m={};AC.hist.filter(t=>t.ex!=='bybit').forEach(t=>{const k=statKey(t,SG);(m[k]||(m[k]=[])).push(t)});
+function statHTML(){const m={};AC.hist.filter(t=>!t.ex).forEach(t=>{const k=statKey(t,SG);(m[k]||(m[k]=[])).push(t)});
  const rows=Object.entries(m).map(([k,a])=>{const w=a.filter(t=>t.R>0).length,sR=a.reduce((s,t)=>s+t.R,0),sP=a.reduce((s,t)=>s+t.pnl,0);return{k,n:a.length,wr:w/a.length,sR,aR:sR/a.length,sP}}).sort((a,b)=>b.sR-a.sR);
  let h=`<div class="card"><h4><span>📊 Statistik nach ${SGN[SG]}</span></h4><div class="chips" id="sgC" style="margin:0 0 6px">${Object.keys(SGN).map(k=>`<button data-g="${k}" class="${k===SG?'on':''}">${SGN[k]}</button>`).join('')}</div>`;
  if(!rows.length)return h+'<div class="mut" style="font-size:13px">Noch keine abgeschlossenen Trades.</div></div>';
@@ -3082,7 +3102,7 @@ function drawPos(){
   if(p.sl!=null)hl(p.sl,'#ef5350',[],p.sl===p.sl0?'SL':'SL ✓');if(p.liq!=null)hl(p.liq,'#ffa657',[1,3],'Liquidation');
   p.tps.forEach((t,k)=>{if(!t.hit)hl(t.p,'#26a69a',[4,3],`TP${k+1} ${t.pct}%`)});if(p.ttOn)hl(p.ttExt*(1-p.dir*p.ttp/100),'#26a69a',[2,2],'Trailing-TP')});
  // Bybit-Positionen/Orders dieses Paars im Chart (Hand + Bot)
- if(VIS.pos&&BXS&&(LIVE.mode==='bdemo'||AC.bots.some(b=>b.ex==='bybit'))&&!S.custom){const code=BIN[S.sym];
+ if(VIS.pos&&BXS&&(BYm()||AC.bots.some(b=>b.ex==='bybit'))&&!S.custom){const code=BIN[S.sym];
   (BXS.hand||[]).filter(x=>x.code===code||(x.mode==='spot'&&x.code===spCode(S.sym))).forEach(x=>{const sp=x.mode==='spot',nm=sp?'🟠 Spot':'🟠 '+(x.dir>0?'Long':'Short');hl(x.entry,'#58a6ff',x.filled?[]:[6,4],(x.filled?'':'⏳ ')+nm);if(fin(x.sl))hl(x.sl,'#ef5350',[],'🟠 Stop'+(sp?' (Server)':''));(x.tps||[]).forEach((t,k)=>{const tp=+(t.p!=null?t.p:t);if(fin(tp)&&!t.hit)hl(tp,'#26a69a',[4,3],'🟠 Ziel '+(k+1))})});
   (BXS.pos||[]).filter(q=>!q.hand&&BIN[q.sym]===code).forEach(q=>{hl(q.entry,'#58a6ff',[],'🤖 '+(q.dir>0?'Long':'Short'));if(fin(q.sl))hl(q.sl,'#ef5350',[],'🤖 Stop');(q.tps||[]).forEach((t,k)=>{if(k>=(q.hits||0))hl(+t,'#26a69a',[4,3],'🤖 Ziel '+(k+1))})})}}
 let AXM=[];
@@ -3097,14 +3117,14 @@ function segSet(id,v){$(id).querySelectorAll('button').forEach(b=>{const on=b.da
 function tkPlace(){const inP=S.tab==='spot'||S.tab==='fut',box=$('#tkBox');if(inP){if(box.parentNode!==$('#tkHost'))$('#tkHost').appendChild(box)}else if(box.parentNode!==$('#mTrade'))$('#mTrade').appendChild(box);return inP}
 function chipRow(id,vals,cur,fmtf,set){$(id).innerHTML=vals.map(v=>`<button data-c="${v}" class="${v===cur?'on':''}">${fmtf(v)}</button>`).join('');$(id).querySelectorAll('button').forEach(b=>b.onclick=()=>{const v=b.dataset.c;set(isNaN(+v)?v:+v);tkOpen(true)})}
 // Risiko-/Einsatz-Knöpfe: Beträge vom Konto, das oben eingestellt ist (App-Demo oder Bybit Demo)
-function TKB(){return LIVE.mode==='bdemo'&&BXS&&BXS.equity!=null?{bal:BXS.equity,av:BXS.avail!=null?BXS.avail:BXS.equity}:{bal:AC.bal,av:avail()}}
+function TKB(){return BYm()&&BXS&&BXS.equity!=null?{bal:BXS.equity,av:BXS.avail!=null?BXS.avail:BXS.equity}:{bal:AC.bal,av:avail()}}
 function tkChips(){if(!$('#tkRisk'))return;chipRow('#tkRisk',[.5,1,2,3],TK.risk,v=>`${ff(v)} %<br><small>${money(TKB().bal*v/100).replace(',00','')}</small>`,v=>{TK.risk=v;$('#tkStake').value=''});chipRow('#tkAmt',[10,25,50,100],TK.amt,v=>`${v} %<br><small>${money(Math.min(TKB().bal*v/100,TKB().av)).replace(',00','')}</small>`,v=>{TK.amt=v;$('#tkStake').value=''});chipRow('#tkLev',[1,3,5,10,20,50,100],TK.lev,v=>v+'×',v=>TK.lev=v);chipRow('#tkStrat',['–',...STRATS],TK.strat||'–',v=>v,v=>{TK.strat=v==='–'?null:v;stratApply(v)});}
 function tkOpen(keep){const inP=tkPlace();
  if(!keep){TKV=null;['tkPrice','tkSL','tkTP1','tkTP2','tkTP3'].forEach(i=>$('#'+i).value='');$('#tkPrice').value=nstr(lastP())}
  if(!$('#tkPrice').value&&TK.type!=='trail')$('#tkPrice').value=nstr(lastP());if(TK.mode==='spot')TK.dir=1;
  $('#tkSym').textContent=(S.custom||S.sym)+(isRp()?' · Replay':S.src==='binance'?' · Live':' · Demo');
  $('#tkTitle').firstChild.textContent=inP?(TK.mode==='spot'?'🪙 Spot ':'📈 Futures '):'💼 Neue Order ';
- tkChips();if(LIVE.mode==='bdemo'&&(!BXS||Date.now()-BXS.t>20000))bxRefresh(true);
+ tkChips();if(BYm()&&(!BXS||Date.now()-BXS.t>20000))bxRefresh(true);
  segSet('#tkMode',TK.mode);segSet('#tkDir',TK.dir);segSet('#tkType',TK.type);if(!keep){TK.pct=0;$('#tkQty').value='';TK.oc='open'}tkUpd();if(!inP)$('#mTrade').classList.add('open');setTimeout(tkOBStart,50)}
 function tkRead(){const tps=[1,2,3].map(k=>({p:num($('#tkTP'+k).value),pct:num($('#tkTP'+k+'p').value)||0})).filter(t=>fin(t.p));
  return{mode:TK.mode,dir:TK.mode==='spot'?1:TK.dir,type:TK.type,price:TK.type==='market'?lastP():num($('#tkPrice').value),sl:num($('#tkSL').value),tps,be:$('#tkBE').checked,trail:+$('#tkTrail').value,ttp:+$('#tkTTP').value,csl:$('#tkCSL').checked,tpct:num($('#tkTpct').value),stake:num($('#tkStake').value),riskPct:TK.risk,lev:TK.lev,amtPct:TK.amt,strat:TK.strat||null,qin:num($('#tkQty').value),qu:TK.qu,po:TK.po&&TK.type==='limit',tif:TK.tif,trig:TK.trig}}
@@ -3119,7 +3139,7 @@ function tkCheck(o){{const gm=guardMsg();if(gm)return gm}const L=o.dir>0;
  if(o.type==='trail'&&fin(o.price)&&o.dir*(o.price-lastP())>0)return L?'Aktivierung muss unter dem Kurs liegen':'Aktivierung muss über dem Kurs liegen';
  if(o.mode==='fut'){const lq=liqPrice(o.dir,ref,o.lev);if(o.dir*(o.sl-lq)<=0)return`Stop liegt hinter dem Liquidationspreis (${fmt(lq)}) – Hebel senken`}
  const z=sizeOf(o,ref);if(!(z.qty>0))return'Kein freies Guthaben';if(z.margin>avail()+1e-6)return o.mode==='spot'?'Nicht genug Guthaben':'Nicht genug Margin – Hebel erhöhen oder Risiko senken';return''}
-function tkUpd(){return LIVE.mode==='bdemo'&&BXS&&BXS.equity!=null?bxWith(tkUpd0):tkUpd0()}
+function tkUpd(){return BYm()&&BXS&&BXS.equity!=null?bxWith(tkUpd0):tkUpd0()}
 function tkUpd0(){const inP=S.tab==='spot'||S.tab==='fut',o=tkRead(),sp=o.mode==='spot';try{tkConfUpd();tkKellyUpd()}catch(_){}
  $('#tkMode').style.display=inP?'none':'flex';$('#rRisk').style.display=sp?'none':'flex';try{tkUI(o)}catch(e){console.error(e)}if(TK.oc==='close')return;$('#fStake').style.display='flex';{const lb=$('#fStake label'),inp=$('#tkStake');if(lb)lb.textContent=sp?'Betrag $':'Einsatz $';inp.placeholder=sp?'optional, z. B. 500 (statt %)':'optional, z. B. 200 (statt Risiko %)'}$('#tkRisk').style.opacity=(!sp&&fin(o.stake)&&o.stake>0)?.4:1;$('#tkAmt').style.opacity=(sp&&fin(o.stake)&&o.stake>0)?.4:1;
  $('#fLimit').style.display=o.type==='market'?'none':'flex';$('#lLimit').textContent={limit:'Limit-Preis',stop:'Auslöser',trail:'Aktivierung'}[o.type]||'';$('#tkPrice').placeholder=o.type==='trail'?'Aktivierung (leer = sofort)':({limit:'Limit-Preis',stop:'Auslöser-Preis'}[o.type]||'');
@@ -3137,12 +3157,12 @@ function tkUpd0(){const inP=S.tab==='spot'||S.tab==='fut',o=tkRead(),sp=o.mode==
 const TKI={};// Bybit-Code → {tick,maxLev}
 async function tkInstr(code,cat){const k=cat+':'+code;if(TKI[k])return TKI[k];try{const j=await getJ(`https://api.bybit.com/v5/market/instruments-info?category=${cat}&symbol=${code}`);const x=j&&j.result&&(j.result.list||[])[0];if(x)TKI[k]={tick:+(x.priceFilter&&x.priceFilter.tickSize)||0,maxLev:+(x.leverageFilter&&x.leverageFilter.maxLeverage)||(cat==='spot'?1:100)}}catch(_){}return TKI[k]||null}
 const tkCode=()=>{if(S.custom||!BIN[S.sym])return null;return TK.mode==='spot'?(spCode(S.sym)?{c:spCode(S.sym),cat:'spot'}:null):(isLin(S.sym)?{c:BIN[S.sym],cat:'linear'}:null)};
-function tkLevMax(){const k=tkCode(),i=k&&TKI[k.cat+':'+k.c];let m=i?i.maxLev:100;if(LIVE.mode==='bdemo')m=Math.min(m,BX.levMax||20);return Math.max(1,Math.floor(m))}
+function tkLevMax(){const k=tkCode(),i=k&&TKI[k.cat+':'+k.c];let m=i?i.maxLev:100;if(BYm())m=Math.min(m,isLvT()?(((BXS&&BXS.lim)||{}).lev||5):(BX.levMax||20));return Math.max(1,Math.floor(m))}
 function tkTick(){const k=tkCode(),i=k&&TKI[k.cat+':'+k.c];if(i&&i.tick)return i.tick;const p=lastP()||1;return Math.pow(10,Math.floor(Math.log10(p))-4)}
 const tkRound=(v,t)=>{const d=Math.max(0,-Math.floor(Math.log10(t)+1e-9));return(+((Math.round(v/t)*t).toFixed(d)))};
-function tkPos(){if(LIVE.mode==='bdemo'){const c=tkCode();if(!c||!BXS)return null;const L=(BXS.hand||[]).filter(x=>x.code===c.c&&(x.mode==='spot')===(TK.mode==='spot')&&x.filled);if(L[0])return{bx:true,id:L[0].id,label:L[0].sym||c.c,dir:L[0].dir,mode:L[0].mode};const q=TK.mode==='fut'&&(BXS.pos||[]).find(x=>BIN[x.sym]===c.c);return q?{bx:true,id:q.id,label:q.sym,dir:q.dir,mode:'fut'}:null}
+function tkPos(){if(BYm()){const c=tkCode();if(!c||!BXS)return null;const L=(BXS.hand||[]).filter(x=>x.code===c.c&&(x.mode==='spot')===(TK.mode==='spot')&&x.filled);if(L[0])return{bx:true,id:L[0].id,label:L[0].sym||c.c,dir:L[0].dir,mode:L[0].mode};const q=TK.mode==='fut'&&(BXS.pos||[]).find(x=>BIN[x.sym]===c.c);return q?{bx:true,id:q.id,label:q.sym,dir:q.dir,mode:'fut'}:null}
  const k=pkey();return AC.pos.find(x=>x.key===k&&!!x.replay===isRp()&&(pmode(x)==='spot')===(TK.mode==='spot'))||null}
-function tkUI(o){if(TK._m!==TK.mode+S.sym){TK._m=TK.mode+S.sym;if(TK.oc==='close'){TK.oc='open';TK.pct=0}}const sp=o.mode==='spot',cl=TK.oc==='close',bd=LIVE.mode==='bdemo';segSet('#tkOC',TK.oc);$('#tkLevB').style.display=o.mode==='spot'?'none':'';
+function tkUI(o){if(TK._m!==TK.mode+S.sym){TK._m=TK.mode+S.sym;if(TK.oc==='close'){TK.oc='open';TK.pct=0}}const sp=o.mode==='spot',cl=TK.oc==='close',bd=BYm();segSet('#tkOC',TK.oc);$('#tkLevB').style.display=o.mode==='spot'?'none':'';
  const mx=tkLevMax();if(TK.lev>mx)TK.lev=mx;$('#tkLevR').max=mx;$('#tkLevR').value=TK.lev;$('#tkLevV').textContent=TK.lev+'×';$('#tkLevB').textContent=(sp?'Spot':'Cross · '+TK.lev+'×')+(sp?'':' ▾');$('#tkLevB').disabled=sp;
  $('#tkLevN').textContent=`Höchsthebel für dieses Paar: ${mx}×${bd&&mx<=(BX.levMax||20)?' (Sicherheitsgrenze deines Servers '+(BX.levMax||20)+'×)':''}`;
  $('#tkTypeSel').querySelector('[value=trail]').hidden=bd;if(bd&&TK.type==='trail'){TK.type='market'}$('#tkTypeSel').value=TK.type;$('#tkTypeSel').style.display=cl?'none':'';
@@ -3336,10 +3356,10 @@ function bindPos(el){
 const LV={spot:'open',fut:'open',bots:'open'};
 const PNC=Object.assign({},store('wdesk_pnclr')||{});
 function renderPanel(){if(S.bg)return;for(const k in PCK)delete PCK[k];
- if(S.tab==='spot'||S.tab==='fut'){const m=S.tab,BY=LIVE.mode==='bdemo',ps=BY?[]:AC.pos.filter(p=>pmode(p)===m),os=BY?[]:AC.ord.filter(o=>(o.mode||'fut')===m),v=LV[m]||'open',nm=m==='spot'?'Spot-Bestand':'Futures-Positionen';
-  const ax=BY?'bybit':'app',clr=((PNC[m]||{})[ax])||0,hs=AC.hist.filter(t=>(t.mode||'fut')===m&&(BY?t.ex==='bybit':t.ex!=='bybit')&&(t.t1||0)>clr);
+ if(S.tab==='spot'||S.tab==='fut'){const m=S.tab,BY=BYm(),ps=BY?[]:AC.pos.filter(p=>pmode(p)===m),os=BY?[]:AC.ord.filter(o=>(o.mode||'fut')===m),v=LV[m]||'open',nm=m==='spot'?'Spot-Bestand':'Futures-Positionen';
+  const ax=BY?'bybit':'app',clr=((PNC[m]||{})[ax])||0,hs=AC.hist.filter(t=>(t.mode||'fut')===m&&(BY?t.ex===exAcc():!t.ex)&&(t.t1||0)>clr);
   let h='';
-  if(LIVE.mode==='blive'){h=lvCard(m)}
+  if(LIVE.mode==='blive'&&!isLvT()){h=lvCard(m)}
   else if(BY&&(!lvTokOK()||!LVD.w)){h=lvCard(m)}
   else{
    let open='',n=0;
@@ -3349,7 +3369,7 @@ function renderPanel(){if(S.bg)return;for(const k in PCK)delete PCK[k];
      open+=P.map(pcBxPos).join('');if(0)open+=P.map(p=>{const Lg=p.side==='Buy',pn=+p.unrealisedPnl,bp=((BXS&&BXS.pos)||[]).find(x=>!x.hand&&BIN[x.sym]===p.symbol),bot=bp&&AC.bots.find(b=>b.ex==='bybit'&&b.key==='binance:'+bp.sym&&b.state==='run');
       return `<div class="pos" style="border-color:#ffb347">${bp?'🤖':'🔗'} <b class="${Lg?'ok':'bad'}">${Lg?'Long':'Short'}</b> ${p.symbol} ${p.leverage}× · ${ff(p.size)} @ ${fmt(+p.avgPrice)} · <b class="${pn>=0?'ok':'bad'}">${pn>=0?'+':''}${money(pn)}</b><br><span class="mut" style="font-size:12px">Kurs ${fmt(+p.markPrice)} · Stop ${+p.stopLoss?fmt(+p.stopLoss):'<span class="warn">keiner</span>'}${(()=>{const T=bp&&bp.tps&&bp.tps.length?bp.tps:(+p.takeProfit?[+p.takeProfit]:[]),h=bp?bp.hits||0:0;return T.length?' · Ziel '+T.map((t,i)=>(i<h?'✅':'')+fmt(+t)).join(' / '):' · <span class="warn">kein Ziel</span>'})()}${+p.liqPrice?' · Liq '+fmt(+p.liqPrice):''}</span>${capHTML({qty:+p.size,entry:+p.avgPrice,lev:+p.leverage,open:true,up:pn})}<div class="mut" style="font-size:11px">${bp?(bp.manual?'✋ Von dir übernommen – Stop und Ziele steuerst du, der Bot handelt neue Signale weiter':'Verwaltet vom Elliott-Bot '+(bot?(bot.label||'').replace(/^Elliott-Bot\s*/,''):bp.sym||'')+' – Stop/Ziele steuert der Bot, bis du sie änderst'):'Direkt bei Bybit eröffnet – dort verwalten'}</div>${bp?bxBotBtns(bp,p):''}</div>`}).join('')}
     else{const cs=(W.coin||[]).filter(c=>+c.walletBalance>0);if(cs.length)open+='<div style="font-size:12px;margin-top:8px" class="mut">Coins im Konto</div><table style="width:100%;font-size:13px">'+cs.map(c=>`<tr><td><b>${c.coin}</b></td><td style="text-align:right">${ff(String(+(+c.walletBalance).toFixed(6)))}</td><td style="text-align:right" class="mut">${u(c.usdValue||c.equity)}</td></tr>`).join('')+'</table>'}
-    h=`<div class="card" style="border-color:#ffb347"><h4><span>🟠 Bybit Demo · ${nm} (${n})</span><button id="lvR" style="font-size:12px">↻</button><button id="pnPanic" class="danger">🚨 Alle schließen</button></h4><div class="mut" style="font-size:12px">Konto ${u(W.totalEquity)} · frei ${u(W.totalAvailableBalance)}${m==='fut'?` · offen <span class="${+W.totalPerpUPL>=0?'ok':'bad'}">${+W.totalPerpUPL>=0?'+':''}${u(W.totalPerpUPL)}</span>`:''}${LVD.err?` · <span class="bad">${LVD.err}</span>`:''}</div>`}
+    h=`<div class="card" style="border-color:${isLvT()?'#ff5c7a':'#ffb347'}"><h4><span>${isLvT()?'🔴 Bybit LIVE':'🟠 Bybit Demo'} · ${nm} (${n})</span><button id="lvR" style="font-size:12px">↻</button><button id="pnPanic" class="danger">🚨 Alle schließen</button></h4><div class="mut" style="font-size:12px">Konto ${u(W.totalEquity)} · frei ${u(W.totalAvailableBalance)}${m==='fut'?` · offen <span class="${+W.totalPerpUPL>=0?'ok':'bad'}">${+W.totalPerpUPL>=0?'+':''}${u(W.totalPerpUPL)}</span>`:''}${LVD.err?` · <span class="bad">${LVD.err}</span>`:''}</div>`}
    else{n=ps.length;h=`<div class="card"><h4><span>App-Übungskonto · ${nm} (${ps.length})</span><button id="pnVis">👁</button><button id="pnPanic" class="danger">🚨 Alle schließen</button></h4><div class="mut" style="font-size:12px">Konto ${money(AC.bal)} · frei ${money(avail())}</div>`;
     const ps2=ps.filter(p=>!PCF.only||p.key===pkey()),os2=os.filter(o=>!PCF.only||o.key===pkey());ps2.forEach(p=>open+=pcApp(p));os2.forEach(o=>open+=pcAppOrd(o));n=ps2.length+os2.length}
    h+=`<div class="seg" style="margin:8px 0"><button data-lv="open" class="${v==='open'?'on':''}">Offen (${n})</button><button data-lv="old" class="${v==='old'?'on':''}">Verlauf (${hs.length})</button></div>`;
@@ -3375,7 +3395,7 @@ function assetsHTML(BY){const now=Date.now(),d0=new Date().setHours(0,0,0,0);let
   upl=+W.totalPerpUPL||((BXS&&BXS.pos)||[]).reduce((a,p)=>a+(+p.upnl||0),0);used=W.totalInitialMargin!=null?+W.totalInitialMargin:null;free=BXS&&BXS.avail!=null?BXS.avail:+W.totalAvailableBalance||null;
   coins=(W.coin||[]).filter(c=>+c.usdValue>0.01||+c.walletBalance>0).map(c=>({c:c.coin,q:+c.walletBalance,v:+c.usdValue||+c.equity||0}));
   const e=eqGet(AS.days);P=(e.list||[]).map(x=>[x[0],x[1]]);if(tot!=null)P.push([now,tot]);if(P.length<3)note=e.list?'Die Kurve wächst ab jetzt: dein Server merkt sich jede Stunde den Kontostand.':'Lade Verlauf …';if(e.err)note=e.err}
- else{const cur=AC.pos.filter(mine);upl=cur.reduce((a,p)=>a+upnl(p),0);tot=AC.bal+upl;used=used0();free=avail();const H=AC.hist.filter(t=>t.ex!=='bybit'&&!t.replay&&t.t1).sort((a,b)=>a.t1-b.t1);
+ else{const cur=AC.pos.filter(mine);upl=cur.reduce((a,p)=>a+upnl(p),0);tot=AC.bal+upl;used=used0();free=avail();const H=AC.hist.filter(t=>!t.ex&&!t.replay&&t.t1).sort((a,b)=>a.t1-b.t1);
   const td=H.filter(t=>t.t1>=d0).reduce((a,t)=>a+t.pnl,0)+upl;today=td;todayP=td/(tot-td||1);
   let c=AC.start;const S0=[[H.length?Math.min(H[0].t0||H[0].t1,H[0].t1)-1:now-864e5,c]];H.forEach(t=>{c+=t.pnl;S0.push([t.t1,c])});S0.push([now,tot]);const from=now-AS.days*864e5;P=S0.filter(p=>p[0]>=from);if(P.length&&P[0][0]>from){const prev=S0.filter(p=>p[0]<from).pop();if(prev)P.unshift([from,prev[1]])}
   coins=[{c:'USDT',q:AC.bal-used0(),v:AC.bal-used0()}];AC.pos.filter(p=>mine(p)&&pmode(p)==='spot').forEach(p=>coins.push({c:(p.label||'').split('/')[0],q:p.qty,v:p.qty*lastP()}))}
@@ -3395,13 +3415,13 @@ async function acBxPanic(md){if(Date.now()-(BX.pT||0)>2500){BX.pT=Date.now();toa
  const L=((BXS&&BXS.hand)||[]).filter(x=>!md||(x.mode==='spot')===(md==='spot'));toast('Schließe alles bei Bybit …');for(const x of L){try{await lvApi('/bx/hand',{op:x.filled?'close':'cancel',id:x.id},30000)}catch(e){toast('Bybit: '+e.message)}}
  if(md!=='spot'&&((BXS&&BXS.pos)||[]).some(p=>!p.hand)){try{await lvApi('/bx/kill',{})}catch(e){toast('Bybit: '+e.message)}}
  await bxRefresh(true);renderAcct();try{renderPanel()}catch(_){}toast(md==='spot'?'🚨 Bybit: alle Spot-Orders/-Käufe geschlossen':'🚨 Bybit: alles geschlossen · Bybit-Bots pausiert – wieder freigeben unter ☰ › Live-Konto › Bybit Demo')}
-function renderAcct(){if(S.bg)return;if(!$('#mAcct').classList.contains('open'))return;const el=$('#acOut'),BY=LIVE.mode==='bdemo',H=BY?AC.hist.filter(t=>t.ex==='bybit'):AC.hist.filter(t=>t.ex!=='bybit');{const sb=$('#acSub');if(sb)sb.textContent=BY?'(🟠 Bybit Demo)':LIVE.mode==='blive'?'(Bybit Live)':'(Spielgeld)'}
- if(LIVE.mode==='blive'){el.innerHTML='<div class="card" style="font-size:13px">🔴 <b>Bybit Live ist noch nicht angebunden.</b><br><span class="mut">Das kommt, wenn Bybit Demo eine Weile sauber läuft. Bis dahin oben auf App-Demo oder Bybit-Demo umschalten.</span></div>';return}
+function renderAcct(){if(S.bg)return;if(!$('#mAcct').classList.contains('open'))return;const el=$('#acOut'),BY=BYm(),H=BY?AC.hist.filter(t=>t.ex==='bybit'):AC.hist.filter(t=>!t.ex);{const sb=$('#acSub');if(sb)sb.textContent=BY?'(🟠 Bybit Demo)':LIVE.mode==='blive'?'(Bybit Live)':'(Spielgeld)'}
+ if(LIVE.mode==='blive'&&!isLvT()){el.innerHTML='<div class="card" style="font-size:13px">🔴 <b>Live-Handel ist gesperrt.</b><br><span class="mut">Freischalten unter Menü → Börse &amp; Live-Konto (Face ID). Bis dahin siehst du dein Live-Konto nur an.</span></div>';return}
  if(BY&&(!BXS||Date.now()-BXS.t>20000))bxRefresh(true).then(()=>{if($('#mAcct').classList.contains('open'))renderAcct()});
  const cur=AC.pos.filter(mine),un=cur.reduce((s,p)=>s+upnl(p),0)+AC.bots.filter(b=>mine(b)&&b.state!=='stopped'&&b.state!=='done').reduce((s,b)=>s+botUnreal(b),0),gain=(AC.bal-AC.start)/AC.start;
  let h;if(BY){const e=BXS&&BXS.equity,dy=BXS&&BXS.day,up=((BXS&&BXS.pos)||[]).reduce((a,p)=>a+(+p.upnl||0),0),td=dy&&dy.eq0&&e!=null?e-dy.eq0:null;
   h=`<div class="card">${e==null?'<div class="mut">Bybit-Konto lädt …</div>':`<table><tr><td>Kontostand</td><td><b>${money(e)}</b></td></tr><tr><td>Frei verfügbar</td><td>${money(BXS.avail!=null?BXS.avail:e)}</td></tr><tr><td>Offener G/V (alle)</td><td class="${up>=0?'ok':'bad'}">${money(up)}</td></tr>${td!=null?`<tr><td>Heute</td><td class="${td>=0?'ok':'bad'}">${money(td)} (${td>=0?'+':''}${(td/dy.eq0*100).toFixed(2).replace('.',',')} %)</td></tr>`:''}</table>${dy&&dy.lock?'<div class="bad" style="font-size:12px">🛑 Tagesverlust-Grenze erreicht – gesperrt bis Mitternacht</div>':''}`}
-  <div class="row"><button id="acNew" class="on">+ Neue Order</button><button id="acPanic" class="danger">🚨 Alles bei Bybit schließen</button></div></div>`;if(LIVE.mode==='bdemo'&&lvTokOK()&&(!LVD.w||Date.now()-LVD.ts>30000))lvRefresh(true)}
+  <div class="row"><button id="acNew" class="on">+ Neue Order</button><button id="acPanic" class="danger">🚨 Alles bei Bybit schließen</button></div></div>`;if(BYm()&&lvTokOK()&&(!LVD.w||Date.now()-LVD.ts>30000))lvRefresh(true)}
  else h=`<div class="card"><table><tr><td>Kontostand</td><td><b>${money(AC.bal)}</b></td></tr><tr><td>Frei verfügbar</td><td>${money(avail())}</td></tr><tr><td>Offener G/V (${S.custom||S.sym})</td><td class="${un>=0?'ok':'bad'}">${money(un)}</td></tr>
  <tr><td>Seit Start (${money(AC.start)})</td><td class="${gain>=0?'ok':'bad'}">${gain>=0?'+':''}${pct(gain)}</td></tr></table>
  <div class="row"><button id="acNew" class="on">+ Neue Order</button><button id="acPanic" class="danger">🚨 Alles schließen</button></div></div>`;
@@ -3699,7 +3719,7 @@ $('#tkQU').onclick=()=>{const o=tkRead(),ref=tkRef(o),v=num($('#tkQty').value);T
 $('#tkPO').onchange=e=>{TK.po=e.target.checked};$('#tkTIF').oninput=$('#tkTIF').onchange=e=>{TK.tif=e.target.value;tkSave()};$('#tkTrig').oninput=$('#tkTrig').onchange=e=>{TK.trig=e.target.value;tkSave()};$('#tkPO').oninput=e=>{TK.po=e.target.checked};
 document.querySelectorAll('[data-pm]').forEach(b=>b.onclick=()=>{const[id,d]=b.dataset.pm.split(':'),el=$('#'+id),t=tkTick(),v=num(el.value);el.value=nstr(tkRound((fin(v)?v:lastP())+(+d)*t,t));tkUpd()});
 $('#tkGoL').onclick=()=>tkGo(1);$('#tkGoS').onclick=()=>tkGo(-1);
-$('#tkSend').onclick=()=>{if(LIVE.mode==='bdemo'){bxTicket();return}if(LIVE.mode!=='app'){toast('Bybit Live mit echtem Geld kommt in einem eigenen Schritt – zum Üben „Bybit-Demo“ oder „DEMO“ wählen.');return}const o=tkRead();const err=tkCheck(o);if(err){toast(err);return}const go=()=>{$('#mTrade').classList.remove('open');TKV=null;placeOrder(o);req()};if(FEAT.check&&!isRp())ckOpen(o,go);else go()};
+$('#tkSend').onclick=()=>{if(BYm()){bxTicket();return}if(LIVE.mode!=='app'){toast('Live-Handel ist gesperrt – unter Menü → Börse & Live-Konto mit Face ID freischalten');return}const o=tkRead();const err=tkCheck(o);if(err){toast(err);return}const go=()=>{$('#mTrade').classList.remove('open');TKV=null;placeOrder(o);req()};if(FEAT.check&&!isRp())ckOpen(o,go);else go()};
 $('#bType').onclick=e=>{const b=e.target.closest('button');if(!b)return;BT.type=b.dataset.v;renderBots()};
 $('#pBots').addEventListener('input',e=>{if(BT.type!=='elliott')botUpd()});$('#eTestB').onclick=()=>{$('#eRes').innerHTML='<div class="mut">Rechne …</div>';setTimeout(()=>eTest(),30)};$('#eTP').onchange=e=>{EB.tp=e.target.checked};$('#eHTF').onchange=e=>{EB.htf=e.target.checked};$('#bStart').onclick=botStart;$('#bSug').onclick=botSuggest;
 $('#hPin').onchange=e=>{HM.pin=e.target.checked;store('wdesk_hm',HM);req()};$('#hCan').onchange=e=>{HM.candles=e.target.checked;store('wdesk_hm',HM);req()};$('#hOver').onchange=e=>{HM.over=e.target.checked;store('wdesk_hm',HM);req()};$('#hLiqOn').onchange=e=>{VIS.liq=e.target.checked;saveVis();req()};
