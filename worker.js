@@ -12,7 +12,7 @@
 //   ANTHROPIC_API_KEY  (Secret)  für die Claude-Analyse in der App (console.anthropic.com)
 //   ALLOWED_ORIGIN     (Text)    https://w4cf2z7k76-ai.github.io
 
-const VERSION = '3.0';
+const VERSION = '3.1';
 const HOSTS = { demo: 'https://api-demo.bybit.com', live: 'https://api.bybit.com' };
 const RECV = '10000';
 
@@ -852,6 +852,30 @@ async function bxSpotSell(env, p, q) {
   await bxCall(env, 'POST', '/v5/order/create', { category: 'spot', symbol: p.code, side: 'Sell', orderType: 'Market', qty: bxS(qq, p.step), marketUnit: 'baseCoin', orderLinkId: 'wh' + p.id + 's' + p.sv });
   if (qq >= rem - p.step / 2) p.sold = true; else await bxPlaceTPs(env, p, rem - qq);
 }
+// 📜 Verlauf direkt von Bybit (nur lesen): Orders, Ausführungen, Funding, geschlossene Positionen – in 7-Tage-Stücken
+async function bxHistQ(env, b) {
+  if (!(env.BYBIT_DEMO_KEY && env.BYBIT_DEMO_SECRET)) throw new Error('Kein Bybit-Demo-Schlüssel auf dem Server');
+  const kind = ['ord', 'exe', 'fund', 'pnl'].includes(b.kind) ? b.kind : 'ord', cat = b.cat === 'spot' ? 'spot' : 'linear';
+  if (cat === 'spot' && (kind === 'fund' || kind === 'pnl')) return { ok: true, list: [] };
+  const days = Math.max(1, Math.min(90, Math.round(+b.days || 7))), now = Date.now(), W = 7 * 864e5, sym = /^[A-Z0-9]{3,24}$/.test(b.sym || '') ? b.sym : null;
+  const path = kind === 'ord' ? '/v5/order/history' : kind === 'pnl' ? '/v5/position/closed-pnl' : '/v5/execution/list';
+  const out = []; let calls = 0;
+  for (let end = now; end > now - days * 864e5 && calls < 36; end -= W) {
+    const start = Math.max(now - days * 864e5, end - W + 1); let cursor = '';
+    for (let pg = 0; pg < 4 && calls < 36; pg++) {
+      const q = { category: cat, startTime: String(start), endTime: String(end), limit: kind === 'ord' ? '50' : '100' }; if (sym) q.symbol = sym; if (kind === 'fund') q.execType = 'Funding'; if (cursor) q.cursor = cursor;
+      const r = await bxCall(env, 'GET', path, q); calls++;
+      (r.list || []).forEach(x => {
+        if (kind === 'ord') out.push({ t: +x.createdTime, s: x.symbol, side: x.side, type: x.orderType, sot: x.stopOrderType || '', p: +x.price || null, ap: +x.avgPrice || null, q: +x.qty, f: +x.cumExecQty, st: x.orderStatus, ro: !!x.reduceOnly, tp: +x.triggerPrice || null });
+        else if (kind === 'pnl') out.push({ t: +x.updatedTime || +x.createdTime, s: x.symbol, side: x.side, q: +x.closedSize || +x.qty, e: +x.avgEntryPrice, x: +x.avgExitPrice, pnl: +x.closedPnl, lev: +x.leverage, fee: (+x.openFee || 0) + (+x.closeFee || 0) });
+        else if (kind === 'fund' || x.execType === 'Trade' || x.execType === 'Funding' || !x.execType) out.push({ t: +x.execTime, s: x.symbol, side: x.side, p: +x.execPrice, q: +x.execQty, fee: +x.execFee, fc: x.feeCurrency || '', et: x.execType || 'Trade', mk: x.isMaker === true || x.isMaker === 'true' });
+      });
+      cursor = r.nextPageCursor; if (!cursor || !(r.list || []).length) break;
+    }
+  }
+  out.sort((a, c) => c.t - a.t); return { ok: true, list: out.slice(0, 500), days, part: calls >= 36 };
+}
+
 async function bxHand(env, b, opt = {}) {
   const KV = env.WDESK; if (!KV) throw new Error('Speicher (KV) fehlt');
   if (!(env.BYBIT_DEMO_KEY && env.BYBIT_DEMO_SECRET)) throw new Error('Kein Bybit-Demo-Schlüssel auf dem Server');
@@ -1329,6 +1353,7 @@ export default {
         else if (op === 'unkill') { const t = Date.now(); Object.values(cfg.bots).forEach(o => { o.resumeT = t; }); if (cfg.lock) { cfg.lockSkip = cfg.lock.d; cfg.lock = null; } await saveCfg(); }
         else if (op === 'daylim') { const v = +b.pct; cfg.dayLim = isFinite(v) ? Math.max(0, Math.min(50, v)) : 3; await saveCfg(); }
         else if (op === 'hand') { try { const r = await bxHand(env, b); const { bx } = await bxLoad(KV); return json(h, { ...r, hist: bx.hist.slice(0, 100) }); } catch (e) { return json(h, { error: 'bybit', msg: e.message }, 400); } }
+        else if (op === 'hist') { try { return json(h, await bxHistQ(env, b)); } catch (e) { return json(h, { error: 'bybit', msg: e.message }, 400); } }
         else if (op !== 'state') return json(h, { error: 'notfound' }, 404);
         let ran = null; if (op !== 'state' && op !== 'resume' && op !== 'hand') ran = await bxRun(env).catch(e => ({ err: String(e.message || e) }));
         const cfgN = ran ? ((await KV.get('bxcfg', 'json')) || cfg) : cfg;
