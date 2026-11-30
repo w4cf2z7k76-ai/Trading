@@ -12,7 +12,7 @@
 //   ANTHROPIC_API_KEY  (Secret)  für die Claude-Analyse in der App (console.anthropic.com)
 //   ALLOWED_ORIGIN     (Text)    https://w4cf2z7k76-ai.github.io
 
-const VERSION = '2.8';
+const VERSION = '2.9';
 const HOSTS = { demo: 'https://api-demo.bybit.com', live: 'https://api.bybit.com' };
 const RECV = '10000';
 
@@ -337,6 +337,7 @@ function makeEngine(ctx) {
   const avail=()=>AC.bal-used();
   const liqPrice=(dir,entry,lev)=>entry*(1-dir*(1/lev-.005));
   function sizeOf(o,price){
+ if(fin(o.qin)&&o.qin>0&&price>0){const qty=o.qu==='coin'?o.qin:o.qin/price,notional=qty*price,dist=fin(o.sl)?Math.abs(price-o.sl):null;return{qty,margin:o.mode==='spot'?notional:notional/o.lev,notional,risk$:dist!=null?qty*dist:notional}}
  if(o.mode==='spot'){const notional=Math.max(0,Math.min(fin(o.stake)&&o.stake>0?o.stake:AC.bal*o.amtPct/100,avail()));const qty=notional/price;return{qty,margin:notional,notional,risk$:fin(o.sl)?qty*Math.abs(price-o.sl):notional}}
  const dist=Math.abs(price-o.sl);if(fin(o.stake)&&o.stake>0){const notional=o.stake*o.lev,qty=notional/price;return{qty,margin:o.stake,notional,risk$:qty*dist}}
  const qty=AC.bal*o.riskPct/100/dist,notional=qty*price;return{qty,margin:notional/o.lev,notional,risk$:qty*dist}}
@@ -745,7 +746,7 @@ async function bxManage(env, p, x, now, pref) {
   want = bxRnd(want, p.tick, -d);
   if (why && (cur <= 0 || d * (want - cur) >= p.tick * .999)) {
     if (last != null && d * (last - want) <= 0) { await bxClose(env, p, x, why === 'be' ? 'Einstand' : 'Nachzieh-Stop'); return 'closed'; }
-    try { await bxCall(env, 'POST', '/v5/position/trading-stop', { category: 'linear', symbol: p.code, stopLoss: bxS(want, p.tick), slTriggerBy: 'LastPrice', tpslMode: 'Full', positionIdx: 0 }); }
+    try { await bxCall(env, 'POST', '/v5/position/trading-stop', { category: 'linear', symbol: p.code, stopLoss: bxS(want, p.tick), slTriggerBy: p.trig || 'LastPrice', tpslMode: 'Full', positionIdx: 0 }); }
     catch (e) { // Kurs schon (fast) am neuen Stop → wie in der App sofort schließen, sonst nächste Minute erneut
       if (last != null && d * (last - want) <= Math.abs(want) * .002) { await bxClose(env, p, x, why === 'be' ? 'Einstand' : 'Nachzieh-Stop'); return 'closed'; } throw e; }
     p.sl = want; if (why === 'trail') p.slMoved = true; return why;
@@ -863,7 +864,8 @@ async function bxHand(env, b, opt = {}) {
     if (!/^[A-Z0-9]{3,24}$/.test(code)) throw new Error('Symbol fehlt');
     if (!['market', 'limit', 'stop'].includes(b.type)) throw new Error('Diese Order-Art geht bei Bybit (noch) nicht – Market, Limit oder Stop-Order wählen');
     const id = now, sl0 = +b.sl, tps = (b.tps || []).filter(t => isFinite(+t.p) && +t.pct > 0).slice(0, 3).map(t => ({ p: +t.p, pct: +t.pct }));
-    const p = { kind: 'hand', mode, id, sym: b.sym, code, label: (b.sym || code) + (mode === 'spot' ? ' Spot' : ''), dir, tps, be: !!b.be, trail: Math.max(0, +b.trail || 0), t0: now, type: b.type, hits: 0, risk$: +b.risk || 0, strat: b.strat || null };
+    const trig = ['LastPrice', 'MarkPrice', 'IndexPrice'].includes(b.trig) ? b.trig : 'LastPrice', tif = ['GTC', 'IOC', 'FOK', 'PostOnly'].includes(b.tif) ? b.tif : 'GTC';
+    const p = { trig, kind: 'hand', mode, id, sym: b.sym, code, label: (b.sym || code) + (mode === 'spot' ? ' Spot' : ''), dir, tps, be: !!b.be, trail: Math.max(0, +b.trail || 0), t0: now, type: b.type, hits: 0, risk$: +b.risk || 0, strat: b.strat || null };
     if (mode === 'fut') {
       if (bx.pos.some(q => q.code === code && q.mode !== 'spot')) throw new Error('Auf diesem Paar läuft schon eine Bybit-Position oder Order (Bot oder Hand) – erst schließen/stornieren');
       const pl = await bxCall(env, 'GET', '/v5/position/list', { category: 'linear', symbol: code }); if ((pl.list || []).some(x => bxNum(x.size, 0) > 0)) throw new Error('Bei Bybit ist auf diesem Paar schon eine Position offen');
@@ -871,9 +873,9 @@ async function bxHand(env, b, opt = {}) {
       const ins = await bxInstr(env, code), qty = bxFloor(+b.qty, ins.step); if (!(qty >= ins.min)) throw new Error(`Menge ${qty} unter Bybit-Minimum ${ins.min}`);
       const lev = Math.max(1, Math.min(Math.floor(+b.lev || 1), BX_LEV_MAX, Math.floor(ins.maxLev)));
       try { await bxCall(env, 'POST', '/v5/position/set-leverage', { category: 'linear', symbol: code, buyLeverage: String(lev), sellLeverage: String(lev) }); } catch (e) { if (e.code !== 110043) throw e; }
-      const sl = bxRnd(sl0, ins.tick, -dir), body = { category: 'linear', symbol: code, side: dir > 0 ? 'Buy' : 'Sell', orderType: 'Market', qty: bxS(qty, ins.step), stopLoss: bxS(sl, ins.tick), slTriggerBy: 'LastPrice', tpslMode: 'Full', positionIdx: 0, orderLinkId: 'wh' + id };
-      if (b.type === 'limit') { body.orderType = 'Limit'; body.price = bxS(bxRnd(+b.price, ins.tick, 0), ins.tick); body.timeInForce = 'GTC'; }
-      if (b.type === 'stop') { body.triggerPrice = bxS(bxRnd(+b.price, ins.tick, 0), ins.tick); body.triggerDirection = dir > 0 ? 1 : 2; body.triggerBy = 'LastPrice'; }
+      const sl = bxRnd(sl0, ins.tick, -dir), body = { category: 'linear', symbol: code, side: dir > 0 ? 'Buy' : 'Sell', orderType: 'Market', qty: bxS(qty, ins.step), stopLoss: bxS(sl, ins.tick), slTriggerBy: trig, tpslMode: 'Full', positionIdx: 0, orderLinkId: 'wh' + id };
+      if (b.type === 'limit') { body.orderType = 'Limit'; body.price = bxS(bxRnd(+b.price, ins.tick, 0), ins.tick); body.timeInForce = tif; }
+      if (b.type === 'stop') { body.triggerPrice = bxS(bxRnd(+b.price, ins.tick, 0), ins.tick); body.triggerDirection = dir > 0 ? 1 : 2; body.triggerBy = trig; }
       const r = await bxCall(env, 'POST', '/v5/order/create', body);
       Object.assign(p, { oid: r.orderId, qty0b: qty, step: ins.step, tick: ins.tick, min: ins.min, levB: lev, lev, sl, entry: +b.price || null, filled: false });
       if (b.type === 'market') {
@@ -887,7 +889,7 @@ async function bxHand(env, b, opt = {}) {
       const ins = await bxInstrSpot(env, code), qty = bxFloor(+b.qty, ins.step);
       const ref = b.type === 'market' ? +b.ref : +b.price; if (!(qty > 0) || qty < ins.min || qty * ref < ins.minAmt) throw new Error(`Menge zu klein für Bybit (min. ${ins.min} ${ins.base} bzw. ${ins.minAmt} USDT)`);
       const body = { category: 'spot', symbol: code, side: 'Buy', orderType: 'Market', qty: bxS(qty, ins.step), marketUnit: 'baseCoin', orderLinkId: 'wh' + id };
-      if (b.type === 'limit') { body.orderType = 'Limit'; body.price = bxS(bxRnd(+b.price, ins.tick, 0), ins.tick); body.timeInForce = 'GTC'; delete body.marketUnit; }
+      if (b.type === 'limit') { body.orderType = 'Limit'; body.price = bxS(bxRnd(+b.price, ins.tick, 0), ins.tick); body.timeInForce = tif; delete body.marketUnit; }
       if (b.type === 'stop') { body.orderFilter = 'StopOrder'; body.triggerPrice = bxS(bxRnd(+b.price, ins.tick, 0), ins.tick); }
       const r = await bxCall(env, 'POST', '/v5/order/create', body);
       Object.assign(p, { oid: r.orderId, step: ins.step, tick: ins.tick, min: ins.min, minAmt: ins.minAmt, base: ins.base, sl: isFinite(sl0) ? sl0 : null, entry: ref, filled: false, qtyAsk: qty });
@@ -910,7 +912,7 @@ async function bxHand(env, b, opt = {}) {
       if (op === 'cancel' && !p.filled) { await bxCancelSafe(env, 'linear', p); bx.pos = bx.pos.filter(q => q !== p); await bxDead(KV, [p.id]); ev.push({ title: `🟠 Bybit Demo: Order ${p.label} storniert`, body: 'von dir', sym: p.sym }); }
       else if (op === 'close') { if (!x) throw new Error('Keine offene Position bei Bybit'); await bxClose(env, p, x, 'Von Hand geschlossen'); try { if (await bxBook(env, bx, p, now, ev)) { try { await bxCall(env, 'POST', '/v5/order/cancel-all', { category: 'linear', symbol: p.code }); } catch (_) {} } } catch (_) {} }
       else if (op === 'part') { if (!x) throw new Error('Keine offene Position bei Bybit'); const q = bxFloor(bxNum(x.size, 0) * Math.min(1, Math.max(.05, +b.pct || .5)), p.step); if (!(q >= p.min)) throw new Error('Teil zu klein'); await bxCall(env, 'POST', '/v5/order/create', { category: 'linear', symbol: p.code, side: p.dir > 0 ? 'Sell' : 'Buy', orderType: 'Market', qty: bxS(q, p.step), reduceOnly: true, positionIdx: 0 }); ev.push({ title: `🟠 Bybit Demo: ${p.label} teilweise geschlossen`, body: `${q} Stk. verkauft`, sym: p.sym }); p.partQ = (p.partQ || 0) + q; }
-      else if (op === 'sl' || op === 'be') { if (!x) throw new Error('Keine offene Position bei Bybit'); takeover(); const want = bxRnd(op === 'be' ? bxNum(x.avgPrice, p.entry) : +b.price, p.tick, -p.dir); await bxCall(env, 'POST', '/v5/position/trading-stop', { category: 'linear', symbol: p.code, stopLoss: bxS(want, p.tick), slTriggerBy: 'LastPrice', tpslMode: 'Full', positionIdx: 0 }); p.sl = want; }
+      else if (op === 'sl' || op === 'be') { if (!x) throw new Error('Keine offene Position bei Bybit'); takeover(); const want = bxRnd(op === 'be' ? bxNum(x.avgPrice, p.entry) : +b.price, p.tick, -p.dir); await bxCall(env, 'POST', '/v5/position/trading-stop', { category: 'linear', symbol: p.code, stopLoss: bxS(want, p.tick), slTriggerBy: p.trig || 'LastPrice', tpslMode: 'Full', positionIdx: 0 }); p.sl = want; }
       else if (op === 'tp') { if (!x) throw new Error('Keine offene Position bei Bybit'); takeover(); await bxCancelTPs(env, p); p.tps = (b.tps || []).filter(t => isFinite(+t.p) && +t.pct > 0).slice(0, 3).map(t => ({ p: +t.p, pct: +t.pct })); p.qty0b = bxNum(x.size, 0); p.hits = 0; p.hitsSeen = 0; p.partQ = 0; res.warn = await bxPlaceTPs(env, p, bxNum(x.size, 0)); }
       else throw new Error('Unbekannte Aktion');
     }

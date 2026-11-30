@@ -122,6 +122,19 @@ html.pwa-short #app{padding-top:max(env(safe-area-inset-top),0px)}
 #tabbar button.on{background:var(--tabOn);color:var(--tabAcc)}
 .hmleg{display:flex;align-items:center;gap:8px;font-size:11px;color:var(--mut)}.hmleg .grad{flex:1;height:10px;border-radius:5px;background:linear-gradient(90deg,#001ebe,#0078ff,#00d2ff,#5af05a,#ffeb00,#ff9600,#ff1e1e)}
 #tkType button{font-size:12px;padding:7px 4px}
+#tkGrid{display:flex;gap:8px;align-items:flex-start}#tkL{flex:1 1 60%;min-width:0}#tkR{flex:0 0 40%;min-width:0;max-width:40%}
+.tkRow{display:flex;gap:6px;align-items:center;margin:6px 0}.tkPill{padding:6px 9px;border-radius:8px;font-size:12px;white-space:nowrap}.tkSel{flex:1;min-width:0;background:var(--inp);color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:6px;font-size:13px}
+#tkGrid .tkF{margin:5px 0;gap:3px}#tkGrid .tkF label{width:auto;min-width:0;font-size:11px;color:var(--mut);position:absolute;margin:-30px 0 0 6px;display:none}#tkGrid .tkF input{padding:7px 6px;font-size:16px}#tkGrid .tkF input.pct{flex:0 0 38px;padding:7px 3px;text-align:center}#tkGrid .tkF button{padding:6px 7px}
+#tkGrid .tkF input::placeholder{font-size:12px}.tkPm{flex:none;width:28px;padding:6px 0!important;font-weight:700}
+.tkTicks{display:flex;gap:3px;margin:2px 0 6px}.tkTicks button{flex:1;padding:4px 0;font-size:10.5px;border-radius:6px}
+.tkOpts{display:flex;flex-wrap:wrap;gap:5px;align-items:center;font-size:12px;margin:6px 0}.tkOpts label{display:flex;gap:3px;align-items:center;white-space:nowrap}.tkOpts .tkSel{flex:1 1 40%}
+.tkCost{font-size:11.5px;color:var(--mut);margin:4px 0;line-height:1.45}.tkCost b{color:var(--txt);font-weight:600}
+.tkBtns{display:flex;gap:6px;margin:6px 0}.tkGo{flex:1;padding:11px 4px;border-radius:9px;font-size:14px;font-weight:700;border:none}.tkGo.lg{background:var(--up);color:#06130f}.tkGo.sh{background:var(--dn);color:#fff}.tkGo.cur{box-shadow:0 0 0 2px var(--txt) inset}.tkGo:disabled{opacity:.45}
+.tkOC button{font-size:13px;padding:6px 4px}
+#tkHead{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline;font-size:12px;margin:0 0 4px}#tkHead .px{font-size:19px;font-weight:700}
+#tkOB{font-size:11.5px;font-variant-numeric:tabular-nums}#tkOB .h{display:flex;justify-content:space-between;color:var(--mut);font-size:10.5px;margin-bottom:2px}#tkOB .r{display:flex;justify-content:space-between;position:relative;padding:2.5px 2px;cursor:pointer}#tkOB .r i{position:absolute;right:0;top:1px;bottom:1px;opacity:.18;border-radius:2px}#tkOB .r span{position:relative}
+#tkOB .a{color:var(--dn)}#tkOB .a i{background:var(--dn)}#tkOB .b{color:var(--up)}#tkOB .b i{background:var(--up)}#tkOB .m{text-align:center;padding:6px 0;font-size:16px;font-weight:700}#tkOB .m small{display:block;font-size:10.5px;font-weight:400;color:var(--mut)}#tkOB .bar{display:flex;height:4px;border-radius:2px;overflow:hidden;margin-top:6px}#tkOB .bar span{display:block}
+
 .seg{display:flex;margin:6px 0}.seg button{flex:1;border-radius:0}.seg button:first-child{border-radius:8px 0 0 8px}.seg button:last-child{border-radius:0 8px 8px 0}
 .seg button.on.lg{background:var(--upbg);border-color:var(--up);color:var(--up)}.seg button.on.sh{background:var(--dnbg);border-color:var(--dn);color:var(--dn)}
 .fld{display:flex;gap:6px;align-items:center;margin:7px 0}.fld label{width:74px;font-size:13px;flex:none}
@@ -267,30 +280,48 @@ button.danger{border-color:var(--dn);color:var(--dn)}
 
 <div class="modal" id="mTrade"><div class="box" id="tkBox">
   <h3 id="tkTitle">💼 Neue Order <small class="mut" id="tkSym"></small></h3>
+  <div id="tkHead"></div>
   <div class="seg" id="tkMode"><button data-v="spot">🪙 Spot</button><button data-v="fut" class="on">📈 Futures</button></div>
-  <div class="seg" id="tkDir"><button data-v="1" class="on lg">Long</button><button data-v="-1">Short</button></div>
-  <div class="seg" id="tkType"><button data-v="market" class="on">Market</button><button data-v="limit">Limit</button><button data-v="stop">Stop</button><button data-v="trail">Trailing</button></div>
-  <div class="fld" id="fLimit"><label id="lLimit">Limit-Preis</label><input id="tkPrice" inputmode="decimal"><button data-pick="tkPrice">📍</button></div>
-  <div class="fld" id="fTpct"><label>Rücklauf %</label><input id="tkTpct" inputmode="decimal" value="1"></div>
-  <div class="fld"><label id="lSL">Stop-Loss</label><input id="tkSL" inputmode="decimal"><button data-pick="tkSL">📍</button></div>
-  <div class="fld"><label>TP 1</label><input id="tkTP1" inputmode="decimal"><input id="tkTP1p" class="pct" inputmode="numeric" value="50">%<button data-pick="tkTP1">📍</button></div>
-  <div class="fld"><label>TP 2</label><input id="tkTP2" inputmode="decimal"><input id="tkTP2p" class="pct" inputmode="numeric" value="30">%<button data-pick="tkTP2">📍</button></div>
-  <div class="fld"><label>TP 3</label><input id="tkTP3" inputmode="decimal"><input id="tkTP3p" class="pct" inputmode="numeric" value="20">%<button data-pick="tkTP3">📍</button></div>
-  <div class="row" id="rRisk" style="flex-wrap:wrap">Risiko <span class="chips" id="tkRisk" style="margin:0"></span><span id="tkKelly"></span></div>
-  <div class="fld" id="fStake"><label>Einsatz $</label><input id="tkStake" inputmode="decimal" placeholder="optional, z. B. 200 (statt Risiko %)"></div>
-  <div class="row" id="rAmt">Betrag <span class="chips" id="tkAmt" style="margin:0"></span></div>
-  <div class="row" id="rLev">Hebel <span class="chips" id="tkLev" style="margin:0"></span></div>
-  <details><summary class="mut" style="font-size:13px;padding:4px 0">⚙️ Smart-Optionen (Trailing, Break-even …)</summary>
+  <div class="seg" id="tkDir" style="display:none"><button data-v="1" class="on lg">Long</button><button data-v="-1">Short</button></div>
+  <div class="seg" id="tkType" style="display:none"><button data-v="market" class="on">Market</button><button data-v="limit">Limit</button><button data-v="stop">Stop</button><button data-v="trail">Trailing</button></div>
+  <div id="tkGrid">
+  <div id="tkL">
+   <div class="seg tkOC" id="tkOC"><button data-v="open" class="on">Eröffnen</button><button data-v="close">Schließen</button></div>
+   <div class="tkRow" id="rLevB"><button id="tkLevB" class="tkPill">Cross · 10×</button><select id="tkTypeSel" class="tkSel"><option value="limit">Limit</option><option value="market">Market</option><option value="stop">Conditional</option><option value="trail">Trailing</option></select></div>
+   <div id="tkLevBox" style="display:none"><div class="tkRow"><input type="range" id="tkLevR" min="1" max="20" step="1" value="10" style="flex:1"><b id="tkLevV">10×</b></div><div class="mut" id="tkLevN" style="font-size:11px"></div></div>
+   <div class="fld tkF" id="fLimit"><label id="lLimit">Preis</label><button class="tkPm" data-pm="tkPrice:-1">−</button><input id="tkPrice" inputmode="decimal"><button class="tkPm" data-pm="tkPrice:1">+</button><button data-pick="tkPrice">📍</button></div>
+   <div class="fld tkF" id="fTpct"><label>Rücklauf %</label><input id="tkTpct" inputmode="decimal" value="1"></div>
+   <div class="fld tkF" id="fQty"><label>Menge</label><input id="tkQty" inputmode="decimal" placeholder="nach Risiko"><button id="tkQU" class="tkPill">USDT</button></div>
+   <div class="tkRow" id="rPct"><input type="range" id="tkPctR" min="0" max="100" step="1" value="0" style="flex:1"><b id="tkPctV" style="min-width:36px;text-align:right">0 %</b></div>
+   <div class="tkTicks" id="tkTicks"><button data-pc="10">10%</button><button data-pc="25">25%</button><button data-pc="50">50%</button><button data-pc="75">75%</button><button data-pc="100">100%</button></div>
+   <div id="tkTPSL">
+    <div class="fld tkF"><label id="lSL">Stop-Loss</label><input id="tkSL" inputmode="decimal" placeholder="Stop-Loss"><button data-pick="tkSL">📍</button></div>
+    <div class="fld tkF"><label>TP 1</label><input id="tkTP1" inputmode="decimal" placeholder="TP 1"><input id="tkTP1p" class="pct" inputmode="numeric" value="50"><button data-pick="tkTP1">📍</button></div>
+    <div class="fld tkF"><label>TP 2</label><input id="tkTP2" inputmode="decimal" placeholder="TP 2"><input id="tkTP2p" class="pct" inputmode="numeric" value="30"><button data-pick="tkTP2">📍</button></div>
+    <div class="fld tkF"><label>TP 3</label><input id="tkTP3" inputmode="decimal" placeholder="TP 3"><input id="tkTP3p" class="pct" inputmode="numeric" value="20"><button data-pick="tkTP3">📍</button></div>
+   </div>
+   <div class="tkOpts" id="tkOpts"><label id="lPO"><input type="checkbox" id="tkPO"> Post-Only</label><select id="tkTIF" class="tkSel"><option value="GTC">GTC</option><option value="IOC">IOC</option><option value="FOK">FOK</option></select><select id="tkTrig" class="tkSel" title="TP/SL auslösen nach"><option value="LastPrice">SL: Letzter</option><option value="MarkPrice">SL: Mark</option></select></div>
+   <div id="tkCost" class="tkCost"></div>
+   <div class="tkBtns" id="tkBtns"><button id="tkGoL" class="tkGo lg">Long</button><button id="tkGoS" class="tkGo sh">Short</button></div>
+  </div>
+  <div id="tkR"><div id="tkOB"></div></div>
+  </div>
+  <div class="card" id="tkPrev"></div>
+  <details id="tkAdv"><summary class="mut" style="font-size:13px;padding:6px 0">⚙️ Erweitert (Risiko %, Break-even, Trailing, Strategie …)</summary>
+   <div class="row" id="rRisk" style="flex-wrap:wrap">Risiko <span class="chips" id="tkRisk" style="margin:0"></span><span id="tkKelly"></span></div>
+   <div class="mut" style="font-size:11px">Ohne Menge wird die Größe aus dem Risiko % und dem Stop berechnet.</div>
+   <div class="fld" id="fStake"><label>Einsatz $</label><input id="tkStake" inputmode="decimal" placeholder="optional, z. B. 200 (statt Risiko %)"></div>
+   <div class="row" id="rAmt" style="display:none">Betrag <span class="chips" id="tkAmt" style="margin:0"></span></div>
+   <div class="row" id="rLev" style="display:none">Hebel <span class="chips" id="tkLev" style="margin:0"></span></div>
    <label class="row"><input type="checkbox" id="tkBE" checked> Break-even nach TP 1</label>
    <div class="row">Trailing-Stop <select id="tkTrail"><option value="0">aus</option><option value=".5">0,5 %</option><option value="1">1 %</option><option value="2">2 %</option><option value="3">3 %</option><option value="5">5 %</option></select></div>
    <div class="row">Trailing-TP <select id="tkTTP"><option value="0">aus</option><option value=".5">0,5 %</option><option value="1">1 %</option><option value="2">2 %</option><option value="3">3 %</option></select></div>
    <label class="row"><input type="checkbox" id="tkCSL"> Stop nur bei Kerzenschluss</label>
-   <p class="mut" style="font-size:11px">Trailing-Einstieg (Typ „Trailing“): kauft erst, wenn der Kurs nach dem Tief um den Rücklauf-% wieder steigt. Trailing-TP: nach dem letzten Ziel läuft der Gewinn weiter, bis der Kurs um X % zurückfällt. Stop-Order: Einstieg beim Ausbruch über einen Preis.</p>
+   <div class="row" style="flex-wrap:wrap;font-size:13px">Strategie <span class="chips" id="tkStrat" style="margin:0"></span></div>
+   <div id="tkConf"></div>
+   <p class="mut" style="font-size:11px">Post-Only: Limit-Order nur als Maker (geringere Gebühr), sonst wird sie abgelehnt. GTC = bleibt liegen, IOC = sofort oder Rest weg, FOK = ganz oder gar nicht. Conditional = Einstieg erst, wenn der Kurs den Auslöser erreicht. Trailing-Einstieg und Trailing-TP gibt es nur im App-Demo.</p>
   </details>
-  <div class="row" style="flex-wrap:wrap;font-size:13px">Strategie <span class="chips" id="tkStrat" style="margin:0"></span></div>
-  <div id="tkConf"></div>
-  <div class="card" id="tkPrev"></div>
-  <div class="row" style="flex-wrap:wrap"><button id="tkSK">⇢ Aus SK-Setup</button><button id="tkSend" class="on">Order senden</button><button data-close>Abbrechen</button></div>
+  <div class="row" style="flex-wrap:wrap"><button id="tkSK">⇢ Aus SK-Setup</button><button id="tkSend" class="on" style="display:none">Order senden</button><button data-close>Abbrechen</button></div>
 </div></div>
 
 <div class="modal" id="mAcct"><div class="box" style="width:min(96%,540px)">
@@ -1441,6 +1472,7 @@ function used(){let u=0;AC.pos.forEach(p=>{u+=pmode(p)==='spot'?p.entry*p.qty:p.
 const avail=()=>AC.bal-used();
 const liqPrice=(dir,entry,lev)=>entry*(1-dir*(1/lev-.005));
 function sizeOf(o,price){
+ if(fin(o.qin)&&o.qin>0&&price>0){const qty=o.qu==='coin'?o.qin:o.qin/price,notional=qty*price,dist=fin(o.sl)?Math.abs(price-o.sl):null;return{qty,margin:o.mode==='spot'?notional:notional/o.lev,notional,risk$:dist!=null?qty*dist:notional}}
  if(o.mode==='spot'){const notional=Math.max(0,Math.min(fin(o.stake)&&o.stake>0?o.stake:AC.bal*o.amtPct/100,avail()));const qty=notional/price;return{qty,margin:notional,notional,risk$:fin(o.sl)?qty*Math.abs(price-o.sl):notional}}
  const dist=Math.abs(price-o.sl);if(fin(o.stake)&&o.stake>0){const notional=o.stake*o.lev,qty=notional/price;return{qty,margin:o.stake,notional,risk$:qty*dist}}
  const qty=AC.bal*o.riskPct/100/dist,notional=qty*price;return{qty,margin:notional/o.lev,notional,risk$:qty*dist}}
@@ -2338,11 +2370,12 @@ async function bxTicket(){if(!lvTokOK()){toast('Erst im Live-Konto am Server anm
   <tr><td>Risiko bis Stop</td><td style="text-align:right" class="bad">${fin(o.sl)?money(z.risk$):'–'}</td></tr>
   ${o.be||o.trail>0?`<tr><td>Verwaltung</td><td style="text-align:right">${[o.be?'Einstand nach Ziel 1':'',o.trail>0?'Nachzieh-Stop '+ff(o.trail)+' %':''].filter(Boolean).join(' · ')} (Server)</td></tr>`:''}
   <tr><td>Bybit-Guthaben</td><td style="text-align:right">${money(BXS.equity)} · frei ${money(BXS.avail!=null?BXS.avail:BXS.equity)}</td></tr></table>
+  ${o.type==='limit'||!sp?`<div class="mut" style="font-size:12px">${o.type==='limit'?(o.po?'Post-Only':'Gültigkeit '+o.tif):''}${o.type==='limit'&&!sp?' · ':''}${sp?'':'Stop auslösen nach '+(o.trig==='MarkPrice'?'Markpreis':'letztem Preis')}</div>`:''}
   ${miss.length?`<div class="warn" style="font-size:12px">Bei Bybit nicht dabei: ${miss.join(', ')}</div>`:''}
   <div class="mut" style="font-size:12px;margin-top:4px">🟠 Bybit-Demo-Konto – kein echtes Geld, aber echte Börse, Füllpreise und Gebühren. Menge wird nach Bybit-Regeln gerundet.</div>`;
  BX.rep=null;$('#bxcGo').textContent='🟠 An Bybit senden';
  $('#bxcGo').onclick=async()=>{const bt=$('#bxcGo');bt.disabled=true;bt.textContent='Sende …';
-  try{if(BX.rep){const id=BX.rep;BX.rep=null;await lvApi('/bx/hand',{op:'cancel',id},30000);toast('Alte Order storniert – sende neue …')}const r=await lvApi('/bx/hand',{op:'open',mode:o.mode,sym:S.sym,code:sp?spCode(S.sym):BIN[S.sym],dir:o.dir,type:o.type,price:o.price,ref:lastP(),sl:fin(o.sl)?o.sl:null,tps:o.tps,qty:z.qty,lev:Math.min(o.lev,BX.levMax),be:o.be,trail:o.trail,risk:z.risk$,strat:o.strat||null},30000);
+  try{if(BX.rep){const id=BX.rep;BX.rep=null;await lvApi('/bx/hand',{op:'cancel',id},30000);toast('Alte Order storniert – sende neue …')}const r=await lvApi('/bx/hand',{op:'open',mode:o.mode,sym:S.sym,code:sp?spCode(S.sym):BIN[S.sym],dir:o.dir,type:o.type,price:o.price,ref:lastP(),sl:fin(o.sl)?o.sl:null,tps:o.tps,qty:z.qty,lev:Math.min(o.lev,BX.levMax),be:o.be,trail:o.trail,risk:z.risk$,strat:o.strat||null,tif:o.type==='limit'?(o.po?'PostOnly':o.tif):null,trig:o.trig},30000);
    $('#mBxc').classList.remove('open');$('#mTrade').classList.remove('open');TKV=null;(r.events||[]).forEach(e=>{const[t,...b]=e.split(' · ');notify('trade',t,b.join(' · '),{tab:sp?'spot':'fut'})});toast(r.events&&r.events[0]?r.events[0]:'An Bybit gesendet');
    if(r.warn&&r.warn.length)setTimeout(()=>toast('⚠️ '+r.warn.join(' · ')),2500);BXS=Object.assign(BXS||{},{t:0});LVD.ts=0;lvRefresh(true);bxRefresh(true);req()}
   catch(e){const msg=e.message||'';if(/schon eine Bybit-Position oder Order|schon ein Spot-Trade|schon eine Position offen/.test(msg)){try{await bxRefresh(true)}catch(_){}
@@ -2885,7 +2918,7 @@ function axMarks(ly){if(!AXM.length)return;const L=AXM.map(m=>({y:yOf(m.p),m})).
  out.forEach(o=>{if(o.y>PH-6)return;tag(PW+1,o.y,fmt(o.m.p),o.m.c,'#0d1117')});AXM=[]}
 
 /* order ticket */
-const TK={dir:1,type:'market',risk:1,mode:'fut',lev:10,amt:25};
+const TK=Object.assign({dir:1,type:'market',risk:1,mode:'fut',lev:10,amt:25,qu:'usdt',tif:'GTC',trig:'LastPrice',po:false},(()=>{const v=store('wdesk_tk')||{};return{lev:v.lev||10,qu:v.qu||'usdt',tif:v.tif||'GTC',trig:v.trig||'LastPrice'}})(),{oc:'open',pct:0});const tkSave=()=>store('wdesk_tk',{lev:TK.lev,qu:TK.qu,tif:TK.tif,trig:TK.trig});
 function segSet(id,v){$(id).querySelectorAll('button').forEach(b=>{const on=b.dataset.v==String(v);b.classList.toggle('on',on);b.classList.toggle('lg',on&&id==='#tkDir'&&v==1);b.classList.toggle('sh',on&&id==='#tkDir'&&v==-1)})}
 function tkPlace(){const inP=S.tab==='spot'||S.tab==='fut',box=$('#tkBox');if(inP){if(box.parentNode!==$('#tkHost'))$('#tkHost').appendChild(box)}else if(box.parentNode!==$('#mTrade'))$('#mTrade').appendChild(box);return inP}
 function chipRow(id,vals,cur,fmtf,set){$(id).innerHTML=vals.map(v=>`<button data-c="${v}" class="${v===cur?'on':''}">${fmtf(v)}</button>`).join('');$(id).querySelectorAll('button').forEach(b=>b.onclick=()=>{const v=b.dataset.c;set(isNaN(+v)?v:+v);tkOpen(true)})}
@@ -2898,9 +2931,9 @@ function tkOpen(keep){const inP=tkPlace();
  $('#tkSym').textContent=(S.custom||S.sym)+(isRp()?' · Replay':S.src==='binance'?' · Live':' · Demo');
  $('#tkTitle').firstChild.textContent=inP?(TK.mode==='spot'?'🪙 Spot ':'📈 Futures '):'💼 Neue Order ';
  tkChips();if(LIVE.mode==='bdemo'&&(!BXS||Date.now()-BXS.t>20000))bxRefresh(true);
- segSet('#tkMode',TK.mode);segSet('#tkDir',TK.dir);segSet('#tkType',TK.type);tkUpd();if(!inP)$('#mTrade').classList.add('open')}
+ segSet('#tkMode',TK.mode);segSet('#tkDir',TK.dir);segSet('#tkType',TK.type);if(!keep){TK.pct=0;$('#tkQty').value='';TK.oc='open'}tkUpd();if(!inP)$('#mTrade').classList.add('open');setTimeout(tkOBStart,50)}
 function tkRead(){const tps=[1,2,3].map(k=>({p:num($('#tkTP'+k).value),pct:num($('#tkTP'+k+'p').value)||0})).filter(t=>fin(t.p));
- return{mode:TK.mode,dir:TK.mode==='spot'?1:TK.dir,type:TK.type,price:TK.type==='market'?lastP():num($('#tkPrice').value),sl:num($('#tkSL').value),tps,be:$('#tkBE').checked,trail:+$('#tkTrail').value,ttp:+$('#tkTTP').value,csl:$('#tkCSL').checked,tpct:num($('#tkTpct').value),stake:num($('#tkStake').value),riskPct:TK.risk,lev:TK.lev,amtPct:TK.amt,strat:TK.strat||null}}
+ return{mode:TK.mode,dir:TK.mode==='spot'?1:TK.dir,type:TK.type,price:TK.type==='market'?lastP():num($('#tkPrice').value),sl:num($('#tkSL').value),tps,be:$('#tkBE').checked,trail:+$('#tkTrail').value,ttp:+$('#tkTTP').value,csl:$('#tkCSL').checked,tpct:num($('#tkTpct').value),stake:num($('#tkStake').value),riskPct:TK.risk,lev:TK.lev,amtPct:TK.amt,strat:TK.strat||null,qin:num($('#tkQty').value),qu:TK.qu,po:TK.po&&TK.type==='limit',tif:TK.tif,trig:TK.trig}}
 function tkRef(o){return o.type==='market'?lastP():o.type==='trail'?(fin(o.price)?o.price:lastP()):o.price}
 function tkCheck(o){{const gm=guardMsg();if(gm)return gm}const L=o.dir>0;
  if((o.type==='limit'||o.type==='stop')&&!fin(o.price))return'Preis fehlt';if(o.type==='trail'&&!(o.tpct>0))return'Rücklauf in % eintragen';
@@ -2914,17 +2947,61 @@ function tkCheck(o){{const gm=guardMsg();if(gm)return gm}const L=o.dir>0;
  const z=sizeOf(o,ref);if(!(z.qty>0))return'Kein freies Guthaben';if(z.margin>avail()+1e-6)return o.mode==='spot'?'Nicht genug Guthaben':'Nicht genug Margin – Hebel erhöhen oder Risiko senken';return''}
 function tkUpd(){return LIVE.mode==='bdemo'&&BXS&&BXS.equity!=null?bxWith(tkUpd0):tkUpd0()}
 function tkUpd0(){const inP=S.tab==='spot'||S.tab==='fut',o=tkRead(),sp=o.mode==='spot';try{tkConfUpd();tkKellyUpd()}catch(_){}
- $('#tkMode').style.display=inP?'none':'flex';$('#tkDir').style.display=sp?'none':'flex';$('#rRisk').style.display=sp?'none':'flex';$('#rAmt').style.display=sp?'flex':'none';$('#rLev').style.display=sp?'none':'flex';$('#fStake').style.display='flex';{const lb=$('#fStake label'),inp=$('#tkStake');if(lb)lb.textContent=sp?'Betrag $':'Einsatz $';inp.placeholder=sp?'optional, z. B. 500 (statt %)':'optional, z. B. 200 (statt Risiko %)'}$('#tkRisk').style.opacity=(!sp&&fin(o.stake)&&o.stake>0)?.4:1;$('#tkAmt').style.opacity=(sp&&fin(o.stake)&&o.stake>0)?.4:1;
- $('#fLimit').style.display=o.type==='market'?'none':'flex';$('#lLimit').textContent={limit:'Limit-Preis',stop:'Auslöser',trail:'Aktivierung'}[o.type]||'';$('#tkPrice').placeholder=o.type==='trail'?'leer = sofort':'';
- $('#fTpct').style.display=o.type==='trail'?'flex':'none';$('#lSL').textContent=sp?'Stop (opt.)':'Stop-Loss';
+ $('#tkMode').style.display=inP?'none':'flex';$('#rRisk').style.display=sp?'none':'flex';try{tkUI(o)}catch(e){console.error(e)}if(TK.oc==='close')return;$('#fStake').style.display='flex';{const lb=$('#fStake label'),inp=$('#tkStake');if(lb)lb.textContent=sp?'Betrag $':'Einsatz $';inp.placeholder=sp?'optional, z. B. 500 (statt %)':'optional, z. B. 200 (statt Risiko %)'}$('#tkRisk').style.opacity=(!sp&&fin(o.stake)&&o.stake>0)?.4:1;$('#tkAmt').style.opacity=(sp&&fin(o.stake)&&o.stake>0)?.4:1;
+ $('#fLimit').style.display=o.type==='market'?'none':'flex';$('#lLimit').textContent={limit:'Limit-Preis',stop:'Auslöser',trail:'Aktivierung'}[o.type]||'';$('#tkPrice').placeholder=o.type==='trail'?'Aktivierung (leer = sofort)':({limit:'Limit-Preis',stop:'Auslöser-Preis'}[o.type]||'');
+ $('#fTpct').style.display=o.type==='trail'?'flex':'none';$('#lSL').textContent=sp?'Stop (opt.)':'Stop-Loss';$('#tkSL').placeholder=sp?'Stop (optional)':'Stop-Loss (Pflicht)';
  $('#tkSend').textContent=sp?(o.type==='market'?'Jetzt kaufen':'Kauf-Order setzen'):(o.dir>0?'Long ':'Short ')+(o.type==='market'?'eröffnen':'Order setzen');
- const err=tkCheck(o),el=$('#tkPrev');if(err){el.innerHTML=`<span class="warn">${err}</span>`;$('#tkSend').disabled=true;return}$('#tkSend').disabled=false;
+ const err=tkCheck(o),el=$('#tkPrev');TK.err=err;tkCost(o,err);if(err){el.innerHTML=`<span class="warn">${err}</span>`;$('#tkSend').disabled=true;return}$('#tkSend').disabled=false;
  const ref=tkRef(o),z=sizeOf(o,ref),dist=fin(o.sl)?Math.abs(ref-o.sl):null,sum=o.tps.reduce((s,t)=>s+t.pct,0);
  const rr=dist?o.tps.map((t,k)=>`TP${k+1} ${ff((Math.abs(t.p-ref)/dist).toFixed(2))} R`).join(' · '):'';
  el.innerHTML=`<table><tr><td>Einstieg</td><td>${fmt(ref)}${o.type==='market'?' (Market)':o.type==='trail'?' (ca., nach Rücklauf)':''}</td></tr><tr><td>Menge</td><td>${Number(z.qty.toPrecision(4)).toLocaleString('de-DE')}</td></tr>
  ${sp?'':`<tr><td><b>Einsatz (Margin)</b></td><td><b>${money(z.margin)}</b> <span class="mut">· ${pct(z.margin/AC.bal)} vom Konto</span></td></tr>`}<tr><td>Positionswert</td><td>${money(z.notional)}${sp?'':` <span class="mut">(${o.lev}×)</span>`}</td></tr>${sp?'':`<tr><td>Liquidation</td><td style="color:#ffa657">${fmt(liqPrice(o.dir,ref,o.lev))}</td></tr>`}
  <tr><td>Risiko bis Stop</td><td class="bad">${dist?money(z.risk$):'ganzer Betrag (kein Stop)'}</td></tr>${rr?`<tr><td>CRV</td><td>${rr}</td></tr>`:''}<tr><td>Verfügbar</td><td>${money(avail())}</td></tr></table>
  ${o.tps.length&&sum!==100?`<div class="mut" style="font-size:11px;margin-top:4px">TP-Anteile ergeben ${sum} % – die letzte TP schließt den Rest${o.ttp?' (bzw. startet den Trailing-TP)':''}.</div>`:''}`}
+
+/* ---------- Order-Maske im Bybit-Stil: Kopfzeile, Orderbuch, Hebel, Menge, Optionen ---------- */
+const TKI={};// Bybit-Code → {tick,maxLev}
+async function tkInstr(code,cat){const k=cat+':'+code;if(TKI[k])return TKI[k];try{const j=await getJ(`https://api.bybit.com/v5/market/instruments-info?category=${cat}&symbol=${code}`);const x=j&&j.result&&(j.result.list||[])[0];if(x)TKI[k]={tick:+(x.priceFilter&&x.priceFilter.tickSize)||0,maxLev:+(x.leverageFilter&&x.leverageFilter.maxLeverage)||(cat==='spot'?1:100)}}catch(_){}return TKI[k]||null}
+const tkCode=()=>{if(S.custom||!BIN[S.sym])return null;return TK.mode==='spot'?(spCode(S.sym)?{c:spCode(S.sym),cat:'spot'}:null):(isLin(S.sym)?{c:BIN[S.sym],cat:'linear'}:null)};
+function tkLevMax(){const k=tkCode(),i=k&&TKI[k.cat+':'+k.c];let m=i?i.maxLev:100;if(LIVE.mode==='bdemo')m=Math.min(m,BX.levMax||20);return Math.max(1,Math.floor(m))}
+function tkTick(){const k=tkCode(),i=k&&TKI[k.cat+':'+k.c];if(i&&i.tick)return i.tick;const p=lastP()||1;return Math.pow(10,Math.floor(Math.log10(p))-4)}
+const tkRound=(v,t)=>{const d=Math.max(0,-Math.floor(Math.log10(t)+1e-9));return(+((Math.round(v/t)*t).toFixed(d)))};
+function tkPos(){if(LIVE.mode==='bdemo'){const c=tkCode();if(!c||!BXS)return null;const L=(BXS.hand||[]).filter(x=>x.code===c.c&&(x.mode==='spot')===(TK.mode==='spot')&&x.filled);if(L[0])return{bx:true,id:L[0].id,label:L[0].sym||c.c,dir:L[0].dir,mode:L[0].mode};const q=TK.mode==='fut'&&(BXS.pos||[]).find(x=>BIN[x.sym]===c.c);return q?{bx:true,id:q.id,label:q.sym,dir:q.dir,mode:'fut'}:null}
+ const k=pkey();return AC.pos.find(x=>x.key===k&&!!x.replay===isRp()&&(pmode(x)==='spot')===(TK.mode==='spot'))||null}
+function tkUI(o){if(TK._m!==TK.mode+S.sym){TK._m=TK.mode+S.sym;if(TK.oc==='close'){TK.oc='open';TK.pct=0}}const sp=o.mode==='spot',cl=TK.oc==='close',bd=LIVE.mode==='bdemo';segSet('#tkOC',TK.oc);$('#tkLevB').style.display=o.mode==='spot'?'none':'';
+ const mx=tkLevMax();if(TK.lev>mx)TK.lev=mx;$('#tkLevR').max=mx;$('#tkLevR').value=TK.lev;$('#tkLevV').textContent=TK.lev+'×';$('#tkLevB').textContent=(sp?'Spot':'Cross · '+TK.lev+'×')+(sp?'':' ▾');$('#tkLevB').disabled=sp;
+ $('#tkLevN').textContent=`Höchsthebel für dieses Paar: ${mx}×${bd&&mx<=(BX.levMax||20)?' (Sicherheitsgrenze deines Servers '+(BX.levMax||20)+'×)':''}`;
+ $('#tkTypeSel').querySelector('[value=trail]').hidden=bd;if(bd&&TK.type==='trail'){TK.type='market'}$('#tkTypeSel').value=TK.type;$('#tkTypeSel').style.display=cl?'none':'';
+ ['fQty','tkTPSL','tkOpts','fLimit','fTpct'].forEach(id=>{const e=$('#'+id);if(e&&cl)e.style.display='none'});if(!cl){$('#fQty').style.display='flex';$('#tkTPSL').style.display='block';$('#tkOpts').style.display='flex'}
+ $('#lPO').style.display=o.type==='limit'?'flex':'none';$('#tkTIF').style.display=o.type==='limit'&&!TK.po?'':'none';$('#tkTIF').value=TK.tif;$('#tkPO').checked=TK.po;$('#tkTrig').style.display=sp?'none':'';$('#tkTrig').value=TK.trig;
+ $('#tkQU').textContent=TK.qu==='coin'?(S.sym||'').replace(/\/USDT?$/,'').slice(0,6):'USDT';$('#tkQty').placeholder=sp?'Betrag':'Menge (leer = Risiko %)';
+ $('#tkPctV').textContent=Math.round(TK.pct)+' %';$('#tkPctR').value=TK.pct;
+ $('#tkGoS').style.display=sp||cl?'none':'';$('#tkGoL').textContent=cl?'Schließen':sp?(o.type==='market'?'Kaufen':'Kauf-Order'):'Long';$('#tkGoL').className='tkGo '+(cl?'sh':'lg')+(!sp&&!cl&&TK.dir>0?' cur':'');$('#tkGoS').className='tkGo sh'+(TK.dir<0?' cur':'');$('#tkGoS').textContent='Short';
+ $('#tkPrev').style.display=cl?'none':'';$('#tkAdv').style.display=cl?'none':'';$('#tkSK').style.display=cl?'none':'';
+ if(cl){const p=tkPos();$('#tkCost').innerHTML=p?`Schließt <b>${Math.round(TK.pct||0)} %</b> der ${sp?'Spot-Position':(p.dir>0?'Long':'Short')+'-Position'} auf ${S.sym} zum Marktpreis (Reduce-Only).`:`<span class="warn">Auf ${S.sym} ist ${sp?'kein Spot-Bestand':'keine Position'} offen.</span>`;$('#tkGoL').disabled=!p||!(TK.pct>0)}else $('#tkGoL').disabled=false}
+function tkCost(o,err){const el=$('#tkCost');if(!el||TK.oc==='close')return;const ref=tkRef(o),B=TKB(),sp=o.mode==='spot',lev=sp?1:o.lev;if(!fin(ref)){el.innerHTML='';return}
+ let z=null;try{z=fin(o.sl)||sp||(fin(o.qin)&&o.qin>0)?sizeOf(o,ref):null}catch(_){}const fee=z?z.notional*.00055:0;
+ el.innerHTML=`${z?`Kosten <b>${money(z.margin+fee)}</b> · Wert <b>${money(z.notional)}</b><br>`:''}Max. <b>${money(B.av*lev)}</b>${sp?'':` (${lev}×)`} · frei ${money(B.av)}${z&&!sp?` · Liq. <b style="color:#ffa657">${fmt(liqPrice(o.dir,ref,lev))}</b>`:''}${fin(o.qin)&&o.qin>0?'':'<br><span style="font-size:10.5px">Größe nach Risiko '+ff(o.riskPct)+' % (Erweitert)</span>'}`}
+function tkPctSet(pc){TK.pct=Math.max(0,Math.min(100,pc));if(TK.oc==='close'){tkUpd();return}const o=tkRead(),ref=tkRef(o),B=TKB(),sp=o.mode==='spot';if(!(TK.pct>0)){$('#tkQty').value='';tkUpd();return}
+ const usd=B.av*TK.pct/100*(sp?1:o.lev)*(TK.pct>=100?.98:1);$('#tkQty').value=TK.qu==='coin'&&fin(ref)?String(+(usd/ref).toPrecision(5)):String(Math.floor(usd*100)/100);tkUpd()}
+// Kopfzeile + Orderbuch (alle 1,5 s, nur solange die Maske sichtbar ist)
+const TKOB={t:null,busy:false,code:null,data:null,tk:null};
+function tkVis(){const b=$('#tkBox');return !!(b&&b.offsetParent&&!document.hidden)}
+async function tkOBPoll(){if(!tkVis()){clearInterval(TKOB.t);TKOB.t=null;return}if(TKOB.busy)return;const k=tkCode();if(!k){$('#tkOB').innerHTML='<div class="mut" style="font-size:11px">Orderbuch nur für Bybit-Paare</div>';$('#tkHead').innerHTML='';return}
+ TKOB.busy=true;try{const [ob,tk]=await Promise.all([getJ(`https://api.bybit.com/v5/market/orderbook?category=${k.cat}&symbol=${k.c}&limit=50`),getJ(`https://api.bybit.com/v5/market/tickers?category=${k.cat}&symbol=${k.c}`)]);
+  if(tkCode()&&tkCode().c===k.c){TKOB.data=ob&&ob.result;TKOB.tk=tk&&tk.result&&(tk.result.list||[])[0];TKOB.code=k.c;tkOBDraw()}}catch(_){}finally{TKOB.busy=false}}
+function tkOBStart(){const k=tkCode();if(k){tkInstr(k.c,k.cat).then(()=>{if(tkVis())tkUpd()})}if(!TKOB.t){TKOB.t=setInterval(tkOBPoll,1500)}tkOBPoll()}
+function tkOBDraw(){const d=TKOB.data,t=TKOB.tk;if(!d)return;const N=7,A=(d.a||[]).slice(0,N).map(x=>[+x[0],+x[1]]),Bd=(d.b||[]).slice(0,N).map(x=>[+x[0],+x[1]]);let mx=1;[...A,...Bd].forEach(x=>mx=Math.max(mx,x[1]));
+ const row=(x,c)=>`<div class="r ${c}" data-obp="${x[0]}"><i style="width:${Math.round(x[1]/mx*100)}%"></i><span>${fmt(x[0])}</span><span style="color:var(--txt)">${ff(+x[1].toPrecision(4))}</span></div>`;
+ const last=t?+t.lastPrice:null,ch=t?+t.price24hPcnt*100:null,sa=Bd.reduce((s,x)=>s+x[1],0),sb=A.reduce((s,x)=>s+x[1],0),bp=sa+sb>0?Math.round(sa/(sa+sb)*100):50;
+ $('#tkOB').innerHTML=`<div class="h"><span>Preis</span><span>Menge</span></div>${A.slice().reverse().map(x=>row(x,'a')).join('')}<div class="m" style="color:${ch>=0?'var(--up)':'var(--dn)'}">${last?fmt(last):'–'}${t&&t.markPrice?`<small>Mark ${fmt(+t.markPrice)}</small>`:''}</div>${Bd.map(x=>row(x,'b')).join('')}<div class="bar"><span style="width:${bp}%;background:var(--up)"></span><span style="width:${100-bp}%;background:var(--dn)"></span></div><div class="h" style="margin-top:2px"><span class="ok">K ${bp}%</span><span class="bad">${100-bp}% V</span></div>`;
+ $('#tkOB').querySelectorAll('[data-obp]').forEach(r=>r.onclick=()=>{if(TK.oc==='close')return;if(TK.type==='market'){TK.type='limit';segSet('#tkType','limit')}$('#tkPrice').value=nstr(+r.dataset.obp);tkUpd();toast('Limit-Preis '+fmt(+r.dataset.obp))});
+ if(t){const fr=t.fundingRate!=null&&t.fundingRate!==''?+t.fundingRate*100:null,nf=+t.nextFundingTime||0,left=nf?Math.max(0,nf-Date.now()):0,hh=Math.floor(left/36e5),mm=Math.floor(left%36e5/6e4);
+  $('#tkHead').innerHTML=`<b>${S.sym}</b><span class="px" style="color:${ch>=0?'var(--up)':'var(--dn)'}">${fmt(last)}</span><span class="${ch>=0?'ok':'bad'}">${ch>=0?'+':''}${ff(ch.toFixed(2))} %</span>${fr!=null?`<span class="mut">Funding <b class="${fr>=0?'ok':'bad'}">${ff(fr.toFixed(4))} %</b>${nf?' · '+String(hh).padStart(2,'0')+':'+String(mm).padStart(2,'0'):''}</span>`:''}`}}
+async function tkClose(){const p=tkPos(),pc=Math.max(1,Math.min(100,TK.pct||0));if(!p){toast('Keine offene Position auf '+S.sym);return}
+ if(p.bx){if(!confirm(`${pc} % der Position ${p.label} bei Bybit zum Marktpreis schließen?`))return;try{const r=await lvApi('/bx/hand',Object.assign(pc>=100?{op:'close'}:{op:'part',pct:pc/100},{id:p.id,code:(tkCode()||{}).c,mode:TK.mode==='spot'?'spot':'fut'}),30000);(r.events||[]).forEach(e=>{const[t,...b]=e.split(' · ');notify('trade',t,b.join(' · '),{tab:TK.mode==='spot'?'spot':'fut'})});toast(r.events&&r.events[0]?r.events[0]:'An Bybit gesendet');BXS=Object.assign(BXS||{},{t:0});bxRefresh(true)}catch(e){toast('Bybit: '+e.message)}return}
+ const px=lastP();if(pc>=100)closePart(p,px,p.qty,'Von Hand geschlossen');else closePart(p,px,p.qty*pc/100,'Teil geschlossen');toast(pc>=100?'Position geschlossen':pc+' % geschlossen');TK.pct=0;renderPanel&&renderPanel();tkUpd();req()}
+function tkGo(dir){if(TK.oc==='close'){tkClose();return}if(TK.mode!=='spot'){TK.dir=dir;segSet('#tkDir',dir)}tkUpd();if(TK.err){toast(TK.err);return}$('#tkSend').onclick()}
 
 
 /* ---------- Konfluenz-Check ---------- */
@@ -3414,6 +3491,17 @@ $('#tkMode').onclick=e=>{const b=e.target.closest('button');if(!b)return;TK.mode
 $('#tkBox').addEventListener('input',()=>{tkUpd();if(TKV)req()});$('#tkBox').addEventListener('change',tkUpd);
 document.querySelectorAll('[data-pick]').forEach(b=>b.onclick=()=>{S.pick={field:b.dataset.pick};$('#mTrade').classList.remove('open');updHint()});
 $('#tkSK').onclick=tkFromSK;
+$('#tkTypeSel').onchange=e=>{TK.type=e.target.value;segSet('#tkType',TK.type);if(TK.type!=='market'&&!$('#tkPrice').value)$('#tkPrice').value=nstr(lastP());tkUpd()};
+$('#tkOC').onclick=e=>{const b=e.target.closest('button');if(!b)return;TK.oc=b.dataset.v;TK.pct=TK.oc==='close'?100:0;if(TK.oc==='open')$('#tkQty').value='';tkUpd()};
+$('#tkLevB').onclick=()=>{const b=$('#tkLevBox');b.style.display=b.style.display==='none'?'block':'none'};
+$('#tkLevR').oninput=e=>{TK.lev=+e.target.value;tkSave();if(TK.pct>0)tkPctSet(TK.pct)};
+$('#tkPctR').oninput=e=>tkPctSet(+e.target.value);
+$('#tkTicks').onclick=e=>{const b=e.target.closest('[data-pc]');if(b)tkPctSet(+b.dataset.pc)};
+$('#tkQty').addEventListener('input',()=>{TK.pct=0});
+$('#tkQU').onclick=()=>{const o=tkRead(),ref=tkRef(o),v=num($('#tkQty').value);TK.qu=TK.qu==='coin'?'usdt':'coin';tkSave();if(fin(v)&&v>0&&fin(ref))$('#tkQty').value=TK.qu==='coin'?String(+(v/ref).toPrecision(5)):String(Math.floor(v*ref*100)/100);tkUpd()};
+$('#tkPO').onchange=e=>{TK.po=e.target.checked};$('#tkTIF').onchange=e=>{TK.tif=e.target.value;tkSave()};$('#tkTrig').onchange=e=>{TK.trig=e.target.value;tkSave()};
+document.querySelectorAll('[data-pm]').forEach(b=>b.onclick=()=>{const[id,d]=b.dataset.pm.split(':'),el=$('#'+id),t=tkTick(),v=num(el.value);el.value=nstr(tkRound((fin(v)?v:lastP())+(+d)*t,t));tkUpd()});
+$('#tkGoL').onclick=()=>tkGo(1);$('#tkGoS').onclick=()=>tkGo(-1);
 $('#tkSend').onclick=()=>{if(LIVE.mode==='bdemo'){bxTicket();return}if(LIVE.mode!=='app'){toast('Bybit Live mit echtem Geld kommt in einem eigenen Schritt – zum Üben „Bybit-Demo“ oder „DEMO“ wählen.');return}const o=tkRead();const err=tkCheck(o);if(err){toast(err);return}const go=()=>{$('#mTrade').classList.remove('open');TKV=null;placeOrder(o);req()};if(FEAT.check&&!isRp())ckOpen(o,go);else go()};
 $('#bType').onclick=e=>{const b=e.target.closest('button');if(!b)return;BT.type=b.dataset.v;renderBots()};
 $('#pBots').addEventListener('input',e=>{if(BT.type!=='elliott')botUpd()});$('#eTestB').onclick=()=>{$('#eRes').innerHTML='<div class="mut">Rechne …</div>';setTimeout(()=>eTest(),30)};$('#eTP').onchange=e=>{EB.tp=e.target.checked};$('#eHTF').onchange=e=>{EB.htf=e.target.checked};$('#bStart').onclick=botStart;$('#bSug').onclick=botSuggest;
