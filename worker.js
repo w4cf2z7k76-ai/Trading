@@ -12,7 +12,7 @@
 //   ANTHROPIC_API_KEY  (Secret)  für die Claude-Analyse in der App (console.anthropic.com)
 //   ALLOWED_ORIGIN     (Text)    https://w4cf2z7k76-ai.github.io
 
-const VERSION = '3.5';
+const VERSION = '3.6';
 const HOSTS = { demo: 'https://api-demo.bybit.com', live: 'https://api.bybit.com' };
 const RECV = '10000';
 
@@ -349,6 +349,7 @@ function makeEngine(ctx) {
   const liqPrice=(dir,entry,lev)=>entry*(1-dir*(1/lev-.005));
   function sizeOf(o,price){
  if(fin(o.qin)&&o.qin>0&&price>0){const qty=o.qu==='coin'?o.qin:o.qin/price,notional=qty*price,dist=fin(o.sl)?Math.abs(price-o.sl):null;return{qty,margin:o.mode==='spot'?notional:notional/o.lev,notional,risk$:dist!=null?qty*dist:notional}}
+ if(o.mode==='spot'&&fin(o.sl)&&o.sl<price&&!(fin(o.stake)&&o.stake>0)){const B=TKB(),r$=B.bal*o.riskPct/100,q0=r$/(price-o.sl),notional=Math.max(0,Math.min(q0*price,B.av)),qty=notional/price;return{qty,margin:notional,notional,risk$:qty*(price-o.sl),capped:q0*price>B.av}}
  if(o.mode==='spot'){const notional=Math.max(0,Math.min(fin(o.stake)&&o.stake>0?o.stake:AC.bal*o.amtPct/100,avail()));const qty=notional/price;return{qty,margin:notional,notional,risk$:fin(o.sl)?qty*Math.abs(price-o.sl):notional}}
  const dist=Math.abs(price-o.sl);if(fin(o.stake)&&o.stake>0){const notional=o.stake*o.lev,qty=notional/price;return{qty,margin:o.stake,notional,risk$:qty*dist}}
  const qty=AC.bal*o.riskPct/100/dist,notional=qty*price;return{qty,margin:notional/o.lev,notional,risk$:qty*dist}}
@@ -1386,7 +1387,7 @@ export default {
 
       // ---- 🟠 Bybit-Demo-Bots ----
       if (url.pathname.startsWith('/bx/') && req.method === 'POST') {
-        { const b0 = await req.clone().json().catch(() => ({})); if (b0.acc === 'live') { const op0 = url.pathname.slice(4); if (!['state', 'hand', 'hist', 'eqh', 'daylim', 'lim'].includes(op0)) return json(h, { error: 'bybit', msg: 'Im Live-Konto nicht möglich (Bots laufen nur im Demo)' }, 400); if (!(env.BYBIT_KEY && env.BYBIT_SECRET)) return json(h, { error: 'bybit', msg: 'Kein Live-Schlüssel auf dem Server (BYBIT_KEY / BYBIT_SECRET)' }, 400); env = liveEnv(env); } }
+        { const b0 = await req.clone().json().catch(() => ({})); if (b0.acc === 'live') { const op0 = url.pathname.slice(4); if (!['state', 'hand', 'hist', 'eqh', 'daylim', 'lim', 'mmode'].includes(op0)) return json(h, { error: 'bybit', msg: 'Im Live-Konto nicht möglich (Bots laufen nur im Demo)' }, 400); if (!(env.BYBIT_KEY && env.BYBIT_SECRET)) return json(h, { error: 'bybit', msg: 'Kein Live-Schlüssel auf dem Server (BYBIT_KEY / BYBIT_SECRET)' }, 400); env = liveEnv(env); } }
         const KV = env.WDESK; if (!KV) return json(h, { error: 'nokv', msg: 'Speicher (KV) fehlt' }, 400);
         const b = await req.json().catch(() => ({})), op = url.pathname.slice(4);
         const cfg = (await KV.get('bxcfg', 'json')) || { bots: {}, map: {} }; cfg.bots = cfg.bots || {}; cfg.map = cfg.map || {};
@@ -1402,10 +1403,19 @@ export default {
         else if (op === 'daylim') { const v = +b.pct; cfg.dayLim = isFinite(v) ? (env.__live ? Math.max(0.5, Math.min(LIVE_CAP.day, v)) : Math.max(0, Math.min(50, v))) : 3; await saveCfg(); }
         else if (op === 'lim') { if (!env.__live) return json(h, { error: 'notfound' }, 404); const L = b.lim || {}; cfg.lim = { usd: +L.usd || null, lev: +L.lev || null, pos: +L.pos || null }; await saveCfg(); }
         else if (op === 'hand') { try { const r = await bxHand(env, b); const { bx } = await bxLoad(KV); if (env.__live && r.events) r.events = r.events.map(lvTxt); return json(h, { ...r, hist: bx.hist.slice(0, 100), acc: env.__live ? 'live' : 'demo' }); } catch (e) { return json(h, { error: 'bybit', msg: e.message }, 400); } }
+        else if (op === 'mmode') { // Margin-Modus des Kontos lesen / setzen (Cross = REGULAR_MARGIN, Isoliert = ISOLATED_MARGIN)
+          try {
+            if (b.set === 'ISOLATED_MARGIN' || b.set === 'REGULAR_MARGIN') {
+              const r = await bybit(env, env.__live ? 'live' : 'demo', 'POST', '/v5/account/set-margin-mode', { setMarginMode: b.set }); const bd = r.body || {};
+              if (bd.retCode !== 0) { const rs = ((bd.result && bd.result.reasons) || []).map(x => x.reasonMsg).filter(Boolean); return json(h, { error: 'bybit', msg: (rs.length ? rs.join(' · ') : (bd.retMsg || 'Fehler')) + (bd.retCode != null ? ` (${bd.retCode})` : '') }, 400); }
+            }
+            const inf = await bxCall(env, 'GET', '/v5/account/info', {}); return json(h, { ok: true, mode: inf.marginMode || null });
+          } catch (e) { return json(h, { error: 'bybit', msg: e.message }, 400); }
+        }
         else if (op === 'eqh') { const L = (await KV.get('eqh', 'json')) || [], from = Date.now() - Math.max(1, Math.min(3650, +b.days || 30)) * 864e5, A = L.filter(x => x[0] >= from), st = Math.max(1, Math.ceil(A.length / 400)); return json(h, { ok: true, list: A.filter((_, i) => i % st === 0 || i === A.length - 1) }); }
         else if (op === 'hist') { try { return json(h, await bxHistQ(env, b)); } catch (e) { return json(h, { error: 'bybit', msg: e.message }, 400); } }
         else if (op !== 'state') return json(h, { error: 'notfound' }, 404);
-        let ran = null; if (op !== 'state' && op !== 'resume' && op !== 'hand' && op !== 'lim') ran = await bxRun(env).catch(e => ({ err: String(e.message || e) }));
+        let ran = null; if (op !== 'state' && op !== 'resume' && op !== 'hand' && op !== 'lim' && op !== 'mmode') ran = await bxRun(env).catch(e => ({ err: String(e.message || e) }));
         const cfgN = ran ? ((await KV.get('bxcfg', 'json')) || cfg) : cfg;
         const { bx } = await bxLoad(KV); { const d = await bxDead(KV); bx.pos = bx.pos.filter(q => !(q.id != null && d[q.id])); } const out = { ok: true, acc: env.__live ? 'live' : 'demo', lim: env.__live ? liveLim(cfgN) : null, liveOn: env.__live ? liveOn(env) : null, key: !!(env.BYBIT_DEMO_KEY && env.BYBIT_DEMO_SECRET), ran, kill: cfgN.kill || 0, bots: {}, pos: [], hist: bx.hist.slice(0, 100), err: bx.err.filter(e => !/HTTP 403/.test(e.m)).slice(0, 10), w: bx.w || null, via: BXVIA.eu, day: { eq0: bx.day && bx.day.d === bxDay(Date.now()) ? bx.day.eq0 : null, lim: bxLim(cfgN), lock: bxLocked(cfgN, Date.now()) ? cfgN.lock : null },
           conn: { okT: bx.okT || null, failT: bx.failT || null, failMsg: bx.failMsg || null, down: !!bx.failPushed },
