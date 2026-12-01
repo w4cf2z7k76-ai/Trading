@@ -209,6 +209,7 @@ html[data-theme=bybit] .hsum div,html[data-theme=bybit] .pc .tg,html[data-theme=
 html[data-theme=bybit] input[type=range]{accent-color:var(--acc)}html[data-theme=bybit] input[type=checkbox]{accent-color:var(--acc)}
 .mkr .bl:not(.on){filter:grayscale(1);opacity:.3}
 #calBar{display:flex;align-items:center;gap:7px;padding:4px 10px;font-size:12px;line-height:1.3;background:var(--panel,#101215);border-bottom:1px solid var(--line);color:var(--txt);cursor:pointer;min-height:26px}#calBar .d{flex:none;width:8px;height:8px;border-radius:4px}#calBar .t{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#calBar .t b{font-weight:600}#calBar .n{flex:none;color:var(--mut);font-size:11px}#calBar .x{flex:none;background:none;border:none;color:var(--mut);font-size:14px;padding:0 2px;min-height:0}
+#tkL #rRisk{margin:2px 0 6px}#tkL #rRisk .chips{display:flex;gap:3px;flex-wrap:nowrap}#tkL #rRisk .chips button{flex:1;min-width:0;padding:4px 1px;font-size:11px;line-height:1.15;border-radius:6px}#tkL #rRisk .chips button small{font-size:9.5px;color:var(--mut)}#tkL #rRisk .chips button.on small{color:inherit}#tkL #rRisk.off .chips button.on{background:none;border-color:var(--line);color:var(--txt)}#tkL #tkKelly button{width:100%;margin:3px 0 0!important;padding:4px;font-size:11px}#tkL #tkKelly small{font-size:10px}
 </style>
 </head>
 <body>
@@ -359,6 +360,7 @@ html[data-theme=bybit] input[type=range]{accent-color:var(--acc)}html[data-theme
    <div class="fld tkF" id="fQty"><label>Menge</label><input id="tkQty" inputmode="decimal" placeholder="nach Risiko"><button id="tkQU" class="tkPill">USDT</button></div>
    <div class="tkRow" id="rPct"><input type="range" id="tkPctR" min="0" max="100" step="1" value="0" style="flex:1"><b id="tkPctV" style="min-width:36px;text-align:right">0 %</b></div>
    <div class="tkTicks" id="tkTicks"><button data-pc="10">10%</button><button data-pc="25">25%</button><button data-pc="50">50%</button><button data-pc="75">75%</button><button data-pc="100">100%</button></div>
+   <div id="rRisk"><div class="mut" style="font-size:10.5px;margin:2px 0 3px">oder Größe nach <b>Risiko bis Stop</b>:</div><span class="chips" id="tkRisk" style="margin:0"></span><span id="tkKelly"></span></div>
    <div id="tkTPSL">
     <div class="fld tkF"><label id="lSL">Stop-Loss</label><input id="tkSL" inputmode="decimal" placeholder="Stop-Loss"><button data-pick="tkSL">📍</button></div>
     <div class="fld tkF"><label>TP 1</label><input id="tkTP1" inputmode="decimal" placeholder="TP 1"><input id="tkTP1p" class="pct" inputmode="numeric" value="50"><button data-pick="tkTP1">📍</button></div>
@@ -373,8 +375,6 @@ html[data-theme=bybit] input[type=range]{accent-color:var(--acc)}html[data-theme
   </div>
   <div class="card" id="tkPrev"></div>
   <details id="tkAdv"><summary class="mut" style="font-size:13px;padding:6px 0">⚙️ Erweitert (Risiko %, Break-even, Trailing, Strategie …)</summary>
-   <div class="row" id="rRisk" style="flex-wrap:wrap">Risiko <span class="chips" id="tkRisk" style="margin:0"></span><span id="tkKelly"></span></div>
-   <div class="mut" style="font-size:11px">Ohne Menge wird die Größe aus dem Risiko % und dem Stop berechnet.</div>
    <div class="fld" id="fStake"><label>Einsatz $</label><input id="tkStake" inputmode="decimal" placeholder="optional, z. B. 200 (statt Risiko %)"></div>
    <div class="row" id="rAmt" style="display:none">Betrag <span class="chips" id="tkAmt" style="margin:0"></span></div>
    <div class="row" id="rLev" style="display:none">Hebel <span class="chips" id="tkLev" style="margin:0"></span></div>
@@ -3265,7 +3265,7 @@ function tkPlace(){const inP=S.tab==='spot'||S.tab==='fut',box=$('#tkBox');if(in
 function chipRow(id,vals,cur,fmtf,set){$(id).innerHTML=vals.map(v=>`<button data-c="${v}" class="${v===cur?'on':''}">${fmtf(v)}</button>`).join('');$(id).querySelectorAll('button').forEach(b=>b.onclick=()=>{const v=b.dataset.c;set(isNaN(+v)?v:+v);tkOpen(true)})}
 // Risiko-/Einsatz-Knöpfe: Beträge vom Konto, das oben eingestellt ist (App-Demo oder Bybit Demo)
 function TKB(){return BYm()&&BXS&&BXS.equity!=null?{bal:BXS.equity,av:BXS.avail!=null?BXS.avail:BXS.equity}:{bal:AC.bal,av:avail()}}
-function tkChips(){if(!$('#tkRisk'))return;chipRow('#tkRisk',[.5,1,2,3],TK.risk,v=>`${ff(v)} %<br><small>${money(TKB().bal*v/100).replace(',00','')}</small>`,v=>{TK.risk=v;$('#tkStake').value=''});chipRow('#tkAmt',[10,25,50,100],TK.amt,v=>`${v} %<br><small>${money(Math.min(TKB().bal*v/100,TKB().av)).replace(',00','')}</small>`,v=>{TK.amt=v;$('#tkStake').value=''});chipRow('#tkLev',[1,3,5,10,20,50,100],TK.lev,v=>v+'×',v=>TK.lev=v);chipRow('#tkStrat',['–',...STRATS],TK.strat||'–',v=>v,v=>{TK.strat=v==='–'?null:v;stratApply(v)});}
+function tkChips(){if(!$('#tkRisk'))return;chipRow('#tkRisk',[.5,1,2,3],TK.risk,v=>`${ff(v)} %<br><small>${money(TKB().bal*v/100).replace(',00','').replace(/,\d\d$/,'')}</small>`,v=>{TK.risk=v;$('#tkStake').value='';$('#tkQty').value='';TK.pct=0});chipRow('#tkAmt',[10,25,50,100],TK.amt,v=>`${v} %<br><small>${money(Math.min(TKB().bal*v/100,TKB().av)).replace(',00','')}</small>`,v=>{TK.amt=v;$('#tkStake').value=''});chipRow('#tkLev',[1,3,5,10,20,50,100],TK.lev,v=>v+'×',v=>TK.lev=v);chipRow('#tkStrat',['–',...STRATS],TK.strat||'–',v=>v,v=>{TK.strat=v==='–'?null:v;stratApply(v)});}
 function tkOpen(keep){const inP=tkPlace();
  if(!keep){TKV=null;['tkPrice','tkSL','tkTP1','tkTP2','tkTP3'].forEach(i=>$('#'+i).value='');$('#tkPrice').value=nstr(lastP())}
  if(!$('#tkPrice').value&&TK.type!=='trail')$('#tkPrice').value=nstr(lastP());if(TK.mode==='spot')TK.dir=1;
@@ -3288,7 +3288,7 @@ function tkCheck(o){{const gm=guardMsg();if(gm)return gm}const L=o.dir>0;
  const z=sizeOf(o,ref);if(!(z.qty>0))return'Kein freies Guthaben';if(z.margin>avail()+1e-6)return o.mode==='spot'?'Nicht genug Guthaben':'Nicht genug Margin – Hebel erhöhen oder Risiko senken';return''}
 function tkUpd(){return BYm()&&BXS&&BXS.equity!=null?bxWith(tkUpd0):tkUpd0()}
 function tkUpd0(){const inP=S.tab==='spot'||S.tab==='fut',o=tkRead(),sp=o.mode==='spot';try{tkConfUpd();tkKellyUpd()}catch(_){}
- $('#tkMode').style.display=inP?'none':'flex';$('#rRisk').style.display=sp?'none':'flex';try{tkUI(o)}catch(e){console.error(e)}if(TK.oc==='close')return;$('#fStake').style.display='flex';{const lb=$('#fStake label'),inp=$('#tkStake');if(lb)lb.textContent=sp?'Betrag $':'Einsatz $';inp.placeholder=sp?'optional, z. B. 500 (statt %)':'optional, z. B. 200 (statt Risiko %)'}$('#tkRisk').style.opacity=(!sp&&fin(o.stake)&&o.stake>0)?.4:1;$('#tkAmt').style.opacity=(sp&&fin(o.stake)&&o.stake>0)?.4:1;
+ $('#tkMode').style.display=inP?'none':'flex';$('#rRisk').style.display=sp||TK.oc==='close'?'none':'block';try{tkUI(o)}catch(e){console.error(e)}if(TK.oc==='close')return;$('#fStake').style.display='flex';{const lb=$('#fStake label'),inp=$('#tkStake');if(lb)lb.textContent=sp?'Betrag $':'Einsatz $';inp.placeholder=sp?'optional, z. B. 500 (statt %)':'optional, z. B. 200 (statt Risiko %)'}$('#tkRisk').style.opacity=(!sp&&fin(o.stake)&&o.stake>0)?.4:1;$('#tkAmt').style.opacity=(sp&&fin(o.stake)&&o.stake>0)?.4:1;
  $('#fLimit').style.display=o.type==='market'?'none':'flex';$('#lLimit').textContent={limit:'Limit-Preis',stop:'Auslöser',trail:'Aktivierung'}[o.type]||'';$('#tkPrice').placeholder=o.type==='trail'?'Aktivierung (leer = sofort)':({limit:'Limit-Preis',stop:'Auslöser-Preis'}[o.type]||'');
  $('#fTpct').style.display=o.type==='trail'?'flex':'none';$('#lSL').textContent=sp?'Stop (opt.)':'Stop-Loss';$('#tkSL').placeholder=sp?'Stop (optional)':'Stop-Loss (Pflicht)';
  $('#tkSend').textContent=sp?(o.type==='market'?'Jetzt kaufen':'Kauf-Order setzen'):(o.dir>0?'Long ':'Short ')+(o.type==='market'?'eröffnen':'Order setzen');
@@ -3315,7 +3315,7 @@ function tkUI(o){if(TK._m!==TK.mode+S.sym){TK._m=TK.mode+S.sym;if(TK.oc==='close
  $('#tkTypeSel').querySelector('[value=trail]').hidden=bd;if(bd&&TK.type==='trail'){TK.type='market'}$('#tkTypeSel').value=TK.type;$('#tkTypeSel').style.display=cl?'none':'';
  ['fQty','tkTPSL','tkOpts','fLimit','fTpct'].forEach(id=>{const e=$('#'+id);if(e&&cl)e.style.display='none'});if(!cl){$('#fQty').style.display='flex';$('#tkTPSL').style.display='block';$('#tkOpts').style.display='flex'}
  $('#lPO').style.display=o.type==='limit'?'flex':'none';$('#tkTIF').style.display=o.type==='limit'&&!TK.po?'':'none';$('#tkTIF').value=TK.tif;$('#tkPO').checked=TK.po;$('#tkTrig').style.display=sp?'none':'';$('#tkTrig').value=TK.trig;
- $('#tkQU').textContent=TK.qu==='coin'?(S.sym||'').replace(/\/USDT?$/,'').slice(0,6):'USDT';$('#tkQty').placeholder=sp?'Betrag':'Menge (leer = Risiko %)';
+ $('#tkQU').textContent=TK.qu==='coin'?(S.sym||'').replace(/\/USDT?$/,'').slice(0,6):'USDT';
  $('#tkPctV').textContent=Math.round(TK.pct)+' %';$('#tkPctR').value=TK.pct;
  $('#tkGoS').style.display=sp||cl?'none':'';$('#tkGoL').textContent=cl?'Schließen':sp?(o.type==='market'?'Kaufen':'Kauf-Order'):'Long';$('#tkGoL').className='tkGo '+(cl?'sh':'lg')+(!sp&&!cl&&TK.dir>0?' cur':'');$('#tkGoS').className='tkGo sh'+(TK.dir<0?' cur':'');$('#tkGoS').textContent='Short';
  $('#tkPrev').style.display=cl?'none':'';$('#tkAdv').style.display=cl?'none':'';$('#tkSK').style.display=cl?'none':'';
@@ -3336,7 +3336,8 @@ function tplFromForm(n){const o=tkRead(),ref=tkRef(o),d=o.mode==='spot'?1:o.dir,
 
 function tkCost(o,err){const el=$('#tkCost');if(!el||TK.oc==='close')return;const ref=tkRef(o),B=TKB(),sp=o.mode==='spot',lev=sp?1:o.lev;if(!fin(ref)){el.innerHTML='';return}
  let z=null;try{z=fin(o.sl)||sp||(fin(o.qin)&&o.qin>0)?sizeOf(o,ref):null}catch(_){}const fee=z?z.notional*.00055:0;
- el.innerHTML=`${z?`Kosten <b>${money(z.margin+fee)}</b> · Wert <b>${money(z.notional)}</b><br>`:''}Max. <b>${money(B.av*lev)}</b>${sp?'':` (${lev}×)`} · frei ${money(B.av)}${z&&!sp?` · Liq. <b style="color:#ffa657">${fmt(liqPrice(o.dir,ref,lev))}</b>`:''}${fin(o.qin)&&o.qin>0?'':'<br><span style="font-size:10.5px">Größe nach Risiko '+ff(o.riskPct)+' % (Erweitert)</span>'}`}
+ el.innerHTML=`${z?`Kosten <b>${money(z.margin+fee)}</b> · Wert <b>${money(z.notional)}</b><br>`:''}Max. <b>${money(B.av*lev)}</b>${sp?'':` (${lev}×)`} · frei ${money(B.av)}${z&&!sp?` · Liq. <b style="color:#ffa657">${fmt(liqPrice(o.dir,ref,lev))}</b>`:''}${fin(o.qin)&&o.qin>0?(z&&!sp&&fin(o.sl)?`<br>Risiko bis Stop <b class="bad">${money(z.risk$)}</b> = ${ff((z.risk$/(B.bal||1)*100).toFixed(2))} %`:''):(!sp?`<br><span style="font-size:10.5px">Größe nach Risiko ${ff(o.riskPct)} %${fin(o.sl)?'':' – Stop eintragen'}</span>`:'')}`;
+ {const rr=$('#rRisk');if(rr)rr.classList.toggle('off',fin(o.qin)&&o.qin>0);const q=$('#tkQty');if(q)q.placeholder=sp?'Betrag':(!(o.qin>0)&&z&&fin(o.sl)?`≈ ${TK.qu==='coin'?ff(+z.qty.toPrecision(5)):money(z.notional).replace(/,\d\d$/,'')} (Risiko ${ff(o.riskPct)} %)`:'Menge (leer = Risiko %)')}}
 function tkPctSet(pc){TK.pct=Math.max(0,Math.min(100,pc));if(TK.oc==='close'){tkUpd();return}const o=tkRead(),ref=tkRef(o),B=TKB(),sp=o.mode==='spot';if(!(TK.pct>0)){$('#tkQty').value='';tkUpd();return}
  const usd=B.av*TK.pct/100*(sp?1:o.lev)*(TK.pct>=100?.98:1);$('#tkQty').value=TK.qu==='coin'&&fin(ref)?String(+(usd/ref).toPrecision(5)):String(Math.floor(usd*100)/100);tkUpd()}
 // Kopfzeile + Orderbuch (alle 1,5 s, nur solange die Maske sichtbar ist)
@@ -3402,7 +3403,7 @@ function tkKellyUpd(){const el=$('#tkKelly');if(!el)return;if(TK.mode==='spot'){
  if(!K.ok){el.innerHTML=`<small class="mut" style="margin-left:4px">Kelly ab 20 Trades (${K.n||0})</small>`;return}
  if(K.k<=0){el.innerHTML=`<small class="bad" style="margin-left:4px">Kelly ≤ 0 – ${K.src} bringt im Schnitt Verlust</small>`;return}
  el.innerHTML=`<button id="tkKb" style="margin-left:4px" title="½ Kelly aus ${K.src}, max. 2 %">Kelly ${ff(K.sug.toFixed(2))} %<br><small>${K.firm?'':'vorläufig · '}${K.src}</small></button>`;
- $('#tkKb').onclick=()=>{TK.risk=+K.sug.toFixed(2);$('#tkStake').value='';tkOpen(true);toast(`Risiko ${ff(TK.risk)} % (½ Kelly, gedeckelt bei 2 %)`)}}
+ $('#tkKb').onclick=()=>{TK.risk=+K.sug.toFixed(2);$('#tkStake').value='';$('#tkQty').value='';TK.pct=0;tkOpen(true);toast(`Risiko ${ff(TK.risk)} % (½ Kelly, gedeckelt bei 2 %)`)}}
 function kellyHTML(){const m={};AC.hist.filter(t=>!t.replay).forEach(t=>{const k=t.bot?'Elliott-Bot':(t.strat||'Manuell');(m[k]||(m[k]=[])).push(t)});
  const rows=[['Alle Trades',kellyOf(AC.hist)],...Object.entries(m).map(([k,a])=>[k,kellyOf(a)])];
  let h=`<div class="card"><h4><span>🎲 Kelly – sinnvolles Risiko pro Trade</span></h4><table style="width:100%;font-size:13px"><tr class="mut"><td></td><td style="text-align:right">Trades</td><td style="text-align:right">Treffer</td><td style="text-align:right">R</td><td style="text-align:right">Kelly</td><td style="text-align:right">Vorschlag</td></tr>`;
