@@ -375,8 +375,8 @@ html[data-theme=bybit] input[type=range]{accent-color:var(--acc)}html[data-theme
   <div id="tkR"><div id="tkOB"></div></div>
   </div>
   <div class="card" id="tkPrev"></div>
-  <details id="tkAdv"><summary class="mut" style="font-size:13px;padding:6px 0">⚙️ Erweitert (Risiko %, Break-even, Trailing, Strategie …)</summary>
-   <div class="fld" id="fStake"><label>Einsatz $</label><input id="tkStake" inputmode="decimal" placeholder="optional, z. B. 200 (statt Risiko %)"></div>
+  <details id="tkAdv"><summary class="mut" style="font-size:13px;padding:6px 0">⚙️ Erweitert (Break-even, Trailing, Strategie …)</summary>
+   <input id="tkStake" type="hidden" value="">
    <div class="row" id="rAmt" style="display:none">Betrag <span class="chips" id="tkAmt" style="margin:0"></span></div>
    <div class="row" id="rLev" style="display:none">Hebel <span class="chips" id="tkLev" style="margin:0"></span></div>
    <label class="row"><input type="checkbox" id="tkBE" checked> Break-even nach TP 1</label>
@@ -3276,7 +3276,7 @@ function tkOpen(keep){const inP=tkPlace();
  tkChips();if(BYm()&&(!BXS||Date.now()-BXS.t>20000))bxRefresh(true);
  segSet('#tkMode',TK.mode);segSet('#tkDir',TK.dir);segSet('#tkType',TK.type);if(!keep){TK.pct=0;$('#tkQty').value='';TK.oc='open';TK.tpl=null}tplFill();tkUpd();if(!inP)$('#mTrade').classList.add('open');setTimeout(tkOBStart,50)}
 function tkRead(){const tps=[1,2,3].map(k=>({p:num($('#tkTP'+k).value),pct:num($('#tkTP'+k+'p').value)||0})).filter(t=>fin(t.p));
- return{mode:TK.mode,dir:TK.mode==='spot'?1:TK.dir,type:TK.type,price:TK.type==='market'?lastP():num($('#tkPrice').value),sl:num($('#tkSL').value),tps,be:$('#tkBE').checked,trail:+$('#tkTrail').value,ttp:+$('#tkTTP').value,csl:$('#tkCSL').checked,tpct:num($('#tkTpct').value),stake:num($('#tkStake').value),riskPct:TK.risk,lev:TK.lev,amtPct:TK.amt,strat:TK.strat||null,qin:num($('#tkQty').value),qu:TK.qu,po:TK.po&&TK.type==='limit',tif:TK.tif,trig:TK.trig}}
+ return{mode:TK.mode,dir:TK.mode==='spot'?1:TK.dir,type:TK.type,price:TK.type==='market'?lastP():num($('#tkPrice').value),sl:num($('#tkSL').value),tps,be:$('#tkBE').checked,trail:+$('#tkTrail').value,ttp:+$('#tkTTP').value,csl:$('#tkCSL').checked,tpct:num($('#tkTpct').value),stake:null,riskPct:TK.risk,lev:TK.lev,amtPct:TK.amt,strat:TK.strat||null,qin:num($('#tkQty').value),qu:TK.qu,po:TK.po&&TK.type==='limit',tif:TK.tif,trig:TK.trig}}
 function tkRef(o){return o.type==='market'?lastP():o.type==='trail'?(fin(o.price)?o.price:lastP()):o.price}
 function tkCheck(o){{const gm=guardMsg();if(gm)return gm}const L=o.dir>0;
  if((o.type==='limit'||o.type==='stop')&&!fin(o.price))return'Preis fehlt';if(o.type==='trail'&&!(o.tpct>0))return'Rücklauf in % eintragen';
@@ -3290,7 +3290,7 @@ function tkCheck(o){{const gm=guardMsg();if(gm)return gm}const L=o.dir>0;
  const z=sizeOf(o,ref);if(!(z.qty>0))return'Kein freies Guthaben';if(z.margin>avail()+1e-6)return o.mode==='spot'?'Nicht genug Guthaben':'Nicht genug Margin – Hebel erhöhen oder Risiko senken';return''}
 function tkUpd(){return BYm()&&BXS&&BXS.equity!=null?bxWith(tkUpd0):tkUpd0()}
 function tkUpd0(){const inP=S.tab==='spot'||S.tab==='fut',o=tkRead(),sp=o.mode==='spot';try{tkConfUpd();tkKellyUpd()}catch(_){}
- $('#tkMode').style.display=inP?'none':'flex';$('#rRisk').style.display=TK.oc==='close'?'none':'block';{const rr=$('#rRisk');rr.classList.toggle('nosl',sp&&!fin(num($('#tkSL').value)));const lb=rr.querySelector('.mut');if(lb)lb.innerHTML=sp&&!fin(num($('#tkSL').value))?'Für Größe nach <b>Risiko</b> einen Stop eintragen':'oder Größe nach <b>Risiko bis Stop</b>:'}try{tkUI(o)}catch(e){console.error(e)}if(TK.oc==='close')return;$('#fStake').style.display='flex';{const lb=$('#fStake label'),inp=$('#tkStake');if(lb)lb.textContent=sp?'Betrag $':'Einsatz $';inp.placeholder=sp?'optional, z. B. 500 (statt %)':'optional, z. B. 200 (statt Risiko %)'}$('#tkRisk').style.opacity=(!sp&&fin(o.stake)&&o.stake>0)?.4:1;$('#tkAmt').style.opacity=(sp&&fin(o.stake)&&o.stake>0)?.4:1;
+ $('#tkMode').style.display=inP?'none':'flex';$('#rRisk').style.display=TK.oc==='close'?'none':'block';{const rr=$('#rRisk');rr.classList.toggle('nosl',sp&&!fin(num($('#tkSL').value)));const lb=rr.querySelector('.mut');if(lb)lb.innerHTML=sp&&!fin(num($('#tkSL').value))?'Für Größe nach <b>Risiko</b> einen Stop eintragen':'oder Größe nach <b>Risiko bis Stop</b>:'}try{tkUI(o)}catch(e){console.error(e)}if(TK.oc==='close')return;$('#tkRisk').style.opacity=(!sp&&fin(o.stake)&&o.stake>0)?.4:1;$('#tkAmt').style.opacity=(sp&&fin(o.stake)&&o.stake>0)?.4:1;
  $('#fLimit').style.display=o.type==='market'?'none':'flex';$('#lLimit').textContent={limit:'Limit-Preis',stop:'Auslöser',trail:'Aktivierung'}[o.type]||'';$('#tkPrice').placeholder=o.type==='trail'?'Aktivierung (leer = sofort)':({limit:'Limit-Preis',stop:'Auslöser-Preis'}[o.type]||'');
  $('#fTpct').style.display=o.type==='trail'?'flex':'none';$('#lSL').textContent=sp?'Stop (opt.)':'Stop-Loss';$('#tkSL').placeholder=sp?'Stop (optional)':'Stop-Loss (Pflicht)';
  $('#tkSend').textContent=sp?(o.type==='market'?'Jetzt kaufen':'Kauf-Order setzen'):(o.dir>0?'Long ':'Short ')+(o.type==='market'?'eröffnen':'Order setzen');
