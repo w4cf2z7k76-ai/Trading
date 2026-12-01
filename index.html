@@ -151,7 +151,7 @@ button.danger{border-color:var(--dn);color:var(--dn)}
 .pc .gr{display:grid;grid-template-columns:repeat(3,1fr);gap:5px 8px;font-size:12.5px}.pc .gr span{display:block;color:var(--mut);font-size:10.5px}
 .pc .ts{font-size:12px;margin-top:7px;padding-top:6px;border-top:1px dashed var(--line);display:flex;gap:6px;align-items:center;flex-wrap:wrap}.pc .ts .ed{margin-left:auto;padding:3px 8px;font-size:12px}
 .pc .bb{display:flex;gap:5px;margin-top:8px;flex-wrap:wrap}.pc .bb button{flex:1 1 28%;font-size:12px;padding:7px 2px;border-radius:8px}.pc .nt{font-size:11px;color:var(--mut);margin-top:5px}
-.pc .lc{display:flex;gap:6px;align-items:center;font-size:12px;margin-top:5px}.pc .lc button{padding:2px 8px;font-size:11px;margin-left:auto}
+.pc{touch-action:manipulation;-webkit-user-select:none;user-select:none}.pc .nt.dt{opacity:.7;font-size:10.5px}.pc .lc{display:flex;gap:6px;align-items:center;font-size:12px;margin-top:5px}.pc .lc button{padding:2px 8px;font-size:11px;margin-left:auto}
 #mPE .fld label{width:62px}#mPE .fld input.pc2{flex:0 0 62px;text-align:center}
 .hv{display:flex;gap:4px;margin:4px 0 6px;overflow-x:auto}.hv button{flex:1 1 auto;font-size:11.5px;padding:6px 3px;white-space:nowrap;min-width:0}.hdz{display:flex;gap:4px;margin:0 0 6px}.hdz button{flex:1;font-size:11.5px;padding:4px 2px}
 .hsum{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;font-size:12px;margin:4px 0 8px}.hsum div{background:var(--inp);border-radius:8px;padding:6px}.hsum span{display:block;color:var(--mut);font-size:10.5px}.hsum b{font-size:14px}
@@ -666,9 +666,9 @@ function calcScale(){
  const B=S.bars;const a=Math.max(0,Math.floor(iOf(0))),b=Math.min(B.length-1,Math.ceil(S.end));
  let lo=Infinity,hi=-Infinity;for(let i=a;i<=b;i++){lo=Math.min(lo,B[i].l);hi=Math.max(hi,B[i].h)}
  if(!isFinite(lo)){const l=B[B.length-1];lo=l.l;hi=l.h}
- try{const lv=[];AC.pos.filter(mine).forEach(p=>lv.push(p.entry,p.sl,...p.tps.filter(t=>!t.hit).map(t=>t.p)));AC.ord.filter(mine).forEach(o=>lv.push(o.price,o.sl,...o.tps.map(t=>t.p)));try{if(IND.pc.on&&pcIsBTC()&&PC.diff&&S.tab!=='heat'){const t=B[B.length-1].t,e=pcElec(t);if(isFinite(e))lv.push(e*.97,e*IND.pc.tot*1.03)}}catch(_){}if((S.tab==='spot'||S.tab==='fut'||$('#mTrade').classList.contains('open'))&&TK.oc!=='close'&&(TKV||fin(num(($('#tkSL')||{}).value))||fin(num(($('#tkTP1')||{}).value)))){const o=tkRead();lv.push(o.type==='market'?B[B.length-1].c:o.price,o.sl);if(o.tps[0])lv.push(o.tps[0].p)}
+ try{const lv=[];AC.pos.filter(mine).forEach(p=>lv.push(p.entry,p.sl,...p.tps.filter(t=>!t.hit).map(t=>t.p)));AC.ord.filter(mine).forEach(o=>lv.push(o.price,o.sl,...o.tps.map(t=>t.p)));if(PFOC&&PFOC.sym===S.sym&&!S.custom)lv.push(...PFOC.lv);try{if(IND.pc.on&&pcIsBTC()&&PC.diff&&S.tab!=='heat'){const t=B[B.length-1].t,e=pcElec(t);if(isFinite(e))lv.push(e*.97,e*IND.pc.tot*1.03)}}catch(_){}if((S.tab==='spot'||S.tab==='fut'||$('#mTrade').classList.contains('open'))&&TK.oc!=='close'&&(TKV||fin(num(($('#tkSL')||{}).value))||fin(num(($('#tkTP1')||{}).value)))){const o=tkRead();lv.push(o.type==='market'?B[B.length-1].c:o.price,o.sl);if(o.tps[0])lv.push(o.tps[0].p)}
   const ref=B[B.length-1].c;lv.forEach(v=>{if(Math.abs(v-ref)/ref<.35){lo=Math.min(lo,v);hi=Math.max(hi,v)}})}catch(_){}
- const mid=(lo+hi)/2+S.yShift;let half=(hi-lo)/2*(heatOn()?1.3:1.12)/S.yZoom;if(!(half>0))half=Math.abs(mid)*0.01||1;
+ const mid=(lo+hi)/2+S.yShift;let half=(hi-lo)/2*(heatOn()?1.3:PFOC&&PFOC.sym===S.sym&&!S.custom?1.3:1.12)/S.yZoom;if(!(half>0))half=Math.abs(mid)*0.01||1;
  yMin=mid-half;yMax=mid+half;
 }
 function resetView(){S.bw=clamp(S.bw,3,40);S.end=S.bars.length-1+Math.max(6,Math.round(60/S.bw));S.yShift=0;S.yZoom=1}
@@ -2600,28 +2600,29 @@ function pcHTML(d){const k='k'+(++pcN);PCK[k]=d;const up=d.up,mg=d.margin,roi=fi
  if(!d.spot)grid.push(['Liq.-Preis',fin(d.liq)&&d.liq>0?`<b style="color:#ffa657;font-weight:500">${fmt(d.liq)}</b>`:'–'],['Margin',fin(mg)?money(mg):'–'],['Wert',money(d.qty*(d.mark||d.entry))]);else grid.push(['Einsatz',money(d.qty*d.entry)],['Wert jetzt',fin(d.mark)?money(d.qty*d.mark):'–'],['',''] );
  const tps=(d.tps||[]),tsl=`<span class="mut">TP</span> ${tps.length?tps.map(t=>(t.hit?'✅':'')+fmt(t.p)).join(' / '):'<span class="warn">keins</span>'} <span class="mut">· SL</span> ${fin(d.sl)&&d.sl>0?`<b class="bad" style="font-weight:500">${fmt(d.sl)}</b>`:'<span class="warn">keiner</span>'}`;
  const lcs=(d.lcs||[]).map(o=>`<div class="lc">⏳ Limit-Schließen ${ff(+(+o.q).toPrecision(6))} @ ${fmt(o.p)}<button data-pa="lcx" data-pk="${k}" data-po="${o.oid}">✕</button></div>`).join('');
- return `<div class="pc pos ${d.bx?'bx':''}" ${d.pid?`data-pid="${d.pid}"`:''}><div class="hd">${d.icon||''} <b>${d.sym}</b><span class="tg ${d.spot?'':L?'l':'s'}">${d.spot?'Spot':L?'Long':'Short'}</span>${d.spot?'':`<span class="tg">${d.bx&&BX.mm==='ISOLATED_MARGIN'?'Isoliert':'Cross'} ${ff(d.lev||1)}×</span>`}${d.extra||''}</div>
+ return `<div class="pc pos ${d.bx?'bx':''}" data-fk="${k}"><div class="hd">${d.icon||''} <b>${d.sym}</b><span class="tg ${d.spot?'':L?'l':'s'}">${d.spot?'Spot':L?'Long':'Short'}</span>${d.spot?'':`<span class="tg">${d.bx&&BX.mm==='ISOLATED_MARGIN'?'Isoliert':'Cross'} ${ff(d.lev||1)}×</span>`}${d.extra||''}</div>
  <div class="pl"><div><span>Unreal. G/V</span>${fin(up)?pnum((up>=0?'+':'')+money(up),up>=0?'ok':'bad'):'–'}</div><div style="text-align:right"><span>ROI</span>${roi!=null?pnum((roi>=0?'+':'')+ff(roi.toFixed(2))+' %',roi>=0?'ok':'bad'):'–'}</div></div>
  <div class="gr">${grid.map(([a,b])=>`<div><span>${a}</span>${b}</div>`).join('')}</div>
  <div class="ts">${tsl}${d.can.tpsl?`<button class="ed" data-pa="tpsl" data-pk="${k}">✏️</button>`:''}</div>${lcs}
- <div class="bb">${d.can.tpsl?bt('tpsl','TP/SL'):''}${d.can.lclose?bt('lclose','Limit-Schließen'):''}${bt('mclose',d.spot?'Market-Verkauf':'Market-Schließen','danger')}${d.can.be?bt('be','Stop → Einstand'):''}${bt('half','½ schließen')}${d.can.flip?bt('flip','⇅ Flip'):''}</div>${d.note?`<div class="nt">${d.note}</div>`:''}</div>`}
+ <div class="bb">${d.can.tpsl?bt('tpsl','TP/SL'):''}${d.can.lclose?bt('lclose','Limit-Schließen'):''}${bt('mclose',d.spot?'Market-Verkauf':'Market-Schließen','danger')}${d.can.be?bt('be','Stop → Einstand'):''}${bt('half','½ schließen')}${d.can.flip?bt('flip','⇅ Flip'):''}</div>${d.note?`<div class="nt">${d.note}</div>`:''}<div class="nt dt">👆👆 Doppelt tippen → Chart mit Einstieg, Zielen und Stop</div></div>`}
 // Bybit-Demo: Hand-Positionen/Orders → Karte
 function pcBxHand(x){const sp=x.mode==='spot',pos=!sp&&(LVD.pos||[]).find(p=>p.symbol===x.code),cur=pos?+pos.markPrice:(x.lastPx||lastPOf(x.sym));
  if(!x.filled)return pcHTML({bx:true,pend:true,id:x.id,code:x.code,mode:x.mode,sym:x.sym,spot:sp,dir:x.dir,typ:x.type==='stop'?'Conditional':'Limit',price:x.entry,qty:x.qty,sl:x.sl,tps:x.tps,canAmend:true});
  const qty=pos?+pos.size:+x.qty,entry=pos?+pos.avgPrice||x.entry:x.entry,lev=pos?+pos.leverage:x.lev||1,up=pos?+pos.unrealisedPnl:(cur?(cur-entry)*qty:null),sl=pos&&+pos.stopLoss?+pos.stopLoss:x.sl;
- return pcHTML({bx:true,icon:isLvT()?'🔴':'🟠',id:x.id,code:x.code,mode:x.mode,sym:x.sym,spot:sp,base:x.base,dir:sp?1:x.dir,qty,entry,mark:cur,lev,liq:pos?+pos.liqPrice:null,margin:sp?qty*entry:qty*entry/lev,up,sl,tps:x.tps,lcs:x.lcs,can:{tpsl:true,lclose:true,be:true},
+ return pcHTML({bx:true,fk:'h'+x.id,icon:isLvT()?'🔴':'🟠',id:x.id,code:x.code,mode:x.mode,sym:x.sym,spot:sp,base:x.base,dir:sp?1:x.dir,qty,entry,mark:cur,lev,liq:pos?+pos.liqPrice:null,margin:sp?qty*entry:qty*entry/lev,up,sl,tps:x.tps,lcs:x.lcs,can:{tpsl:true,lclose:true,be:true},
   note:[x.be?'Einstand nach Ziel 1':'',x.trail>0?'Nachzieh-Stop '+ff(x.trail)+' %':'',sp&&sl?'Stop überwacht dein Server':''].filter(Boolean).join(' · ')})}
 // Bybit-Demo: Bot-Positionen / direkt bei Bybit eröffnete → Karte
 function pcBxPos(p){const Lg=p.side==='Buy',bp=((BXS&&BXS.pos)||[]).find(x=>!x.hand&&BIN[x.sym]===p.symbol),bot=bp&&AC.bots.find(b=>b.ex==='bybit'&&b.key==='binance:'+bp.sym&&b.state==='run'),h=bp?bp.hits||0:0,T=bp&&bp.tps&&bp.tps.length?bp.tps:(+p.takeProfit?[+p.takeProfit]:[]);
  const qty=+p.size,entry=+p.avgPrice,lev=+p.leverage||1;
- return pcHTML({bx:true,icon:bp?'🤖':'🔗',id:bp?bp.id:null,code:p.symbol,mode:'fut',sym:bp?bp.sym:p.symbol,dir:Lg?1:-1,qty,entry,mark:+p.markPrice,lev,liq:+p.liqPrice,margin:qty*entry/lev,up:+p.unrealisedPnl,sl:+p.stopLoss,tps:T.map((t,i)=>({p:+t,hit:i<h})),lcs:bp&&bp.lcs,can:{tpsl:!!bp,lclose:!!bp,be:!!bp},
+ return pcHTML({bx:true,fk:'b'+p.symbol,icon:bp?'🤖':'🔗',id:bp?bp.id:null,code:p.symbol,mode:'fut',sym:bp?bp.sym:p.symbol,dir:Lg?1:-1,qty,entry,mark:+p.markPrice,lev,liq:+p.liqPrice,margin:qty*entry/lev,up:+p.unrealisedPnl,sl:+p.stopLoss,tps:T.map((t,i)=>({p:+t,hit:i<h})),lcs:bp&&bp.lcs,can:{tpsl:!!bp,lclose:!!bp,be:!!bp},
   note:bp?(bp.manual?'✋ Von dir übernommen – Stop und Ziele steuerst du':'Verwaltet vom Elliott-Bot '+(bot?(bot.label||'').replace(/^Elliott-Bot\s*/,''):bp.sym||'')+' – Stop/Ziele steuert der Bot, bis du sie änderst'):'Direkt bei Bybit eröffnet – dort verwalten'})}
 // App-Demo → Karte
 function pcApp(p){const own=mine(p),bc=!own&&bgOf(p),m=own||!!bc,fut=pmode(p)==='fut';let u=null;try{u=own?upnl(p):bc?inCtx(bc,()=>upnl(p)):null}catch(_){}const cp=own?lastP():bc?bc.px:null;if(cp)p.lpx=cp;const mk=p.lpx||p.entry;if(u==null)u=(mk-p.entry)*p.dir*p.qty;
- return pcHTML({app:true,p,pid:p.id,sym:p.label,spot:!fut,base:(p.label||'').split('/')[0],dir:p.dir,qty:p.qty,entry:p.entry,mark:mk,lev:p.lev||1,liq:p.liq,margin:fut?p.qty*p.entry/(p.lev||1):p.qty*p.entry,up:u,sl:p.sl,tps:p.tps,can:{tpsl:true,lclose:true,be:true,flip:fut&&m},extra:p.replay?'<span class="tg">Replay</span>':'',
-  note:[`Rest ${Math.round(p.qty/p.qty0*100)} %`,p.trail?`Nachzieh ${ff(p.trail)} %`:'',p.ttOn?'Trailing-TP aktiv':p.ttp?`Trail-TP ${ff(p.ttp)} %`:'',p.csl?'SL bei Kerzenschluss':'',m?'':'Kein Live-Kurs – schließt zum letzten Kurs',bc?'Doppelt tippen → Chart':''].filter(Boolean).join(' · ')})}
+ return pcHTML({app:true,fk:'a'+p.id,p,pid:p.id,sym:p.label,spot:!fut,base:(p.label||'').split('/')[0],dir:p.dir,qty:p.qty,entry:p.entry,mark:mk,lev:p.lev||1,liq:p.liq,margin:fut?p.qty*p.entry/(p.lev||1):p.qty*p.entry,up:u,sl:p.sl,tps:p.tps,can:{tpsl:true,lclose:true,be:true,flip:fut&&m},extra:p.replay?'<span class="tg">Replay</span>':'',
+  note:[`Rest ${Math.round(p.qty/p.qty0*100)} %`,p.trail?`Nachzieh ${ff(p.trail)} %`:'',p.ttOn?'Trailing-TP aktiv':p.ttp?`Trail-TP ${ff(p.ttp)} %`:'',p.csl?'SL bei Kerzenschluss':'',m?'':'Kein Live-Kurs – schließt zum letzten Kurs'].filter(Boolean).join(' · ')})}
 function pcAppOrd(o){return pcHTML({app:true,pend:true,o,pid:o.id,sym:o.label+(o.replay?' (Replay)':''),spot:o.mode==='spot',dir:o.dir,typ:o.type==='limit'?'Limit':o.type==='stop'?'Conditional':(TYPN[o.type]||o.type),price:o.price,qty:o.qty,sl:o.sl,tps:o.tps,canAmend:o.type!=='trail'})}
-function pcBind(el){el.querySelectorAll('[data-pa]').forEach(b=>b.onclick=e=>{e.stopPropagation();const d=PCK[b.dataset.pk];if(!d)return;const op=b.dataset.pa;
+function pcBind(el){el.querySelectorAll('.pc[data-fk]').forEach(c=>c.addEventListener('click',e=>{if(e.target.closest('button,input,a'))return;const k=c.dataset.fk,now=Date.now();if(posTap.id===k&&now-posTap.t<400){posTap={id:null,t:0};pcGoChart(PCK[k])}else posTap={id:k,t:now}}));
+ el.querySelectorAll('[data-pa]').forEach(b=>b.onclick=e=>{e.stopPropagation();const d=PCK[b.dataset.pk];if(!d)return;const op=b.dataset.pa;
  if(op==='tpsl')return peOpen(d);if(op==='lclose')return lcOpen(d);
  if(d.bx){const base={id:d.id,code:d.code,mode:d.mode};
   if(op==='mclose'){if(!confirm(`${d.sym}: ganze Position bei Bybit zum Marktpreis ${d.spot?'verkaufen':'schließen'}?`))return;return bxAct({...base,op:'close'})}
@@ -2636,6 +2637,19 @@ function pcBind(el){el.querySelectorAll('[data-pa]').forEach(b=>b.onclick=e=>{e.
  if(op==='half'){const f=()=>{closePart(p,lastP(),p.qty/2,'Manuell ½')};if(own||bc){posRun(p,f);after()}else{closePart(p,p.lpx||p.entry,p.qty/2,'Manuell ½ (letzter Kurs)');after()}toast('½ geschlossen');return}
  if(op==='flip')return posRun(p,()=>flip(p));
  if(op==='be'){posRun(p,()=>{if(p.dir*(lastP()-p.entry)<=0){toast('Kurs ist nicht im Gewinn – Einstand-Stop wäre sofort ausgelöst');return}p.sl=p.entry;after();toast('Stop auf Einstand gesetzt')});return}})}
+// Doppeltippen auf Positionskarte → Chart dieses Paars mit Einstieg, Zielen, Stop (hervorgehoben)
+let PFOC=null;const pfOn=()=>PFOC&&PFOC.sym===S.sym&&!S.custom&&Date.now()-PFOC.t<9000;let HF=null;
+function pcSymOf(d){if(d.app&&d.p){const k=d.p.key||'';if(k.startsWith('binance:'))return k.slice(8);const y=k.split(':')[1];return SYMS[y]||BIN[y]?y:null}
+ if(BIN[d.sym]||SYMS[d.sym])return d.sym;const c=d.code;return Object.keys(BIN).find(y=>BIN[y]===c)||Object.keys(SPOT).find(y=>SPOT[y]===c)||null}
+function pcGoChart(d){if(!d||d.pend)return;if(d.app&&d.p&&(d.p.replay||(d.p.key||'').startsWith('csv:'))){posOpenChart(d.p);return}
+ const y=pcSymOf(d);if(!y){toast('Für '+d.sym+' gibt es keinen Chart');return}
+ const tps=(d.tps||[]).filter(t=>!t.hit).map(t=>+(t.p!=null?t.p:t)).filter(fin);
+ PFOC={sym:y,fk:d.fk,t:Date.now(),lv:[+d.entry,+d.sl,...tps].filter(v=>fin(v)&&v>0)};
+ if(!VIS.pos){VIS.pos=true;saveVis()}
+ setTab('chart');
+ if(S.custom||S.sym!==y){if(S.full)rpExit(true);if(S.live)toggleLive();S.custom=null;S.sym=y;$('#sym').value=y;loadData()}else{resetView();req()}
+ toast(`${d.sym}: Einstieg ${fmt(d.entry)}${tps.length?' · '+tps.map((t,i)=>'TP'+(i+1)+' '+fmt(t)).join(' · '):''}${fin(d.sl)&&d.sl>0?' · SL '+fmt(d.sl):''}`);
+ setTimeout(req,9100)}
 // TP/SL-Fenster: Preis oder % Bewegung, Vorschau in $
 function peOpen(d){const dir=d.dir||1,q=+d.qty,e=+d.entry,lev=d.spot?1:(+d.lev||1),un=(d.tps||[]).filter(t=>!t.hit);const row=(id,lab,v,pc)=>`<div class="fld"><label>${lab}</label><input id="${id}" inputmode="decimal" value="${fin(v)&&v>0?nstr(v):''}"><input id="${id}m" class="pc2" inputmode="decimal" placeholder="± %">${pc!=null?`<input id="${id}p" class="pct" inputmode="numeric" value="${pc}" style="flex:0 0 42px">`:''}</div>`;
  const pcs=un.length===1?[100]:un.length===2?[50,50]:[50,30,20];
@@ -3303,7 +3317,7 @@ function eForm(){const chip=(id,vals,cur,lab,set)=>{$(id).innerHTML=vals.map(v=>
 
 /* chart overlay for positions, orders, bots */
 function drawPos(){
- const hl=(p,col,dash,label,bg)=>{if(!fin(p))return;AXM.push({p,c:bg||col});const y=Math.round(yOf(p))+.5;if(y<-10||y>PH+10)return;ctx.strokeStyle=col;ctx.lineWidth=1.3;ctx.setLineDash(dash);ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(PW,y);ctx.stroke();ctx.setLineDash([]);tag(4,clamp(y,9,PH-9),label+'  '+fmt(p),bg||col,'#0d1117')};
+ const FO=pfOn(),hl=(p,col,dash,label,bg)=>{if(!fin(p)||p<=0)return;AXM.push({p,c:bg||col});const y=Math.round(yOf(p))+.5;if(y<-10||y>PH+10)return;const on=FO&&HF;ctx.globalAlpha=FO&&!HF?.28:1;ctx.strokeStyle=col;ctx.lineWidth=on?2.6:1.3;ctx.setLineDash(dash);ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(PW,y);ctx.stroke();ctx.setLineDash([]);tag(4,clamp(y,9,PH-9),(on?'▶ ':'')+label+'  '+fmt(p),bg||col,'#0d1117');ctx.globalAlpha=1};HF=false;
  const botVis=id=>{const b=AC.bots.find(x=>x.id===id);return VIS.bots&&(!b||b.vis!==false)};
  AC.bots.filter(b=>VIS.bots&&b.vis!==false&&mine(b)&&b.state!=='stopped'&&b.state!=='done').forEach(bt=>{
   if(bt.type==='elliott'){eMig(bt);const B=S.bars,ix=t=>{let lo=0,hi=B.length-1;if(t<B[0].t)return -1;while(lo<hi){const md=(lo+hi+1)>>1;if(B[md].t<=t)lo=md;else hi=md-1}return lo};
@@ -3315,13 +3329,15 @@ function drawPos(){
   hl(bt.low,'#d2a8ff',[6,4],'🤖 Kauf');hl(bt.high,'#d2a8ff',[6,4],'🤖 Verkauf');if(bt.stop)hl(bt.stop,'#ef5350',[2,4],'🤖 Stop')});
  AC.ord.filter(o=>VIS.pos&&mine(o)).forEach(o=>{if(fin(o.price))hl(o.price,'#58a6ff',[6,4],`⏳ ${TYPN[o.type]} ${o.mode==='spot'?'Spot':o.dir>0?'Long':'Short'}`);if(o.type==='trail'&&o.act)hl(o.ext*(1+o.dir*o.tpct/100),'#58a6ff',[2,3],'⏳ Auslöser');
   if(fin(o.sl))hl(o.sl,'#ef5350',[2,4],'SL');o.tps.forEach((t,k)=>hl(t.p,'#26a69a',[2,4],'TP'+(k+1)))});
- AC.pos.filter(p=>mine(p)&&(p.bot?botVis(p.bot):VIS.pos)).forEach(p=>{const u=upnl(p);hl(p.entry,'#58a6ff',[],`${pmode(p)==='spot'?'Spot':(p.dir>0?'Long':'Short')+' '+(p.lev||1)+'×'} ${money(u)}`,u>=0?'#26a69a':'#ef5350');
+ AC.pos.filter(p=>mine(p)&&(p.bot?botVis(p.bot):VIS.pos)).forEach(p=>{HF=!!PFOC&&PFOC.fk==='a'+p.id;const u=upnl(p);hl(p.entry,'#58a6ff',[],`${pmode(p)==='spot'?'Spot':(p.dir>0?'Long':'Short')+' '+(p.lev||1)+'×'} ${money(u)}`,u>=0?'#26a69a':'#ef5350');
   if(p.sl!=null)hl(p.sl,'#ef5350',[],p.sl===p.sl0?'SL':'SL ✓');if(p.liq!=null)hl(p.liq,'#ffa657',[1,3],'Liquidation');
-  p.tps.forEach((t,k)=>{if(!t.hit)hl(t.p,'#26a69a',[4,3],`TP${k+1} ${t.pct}%`)});if(p.ttOn)hl(p.ttExt*(1-p.dir*p.ttp/100),'#26a69a',[2,2],'Trailing-TP')});
+  p.tps.forEach((t,k)=>{if(!t.hit)hl(t.p,'#26a69a',[4,3],`TP${k+1} ${t.pct}%`)});if(p.ttOn)hl(p.ttExt*(1-p.dir*p.ttp/100),'#26a69a',[2,2],'Trailing-TP')});HF=false;
  // Bybit-Positionen/Orders dieses Paars im Chart (Hand + Bot)
  if(VIS.pos&&BXS&&(BYm()||AC.bots.some(b=>b.ex==='bybit'))&&!S.custom){const code=BIN[S.sym];
-  (BXS.hand||[]).filter(x=>x.code===code||(x.mode==='spot'&&x.code===spCode(S.sym))).forEach(x=>{const sp=x.mode==='spot',nm=sp?'🟠 Spot':'🟠 '+(x.dir>0?'Long':'Short');hl(x.entry,'#58a6ff',x.filled?[]:[6,4],(x.filled?'':'⏳ ')+nm);if(fin(x.sl))hl(x.sl,'#ef5350',[],'🟠 Stop'+(sp?' (Server)':''));(x.tps||[]).forEach((t,k)=>{const tp=+(t.p!=null?t.p:t);if(fin(tp)&&!t.hit)hl(tp,'#26a69a',[4,3],'🟠 Ziel '+(k+1))})});
-  (BXS.pos||[]).filter(q=>!q.hand&&BIN[q.sym]===code).forEach(q=>{hl(q.entry,'#58a6ff',[],'🤖 '+(q.dir>0?'Long':'Short'));if(fin(q.sl))hl(q.sl,'#ef5350',[],'🤖 Stop');(q.tps||[]).forEach((t,k)=>{if(k>=(q.hits||0))hl(+t,'#26a69a',[4,3],'🤖 Ziel '+(k+1))})})}}
+  (BXS.hand||[]).filter(x=>x.code===code||(x.mode==='spot'&&x.code===spCode(S.sym))).forEach(x=>{HF=!!PFOC&&PFOC.fk==='h'+x.id;const sp=x.mode==='spot',nm=sp?'🟠 Spot':'🟠 '+(x.dir>0?'Long':'Short'),lp=!sp&&x.filled&&(LVD.pos||[]).find(q=>q.symbol===x.code);hl(x.entry,'#58a6ff',x.filled?[]:[6,4],(x.filled?'':'⏳ ')+nm+' Einstieg');(x.tps||[]).forEach((t,k)=>{const tp=+(t.p!=null?t.p:t);if(fin(tp)&&!t.hit)hl(tp,'#26a69a',[4,3],'🟠 Ziel '+(k+1))});const sl=lp&&+lp.stopLoss?+lp.stopLoss:x.sl;if(fin(sl))hl(sl,'#ef5350',[],'🟠 Stop'+(sp?' (Server)':''));if(lp&&+lp.liqPrice)hl(+lp.liqPrice,'#ffa657',[1,3],'🟠 Liquidation')});HF=false;
+  (BXS.pos||[]).filter(q=>!q.hand&&BIN[q.sym]===code).forEach(q=>{HF=!!PFOC&&PFOC.fk==='b'+code;const lp=(LVD.pos||[]).find(z=>z.symbol===code);hl(q.entry,'#58a6ff',[],'🤖 '+(q.dir>0?'Long':'Short')+' Einstieg');(q.tps||[]).forEach((t,k)=>{if(k>=(q.hits||0))hl(+t,'#26a69a',[4,3],'🤖 Ziel '+(k+1))});if(fin(q.sl))hl(q.sl,'#ef5350',[],'🤖 Stop');if(lp&&+lp.liqPrice)hl(+lp.liqPrice,'#ffa657',[1,3],'🤖 Liquidation')});HF=false;
+  // direkt bei Bybit eröffnete Positionen (ohne App-Daten) ebenfalls zeigen
+  (LVD.pos||[]).filter(z=>z.symbol===code&&+z.size>0&&!(BXS.hand||[]).some(x=>x.code===code&&x.mode!=='spot')&&!(BXS.pos||[]).some(q=>!q.hand&&BIN[q.sym]===code)).forEach(z=>{HF=!!PFOC&&PFOC.fk==='b'+code;hl(+z.avgPrice,'#58a6ff',[],'🔗 '+(z.side==='Buy'?'Long':'Short')+' Einstieg');if(+z.takeProfit)hl(+z.takeProfit,'#26a69a',[4,3],'🔗 Ziel 1');if(+z.stopLoss)hl(+z.stopLoss,'#ef5350',[],'🔗 Stop');if(+z.liqPrice)hl(+z.liqPrice,'#ffa657',[1,3],'🔗 Liquidation')});HF=false}}
 let AXM=[];
 // farbige Schilder an der Preisskala (Einstieg/Stop/Ziele/Alarme), gestapelt ohne Überlappung
 function axMarks(ly){if(!AXM.length)return;const L=AXM.map(m=>({y:yOf(m.p),m})).filter(o=>o.y>=4&&o.y<=PH-4).sort((a,b)=>a.y-b.y);const out=[];
