@@ -2587,17 +2587,7 @@ function capHTML(o){const q=+o.qty,e=+o.entry;if(!(q>0)||!(e>0))return'';const p
 function bxBotBtns(bp,p){const id=bp.id!=null?bp.id:0,c=p.symbol,bt=(op,t,k)=>`<button data-bxa="${op}" data-bxi="${id}" data-bxc="${c}" ${k?`class="${k}"`:''} style="font-size:12px;padding:4px 8px">${t}</button>`;
  const ed=BXE&&BXE.code===c?`<div class="row" style="margin-top:4px"><input id="bxeIn" class="inp" inputmode="decimal" placeholder="${BXE.op==='sl'?'neuer Stop':'Ziele, z. B. 1900; 2000'}" value="${BXE.op==='sl'&&+p.stopLoss?nstr(+p.stopLoss):BXE.op==='tp'?(bp.tps||[]).map(nstr).join('; '):''}" style="flex:1"><button id="bxeOk" class="on" style="font-size:12px">OK</button><button id="bxeNo" style="font-size:12px">✕</button></div>`:'';
  return ed+`<div class="row" style="flex-wrap:wrap;gap:4px;margin-top:4px">${bt('close','Schließen','danger')}${bt('part','½')}${bt('be','Stop → Einstand')}${bt('sl','Stop ändern')}${bt('tp','Ziele ändern')}</div>`}
-function bxHandHTML(m){if(!BXS||!BXS.hand)return '';const L=BXS.hand.filter(x=>(m==='spot'?x.mode==='spot':x.mode==='fut')&&(!PCF.only||x.sym===S.sym));if(!L.length)return '';return L.map(pcBxHand).join('');
- const bt=(op,x,t,c)=>`<button data-bxa="${op}" data-bxi="${x.id}" ${c?`class="${c}"`:''} style="font-size:12px;padding:4px 8px">${t}</button>`;
- return L.map(x=>{const pos=x.mode==='fut'&&(LVD.pos||[]).find(p=>p.symbol===x.code),sp=x.mode==='spot',cur=pos?+pos.markPrice:(x.lastPx||lastPOf(x.sym)),
-  up=pos?+pos.unrealisedPnl:(x.filled&&cur?(cur-x.entry)*x.qty:null),sl=pos&&+pos.stopLoss?+pos.stopLoss:x.sl;
-  const head=x.filled?`${sp?'<b class="ok">Spot</b> '+(x.base||x.sym)+' '+ff(+(+x.qty).toPrecision(6)):`<b class="${x.dir>0?'ok':'bad'}">${x.dir>0?'Long':'Short'}</b> ${x.sym} ${pos?pos.leverage+'× · '+ff(pos.size):''}`} @ ${fmt(x.entry)}${up!=null?` · <b class="${up>=0?'ok':'bad'}">${up>=0?'+':''}${money(up)}</b>`:''}`
-   :`⏳ <b>${sp?'Spot-Kauf':x.dir>0?'Long':'Short'}</b> ${x.sym} · ${x.type==='stop'?'Stop-Order':'Limit'} @ ${fmt(x.entry)} · wartet`;
-  const cap=capHTML({spot:sp,base:x.base,qty:pos?+pos.size:x.qty,entry:pos?+pos.avgPrice||x.entry:x.entry,cur,lev:pos?+pos.leverage:x.lev,open:x.filled,up});
-  const det=`Stop ${sl?fmt(sl):'–'}${sp&&sl?' (Server)':''}${x.tps.length?' · Ziel '+x.tps.map(t=>(t.hit?'✅':'')+fmt(t.p)).join(' / '):''}${x.be?' · Einstand':''}${x.trail>0?' · Nachzieh '+ff(x.trail)+' %':''}`;
-  const ed=BXE&&BXE.id===x.id?`<div class="row" style="margin-top:4px"><input id="bxeIn" class="inp" inputmode="decimal" placeholder="${BXE.op==='sl'?'neuer Stop':'Ziele, z. B. 72000; 75000'}" value="${BXE.op==='sl'&&sl?nstr(sl):BXE.op==='tp'?x.tps.filter(t=>!t.hit).map(t=>nstr(t.p)).join('; '):''}" style="flex:1"><button id="bxeOk" class="on" style="font-size:12px">OK</button><button id="bxeNo" style="font-size:12px">✕</button></div>`:'';
-  const btns=x.filled?[bt('close',x,sp?'Verkaufen':'Schließen','danger'),bt('part',x,'½'),bt('be',x,'Stop → Einstand'),bt('sl',x,'Stop ändern'),bt('tp',x,'Ziele ändern')].join(''):bt('cancel',x,'Stornieren','danger');
-  return `<div class="pos" style="border-color:#ffb347">🟠 ${head}<br><span class="mut" style="font-size:12px">${det}</span>${cap}<div class="row" style="flex-wrap:wrap;gap:4px;margin-top:4px">${btns}</div>${ed}</div>`}).join('')}
+function bxHandHTML(m){if(!BXS||!BXS.hand)return '';const L=BXS.hand.filter(x=>(m==='spot'?x.mode==='spot':x.mode==='fut')&&(!PCF.only||x.sym===S.sym));if(!L.length)return '';return L.map(pcBxHand).join('');}
 /* ---------- Positions-Karten im Bybit-Stil (Bybit-Demo + App-Demo) ---------- */
 const PCK={};let pcN=0;const PCF=Object.assign({only:false},store('wdesk_pcf')||{});
 const pnum=(v,c)=>`<b class="${c||''}">${v}</b>`;
