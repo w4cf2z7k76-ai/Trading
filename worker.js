@@ -349,10 +349,10 @@ function makeEngine(ctx) {
   const liqPrice=(dir,entry,lev)=>entry*(1-dir*(1/lev-.005));
   function sizeOf(o,price){
  if(fin(o.qin)&&o.qin>0&&price>0){const qty=o.qu==='coin'?o.qin:o.qin/price,notional=qty*price,dist=fin(o.sl)?Math.abs(price-o.sl):null;return{qty,margin:o.mode==='spot'?notional:notional/o.lev,notional,risk$:dist!=null?qty*dist:notional}}
- if(o.mode==='spot'&&fin(o.sl)&&o.sl<price&&!(fin(o.stake)&&o.stake>0)){const B=TKB(),r$=B.bal*o.riskPct/100,q0=r$/(price-o.sl),notional=Math.max(0,Math.min(q0*price,B.av)),qty=notional/price;return{qty,margin:notional,notional,risk$:qty*(price-o.sl),capped:q0*price>B.av}}
+ if(o.mode==='spot'&&fin(o.sl)&&o.sl<price&&!(fin(o.stake)&&o.stake>0)){const bs=fin(o.base)?o.base:AC.bal,av=fin(o.av)?o.av:avail(),r$=bs*o.riskPct/100,q0=r$/(price-o.sl),notional=Math.max(0,Math.min(q0*price,av)),qty=notional/price;return{qty,margin:notional,notional,risk$:qty*(price-o.sl),capped:q0*price>av}}
  if(o.mode==='spot'){const notional=Math.max(0,Math.min(fin(o.stake)&&o.stake>0?o.stake:AC.bal*o.amtPct/100,avail()));const qty=notional/price;return{qty,margin:notional,notional,risk$:fin(o.sl)?qty*Math.abs(price-o.sl):notional}}
  const dist=Math.abs(price-o.sl);if(fin(o.stake)&&o.stake>0){const notional=o.stake*o.lev,qty=notional/price;return{qty,margin:o.stake,notional,risk$:qty*dist}}
- const qty=AC.bal*o.riskPct/100/dist,notional=qty*price;return{qty,margin:notional/o.lev,notional,risk$:qty*dist}}
+ const qty=(fin(o.base)?o.base:AC.bal)*o.riskPct/100/dist,notional=qty*price;return{qty,margin:notional/o.lev,notional,risk$:qty*dist}}
   function openPos(o,price){
  if(o.mode!=='spot'&&!fin(o.sl))return null;
  if(fin(o.sl)&&o.dir*(price-o.sl)<=0)return null;
@@ -431,6 +431,9 @@ function makeEngine(ctx) {
   function eMig(bt){if(!bt.tfs){bt.tfs=[bt.tf||curTf()];bt.st={}}bt.st=bt.st||{}}
   function eBotTick(onClose){let ch=false;
  AC.bots.filter(bt=>bt.type==='elliott'&&bt.state==='run'&&mine(bt)&&!svHold(bt)).forEach(bt=>{eMig(bt);
+  const kr=bt.kelly?(bt.kr||kbCalc(bt,AC.hist.filter(t=>t.bot===bt.id&&!t.replay),eBotPnl(bt))):null;
+  if(kr&&kr.stop){bt.state='stopped';bt.kStop=`Not-Stopp: Bot-Guthaben ${money(kr.bal)} unter ${ff(kr.stp)} % vom Budget (${money(kr.bud)})`;ch=true;notify('bot','🛑 '+bt.label+' Elliott-Bot gestoppt',bt.kStop);return}
+  if(kr){if(kr.neg&&!bt.kNeg){bt.kNeg=1;ch=true;notify('bot','🎲 '+bt.label+': Kelly ≤ 0',`Der Bot bringt im Schnitt Verlust – er handelt jetzt nur noch mit dem Minimum ${ff(kr.mn)} %. Einstellungen prüfen.`)}else if(!kr.neg&&bt.kNeg){bt.kNeg=0;ch=true}}
   bt.tfs.forEach(tf=>{const live=S.src==='binance'&&!S.full&&tf!==curTf();if(!onClose&&!live)return;
    const B=tfBars(tf);if(!B||B.length<30)return;const st=bt.st[tf]||(bt.st[tf]={});const dev=bt.dev||st.dev||(st.dev=devOf(B));
    const z=zigzag(B,dev).filter(p=>!p.prov);if(z.length<3)return;const lp=z[z.length-1],lt=B[lp.i].t;if(st.lastT===lt)return;const first=st.lastT==null;st.lastT=lt;ch=true;
@@ -443,7 +446,7 @@ function makeEngine(ctx) {
    const px=lastP(),sl=m.stop*(1-m.side*.0015);if(m.side*(px-sl)<=0){st.last=tg+' – verworfen (Kurs schon hinter Stop)';return}
    const dist=Math.abs(px-sl)/px,lev=Math.max(1,Math.min(bt.lev,Math.floor(.9/(dist+.006))));
    const tps=bt.tp&&m.side*(m.tp-px)>0?[{p:m.tp,pct:50},{p:px+m.side*Math.abs(m.tp-px)*6,pct:50}]:[];
-   const p=openPos({key:pkey(),label:(S.custom||S.sym)+' 🤖'+tfName(tf),mode:'fut',dir:m.side,sl,tps,be:true,trail:dev*100,ttp:0,csl:false,riskPct:bt.riskUsd>0&&AC.bal>0?bt.riskUsd/AC.bal*100:bt.risk,lev,replay:isRp()},px);
+   const p=openPos({key:pkey(),label:(S.custom||S.sym)+' 🤖'+tfName(tf),mode:'fut',dir:m.side,sl,tps,be:true,trail:dev*100,ttp:0,csl:false,riskPct:kr?kr.pct:bt.riskUsd>0&&AC.bal>0?bt.riskUsd/AC.bal*100:bt.risk,base:kr?kr.base:undefined,lev,replay:isRp()},px);
    if(p){p.bot=bt.id;p.btf=tf;p.wave=m.wave;bt.trades++;st.last=`${tg} eröffnet @ ${fmt(px)}`;toast('🤖 '+st.last);notify('bot','🤖 '+(S.custom||S.sym)+' Elliott-Bot',st.last)}else st.last=tg+' – abgelehnt (Margin)'})});
  return ch}
   const BGF=['sym','tf','bars','tfms','tfData','custom','src','full'];
@@ -488,8 +491,16 @@ function makeEngine(ctx) {
   e.cur=n}
  if(e.sk){const o=e.skc,n=nw.skc;if(n&&n.q>=50&&(!o||o.t0!==n.t0))add('neues SK-Setup',`${n.q} % · Ziel ${fmt(n.tgt)}`);if(n&&o&&o.t0===n.t0&&o.hit)n.hit=true;e.skc=n}
  laApply(e,B,res.draws)}
+  function eBotPnl(bt){return AC.hist.filter(t=>t.bot===bt.id).reduce((s,t)=>s+t.pnl,0)}
+  function kbCalc(bt,rs,P){const k=bt.kc||{},warm=+k.warm||.5,mn=+k.min||.25,mx=Math.max(mn,+k.max||2),stp=+k.stop||50,bud=+k.budget||0;
+ const a=(rs||[]).filter(t=>t&&isFinite(t.R)&&t.R!==null).sort((x,y)=>(x.t1||0)-(y.t1||0)).slice(-300),n=a.length;let W=0,Rr=0,aw=0,al=0,kf=null,shr=0,adj=null;
+ if(n){const wt=a.map((_,i)=>Math.pow(.5,(n-1-i)/50)),sw=wt.reduce((x,y)=>x+y,0);let ww=0,swR=0,wl=0,slR=0;a.forEach((t,i)=>{if(t.R>0){ww+=wt[i];swR+=wt[i]*t.R}else{wl+=wt[i];slR+=wt[i]*Math.abs(t.R)}});
+  W=ww/sw;aw=ww?swR/ww:0;al=wl?slR/wl:0;Rr=al>0?aw/al:(aw>0?9:0);kf=Rr>0?W-(1-W)/Rr:-1;shr=n/(n+30);adj=kf/2*shr*100}
+ const warmup=n<20,neg=!warmup&&adj<=0,pct=warmup?warm:neg?mn:Math.min(mx,Math.max(mn,adj));
+ const bal=bud+((+P||0)-(+k.pnl0||0)),base=Math.max(0,Math.min(bud,bal)),usd=base*pct/100,stop=bud>0&&bal<bud*stp/100;
+ return{n,W,R:Rr,aw,al,k:kf,shr,adj,pct,warmup,neg,capped:!warmup&&!neg&&adj>mx,floor:!warmup&&!neg&&adj<mn,bal,base,usd,stop,wd:+k.wd||0,bud,warm,mn,mx,stp}}
   // ---- Ende Code aus der App ----
-  return { S, AC, onPrice, eBotTick, TFMS, laProc };
+  return { S, AC, onPrice, eBotTick, TFMS, laProc, kbCalc };
 }
 const jp = v => { try { return typeof v === 'string' ? JSON.parse(v) : (v || null); } catch (_) { return null; } };
 const ITV = { '1m': ['1', '1m', '1m'], '15m': ['15', '15m', '15m'], '1h': ['60', '1h', '1H'], '4h': ['240', '4h', '4H'], '1D': ['D', '1d', '1Dutc'] };
@@ -658,6 +669,7 @@ const bxDec = s => Math.max(0, (String(s).split('.')[1] || '').replace(/0+$/, ''
 const bxFloor = (x, s) => +(Math.floor(x / s + 1e-9) * s).toFixed(bxDec(s) + 2);
 const bxRnd = (x, s, dir) => +((dir > 0 ? Math.ceil(x / s - 1e-9) : dir < 0 ? Math.floor(x / s + 1e-9) : Math.round(x / s)) * s).toFixed(bxDec(s) + 2);
 const bxS = (x, s) => x.toFixed(bxDec(s));
+const kbM = v => '$' + new Intl.NumberFormat('de-DE', { maximumFractionDigits: 2 }).format(v);
 const bxMoney = v => (v < 0 ? '-' : '+') + '$' + new Intl.NumberFormat('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Math.abs(v));
 async function bxCall(env, method, path, params) {
   const r = await bybit(env, env.__live ? 'live' : 'demo', method, path, params); const b = r.body || {};
@@ -721,7 +733,7 @@ async function bxBook(env, bx, p, now, ev) {
   const h = { id: p.id, bot: p.kind === 'hand' ? null : p.bot, hand: p.kind === 'hand', mode: 'fut', label: p.label, sym: p.sym, dir: p.dir, entry: p.entry, exit, qty: p.qty0b, pnl, R: p.risk$ ? pnl / p.risk$ : null, why, tf: p.btf || null, wave: p.wave || null, strat: p.strat || null, t0: p.t0, t1: now, ex: 'bybit', lev: p.levB };
   bx.hist.unshift(h); if (bx.hist.length > 100) bx.hist.length = 100;
   bx.booked = [...L.map(x => x.orderId + ':' + x.createdTime), ...(bx.booked || [])].slice(0, 200); // nie doppelt buchen
-  if (p.kind !== 'hand') { const s = bx.bots[p.bot] || (bx.bots[p.bot] = {}); s.trades = (s.trades || 0) + 1; s.pnl = (s.pnl || 0) + pnl; }
+  if (p.kind !== 'hand') { const s = bx.bots[p.bot] || (bx.bots[p.bot] = {}); s.trades = (s.trades || 0) + 1; s.pnl = (s.pnl || 0) + pnl; if (h.R != null && isFinite(h.R)) s.rs = [...(s.rs || []), { R: h.R, t1: now }].slice(-300); }
   bx.pos = bx.pos.filter(x => x !== p);
   ev.push({ title: `🟠 Bybit Demo: ${p.label} ${p.dir > 0 ? 'Long' : 'Short'} geschlossen`, body: `${why} · ${bxMoney(pnl)} · Ausstieg ${deNum(exit)}`, sym: p.sym });
   return true;
@@ -1084,6 +1096,14 @@ async function bxRun(env, opt = {}) {
       res.pos.push({ sym: p.sym, dir: p.dir, size: sz, upnl: bxNum(x.unrealisedPnl, 0) });
     } catch (e) { log(`${p.label}: ${e.message}`); }
   }
+  // 1b) 🎲 Kelly-Bots: Risiko aus Bot-Budget + eigenen Trades, Not-Stopp, Hinweis bei Kelly ≤ 0
+  for (const b of run.filter(b => b.kelly && b.kc)) {
+    try {
+      const s = bx.bots[b.id] || (bx.bots[b.id] = {}); const r = makeEngine({ acct: { bal: 0 }, data: {}, notify: () => {} }).kbCalc(b, s.rs || [], s.pnl || 0); s.kr = r;
+      if (r.stop) { if (!bxPaused(bx, cfg, b.id)) { bxPause(bx, b.id, `Not-Stopp: Bot-Guthaben ${kbM(r.bal)} unter ${r.stp} % vom Budget – Budget ändern oder Gewinn/Verlust prüfen`, now); if (s.stopN !== s.trades) { s.stopN = s.trades; ev.push({ title: `🛑 Bybit Demo: ${b.label} Elliott-Bot gestoppt`, body: `Bot-Guthaben ${kbM(r.bal)} unter ${r.stp} % vom Budget ${kbM(r.bud)}`, sym: b.key.slice(8) }); } } }
+      if (r.neg && !s.kNeg) { s.kNeg = 1; ev.push({ title: `🎲 ${b.label}: Kelly ≤ 0`, body: `Der Bot bringt im Schnitt Verlust – er handelt nur noch mit dem Minimum ${r.mn} %. Einstellungen prüfen.`, sym: b.key.slice(8) }); } else if (!r.neg && s.kNeg) s.kNeg = 0;
+    } catch (e) { log(`${b.label}: Kelly – ${e.message}`); }
+  }
   // 2) neue Signale der Bybit-Bots (Code aus der App, nur kurz nach Kerzenschluss der jeweiligen Zeiteinheit)
   const syms = [...new Set(run.map(b => b.key.slice(8)))];
   for (const y of syms) {
@@ -1098,7 +1118,7 @@ async function bxRun(env, opt = {}) {
       const m1 = await klines(code, '1m', 3, pref); if (m1.err) throw new Error(m1.err);
       const lb = m1.bars.filter(b => b.t + 60e3 <= now).pop() || m1.bars[m1.bars.length - 1];
       const tfData = {}; for (const tf of need) { const r = await klines(code, tf, 1000, pref); if (!r.err) tfData[tf] = { bars: r.bars, ts: now, sym: y }; }
-      const copies = bots.map(b => ({ ...JSON.parse(JSON.stringify(b)), st: JSON.parse(JSON.stringify((bx.bots[b.id] || {}).st || {})) }));
+      const copies = bots.map(b => ({ ...JSON.parse(JSON.stringify(b)), st: JSON.parse(JSON.stringify((bx.bots[b.id] || {}).st || {})), kr: b.kelly && b.kc ? (bx.bots[b.id] || {}).kr || null : null }));
       const acct = { bal: equity, fee: BX_FEE, pos: [...bx.pos], ord: [], hist: [], bots: copies };
       const E = makeEngine({ acct, data: {}, notify: () => {} });
       E.S.sym = y; E.S.tf = '1m'; E.S.bars = [{ ...lb }]; E.S.tfData = tfData;
@@ -1393,7 +1413,7 @@ export default {
         const cfg = (await KV.get('bxcfg', 'json')) || { bots: {}, map: {} }; cfg.bots = cfg.bots || {}; cfg.map = cfg.map || {};
         const saveCfg = () => KV.put('bxcfg', JSON.stringify(cfg));
         if (op === 'cfg') { // App meldet ihre Bybit-Bots (ohne Rechenstand)
-          const nb = {}; (b.bots || []).forEach(x => { if (x && x.id != null && x.ex === 'bybit') { const o = cfg.bots[x.id] || {}; nb[x.id] = { id: x.id, type: x.type, key: x.key, label: x.label, ex: 'bybit', state: x.state, tfs: x.tfs, waves: x.waves, dir: x.dir, risk: x.risk, riskUsd: x.riskUsd || 0, lev: x.lev, tp: x.tp, htf: x.htf, dev: x.dev || 0, skipFirst: x.skipFirst, trades: 0, pnl: 0, inv: 0, cyc: 0, t0: x.t0, resumeT: o.resumeT || 0 }; } });
+          const nb = {}; (b.bots || []).forEach(x => { if (x && x.id != null && x.ex === 'bybit') { const o = cfg.bots[x.id] || {}; nb[x.id] = { id: x.id, type: x.type, key: x.key, label: x.label, ex: 'bybit', state: x.state, tfs: x.tfs, waves: x.waves, dir: x.dir, risk: x.risk, riskUsd: x.riskUsd || 0, kelly: !!x.kelly, kc: x.kelly && x.kc ? { budget: +x.kc.budget || 0, warm: +x.kc.warm || .5, min: +x.kc.min || .25, max: +x.kc.max || 2, stop: +x.kc.stop || 50, pnl0: +x.kc.pnl0 || 0, wd: +x.kc.wd || 0 } : null, lev: x.lev, tp: x.tp, htf: x.htf, dev: x.dev || 0, skipFirst: x.skipFirst, trades: 0, pnl: 0, inv: 0, cyc: 0, t0: x.t0, resumeT: o.resumeT || 0 }; } });
           Object.values(cfg.bots).forEach(o => { if (!nb[o.id]) nb[o.id] = { ...o, state: 'stopped' }; });
           cfg.bots = nb; Object.assign(cfg.map, b.map || {}); await saveCfg();
         } else if (op === 'stop') { const o = cfg.bots[b.id]; if (o) { o.state = 'stopped'; await saveCfg(); } }
@@ -1420,7 +1440,7 @@ export default {
         const { bx } = await bxLoad(KV); { const d = await bxDead(KV); bx.pos = bx.pos.filter(q => !(q.id != null && d[q.id])); } const out = { ok: true, acc: env.__live ? 'live' : 'demo', lim: env.__live ? liveLim(cfgN) : null, liveOn: env.__live ? liveOn(env) : null, key: !!(env.BYBIT_DEMO_KEY && env.BYBIT_DEMO_SECRET), ran, kill: cfgN.kill || 0, bots: {}, pos: [], hist: bx.hist.slice(0, 100), err: bx.err.filter(e => !/HTTP 403/.test(e.m)).slice(0, 10), w: bx.w || null, via: BXVIA.eu, day: { eq0: bx.day && bx.day.d === bxDay(Date.now()) ? bx.day.eq0 : null, lim: bxLim(cfgN), lock: bxLocked(cfgN, Date.now()) ? cfgN.lock : null },
           conn: { okT: bx.okT || null, failT: bx.failT || null, failMsg: bx.failMsg || null, down: !!bx.failPushed },
           hand: bx.pos.filter(p => p.kind === 'hand').map(p => ({ id: p.id, mode: p.mode, sym: p.sym, code: p.code, label: p.label, base: p.base, dir: p.dir, type: p.type, filled: !!p.filled, entry: p.entry, sl: p.sl, tps: p.tps.map(t => ({ p: t.pb || t.p, pct: t.pct, hit: !!t.hit })), hits: p.hits || 0, qty: p.qtyNet || p.qty0b || p.qtyAsk, lev: p.levB || null, be: p.be, trail: p.trail, lastPx: p.lastPx || null, t0: p.t0, lcs: p.lcs || [] })) };
-        Object.keys(bx.bots).forEach(id => { out.bots[id] = { ...bx.bots[id], paused: bxPaused(bx, cfg, id) ? bx.bots[id].paused : null }; });
+        Object.keys(bx.bots).forEach(id => { out.bots[id] = { ...bx.bots[id], rs: (bx.bots[id].rs || []).slice(-300), paused: bxPaused(bx, cfg, id) ? bx.bots[id].paused : null }; });
         if (out.key) {
           try {
             const wal = await bxCall(env, 'GET', '/v5/account/wallet-balance', { accountType: 'UNIFIED' }); const a = (wal.list || [])[0] || {}; out.equity = bxNum(a.totalEquity, null); out.avail = bxNum(a.totalAvailableBalance, null);
