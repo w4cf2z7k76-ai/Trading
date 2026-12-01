@@ -379,6 +379,9 @@ html[data-theme=bybit] input[type=range]{accent-color:var(--acc)}html[data-theme
    <input id="tkStake" type="hidden" value="">
    <div class="row" id="rAmt" style="display:none">Betrag <span class="chips" id="tkAmt" style="margin:0"></span></div>
    <div class="row" id="rLev" style="display:none">Hebel <span class="chips" id="tkLev" style="margin:0"></span></div>
+   <div style="font-size:13px;margin:4px 0 2px">Risiko % gerechnet vom</div><div class="seg" id="tkRB" style="margin:0 0 4px"><button data-v="total">Gesamtkapital</button><button data-v="free">Frei</button><button data-v="budget">Budget</button></div>
+   <div class="fld" id="fRBb"><label>Budget $</label><input id="tkRBb" inputmode="decimal"></div>
+   <div class="fld"><label>Kelly max. %</label><input id="tkKcap" inputmode="decimal"></div>
    <label class="row"><input type="checkbox" id="tkBE" checked> Break-even nach TP 1</label>
    <div class="row">Trailing-Stop <select id="tkTrail"><option value="0">aus</option><option value=".5">0,5 %</option><option value="1">1 %</option><option value="2">2 %</option><option value="3">3 %</option><option value="5">5 %</option></select></div>
    <div class="row">Trailing-TP <select id="tkTTP"><option value="0">aus</option><option value=".5">0,5 %</option><option value="1">1 %</option><option value="2">2 %</option><option value="3">3 %</option></select></div>
@@ -1565,10 +1568,10 @@ const avail=()=>AC.bal-used();
 const liqPrice=(dir,entry,lev)=>entry*(1-dir*(1/lev-.005));
 function sizeOf(o,price){
  if(fin(o.qin)&&o.qin>0&&price>0){const qty=o.qu==='coin'?o.qin:o.qin/price,notional=qty*price,dist=fin(o.sl)?Math.abs(price-o.sl):null;return{qty,margin:o.mode==='spot'?notional:notional/o.lev,notional,risk$:dist!=null?qty*dist:notional}}
- if(o.mode==='spot'&&fin(o.sl)&&o.sl<price&&!(fin(o.stake)&&o.stake>0)){const B=TKB(),r$=B.bal*o.riskPct/100,q0=r$/(price-o.sl),notional=Math.max(0,Math.min(q0*price,B.av)),qty=notional/price;return{qty,margin:notional,notional,risk$:qty*(price-o.sl),capped:q0*price>B.av}}
+ if(o.mode==='spot'&&fin(o.sl)&&o.sl<price&&!(fin(o.stake)&&o.stake>0)){const B=TKB(),r$=rBase()*o.riskPct/100,q0=r$/(price-o.sl),notional=Math.max(0,Math.min(q0*price,B.av)),qty=notional/price;return{qty,margin:notional,notional,risk$:qty*(price-o.sl),capped:q0*price>B.av}}
  if(o.mode==='spot'){const notional=Math.max(0,Math.min(fin(o.stake)&&o.stake>0?o.stake:AC.bal*o.amtPct/100,avail()));const qty=notional/price;return{qty,margin:notional,notional,risk$:fin(o.sl)?qty*Math.abs(price-o.sl):notional}}
  const dist=Math.abs(price-o.sl);if(fin(o.stake)&&o.stake>0){const notional=o.stake*o.lev,qty=notional/price;return{qty,margin:o.stake,notional,risk$:qty*dist}}
- const qty=AC.bal*o.riskPct/100/dist,notional=qty*price;return{qty,margin:notional/o.lev,notional,risk$:qty*dist}}
+ const qty=rBase()*o.riskPct/100/dist,notional=qty*price;return{qty,margin:notional/o.lev,notional,risk$:qty*dist}}
 function openPos(o,price){
  if(o.mode!=='spot'&&!fin(o.sl))return null;
  if(fin(o.sl)&&o.dir*(price-o.sl)<=0)return null;
@@ -3266,15 +3269,17 @@ function segSet(id,v){$(id).querySelectorAll('button').forEach(b=>{const on=b.da
 function tkPlace(){const inP=S.tab==='spot'||S.tab==='fut',box=$('#tkBox');if(inP){if(box.parentNode!==$('#tkHost'))$('#tkHost').appendChild(box)}else if(box.parentNode!==$('#mTrade'))$('#mTrade').appendChild(box);return inP}
 function chipRow(id,vals,cur,fmtf,set){$(id).innerHTML=vals.map(v=>`<button data-c="${v}" class="${v===cur?'on':''}">${fmtf(v)}</button>`).join('');$(id).querySelectorAll('button').forEach(b=>b.onclick=()=>{const v=b.dataset.c;set(isNaN(+v)?v:+v);tkOpen(true)})}
 // Risiko-/Einsatz-Knöpfe: Beträge vom Konto, das oben eingestellt ist (App-Demo oder Bybit Demo)
+const RB=Object.assign({base:'total',budget:10000,cap:2},store('wdesk_rb')||{});const rbSave=()=>store('wdesk_rb',RB);
+function rBase(){const B=TKB();return RB.base==='free'?B.av:RB.base==='budget'?Math.min(Math.max(0,+RB.budget||0),B.bal):B.bal}
 function TKB(){return BYm()&&BXS&&BXS.equity!=null?{bal:BXS.equity,av:BXS.avail!=null?BXS.avail:BXS.equity}:{bal:AC.bal,av:avail()}}
-function tkChips(){if(!$('#tkRisk'))return;chipRow('#tkRisk',[.5,1,2,3],TK.risk,v=>`${ff(v)} %<br><small>${money(TKB().bal*v/100).replace(',00','').replace(/,\d\d$/,'')}</small>`,v=>{TK.risk=v;$('#tkStake').value='';$('#tkQty').value='';TK.pct=0});chipRow('#tkAmt',[10,25,50,100],TK.amt,v=>`${v} %<br><small>${money(Math.min(TKB().bal*v/100,TKB().av)).replace(',00','')}</small>`,v=>{TK.amt=v;$('#tkStake').value=''});chipRow('#tkLev',[1,3,5,10,20,50,100],TK.lev,v=>v+'×',v=>TK.lev=v);chipRow('#tkStrat',['–',...STRATS],TK.strat||'–',v=>v,v=>{TK.strat=v==='–'?null:v;stratApply(v)});}
+function tkChips(){if(!$('#tkRisk'))return;chipRow('#tkRisk',[.5,1,2,3],TK.risk,v=>`${ff(v)} %<br><small>${money(rBase()*v/100).replace(',00','').replace(/,\d\d$/,'')}</small>`,v=>{TK.risk=v;$('#tkStake').value='';$('#tkQty').value='';TK.pct=0});chipRow('#tkAmt',[10,25,50,100],TK.amt,v=>`${v} %<br><small>${money(Math.min(TKB().bal*v/100,TKB().av)).replace(',00','')}</small>`,v=>{TK.amt=v;$('#tkStake').value=''});chipRow('#tkLev',[1,3,5,10,20,50,100],TK.lev,v=>v+'×',v=>TK.lev=v);chipRow('#tkStrat',['–',...STRATS],TK.strat||'–',v=>v,v=>{TK.strat=v==='–'?null:v;stratApply(v)});}
 function tkOpen(keep){const inP=tkPlace();const symK=(S.custom||S.sym)+'|'+TK.mode;if(TK.symK!==symK){keep=false;TK.symK=symK;TK.tpl=null}
  if(!keep){TKV=null;['tkPrice','tkSL','tkTP1','tkTP2','tkTP3'].forEach(i=>$('#'+i).value='');$('#tkPrice').value=nstr(lastP())}
  if(!$('#tkPrice').value&&TK.type!=='trail')$('#tkPrice').value=nstr(lastP());if(TK.mode==='spot')TK.dir=1;
  $('#tkSym').textContent=(S.custom||S.sym)+(isRp()?' · Replay':S.src==='binance'?' · Live':' · Demo');
  $('#tkTitle').firstChild.textContent=inP?(TK.mode==='spot'?'🪙 Spot ':'📈 Futures '):'💼 Neue Order ';
  tkChips();if(BYm()&&(!BXS||Date.now()-BXS.t>20000))bxRefresh(true);
- segSet('#tkMode',TK.mode);segSet('#tkDir',TK.dir);segSet('#tkType',TK.type);if(!keep){TK.pct=0;$('#tkQty').value='';TK.oc='open';TK.tpl=null}tplFill();tkUpd();if(!inP)$('#mTrade').classList.add('open');setTimeout(tkOBStart,50)}
+ segSet('#tkMode',TK.mode);segSet('#tkDir',TK.dir);segSet('#tkType',TK.type);if(!keep){TK.pct=0;$('#tkQty').value='';TK.oc='open';TK.tpl=null}tplFill();segSet('#tkRB',RB.base);$('#fRBb').style.display=RB.base==='budget'?'flex':'none';$('#tkRBb').value=ff(RB.budget);$('#tkKcap').value=ff(RB.cap);tkUpd();if(!inP)$('#mTrade').classList.add('open');setTimeout(tkOBStart,50)}
 function tkRead(){const tps=[1,2,3].map(k=>({p:num($('#tkTP'+k).value),pct:num($('#tkTP'+k+'p').value)||0})).filter(t=>fin(t.p));
  return{mode:TK.mode,dir:TK.mode==='spot'?1:TK.dir,type:TK.type,price:TK.type==='market'?lastP():num($('#tkPrice').value),sl:num($('#tkSL').value),tps,be:$('#tkBE').checked,trail:+$('#tkTrail').value,ttp:+$('#tkTTP').value,csl:$('#tkCSL').checked,tpct:num($('#tkTpct').value),stake:null,riskPct:TK.risk,lev:TK.lev,amtPct:TK.amt,strat:TK.strat||null,qin:num($('#tkQty').value),qu:TK.qu,po:TK.po&&TK.type==='limit',tif:TK.tif,trig:TK.trig}}
 function tkRef(o){return o.type==='market'?lastP():o.type==='trail'?(fin(o.price)?o.price:lastP()):o.price}
@@ -3290,7 +3295,7 @@ function tkCheck(o){{const gm=guardMsg();if(gm)return gm}const L=o.dir>0;
  const z=sizeOf(o,ref);if(!(z.qty>0))return'Kein freies Guthaben';if(z.margin>avail()+1e-6)return o.mode==='spot'?'Nicht genug Guthaben':'Nicht genug Margin – Hebel erhöhen oder Risiko senken';return''}
 function tkUpd(){return BYm()&&BXS&&BXS.equity!=null?bxWith(tkUpd0):tkUpd0()}
 function tkUpd0(){const inP=S.tab==='spot'||S.tab==='fut',o=tkRead(),sp=o.mode==='spot';try{tkConfUpd();tkKellyUpd()}catch(_){}
- $('#tkMode').style.display=inP?'none':'flex';$('#rRisk').style.display=TK.oc==='close'?'none':'block';{const rr=$('#rRisk');rr.classList.toggle('nosl',sp&&!fin(num($('#tkSL').value)));const lb=rr.querySelector('.mut');if(lb)lb.innerHTML=sp&&!fin(num($('#tkSL').value))?'Für Größe nach <b>Risiko</b> einen Stop eintragen':'oder Größe nach <b>Risiko bis Stop</b>:'}try{tkUI(o)}catch(e){console.error(e)}if(TK.oc==='close')return;$('#tkRisk').style.opacity=(!sp&&fin(o.stake)&&o.stake>0)?.4:1;$('#tkAmt').style.opacity=(sp&&fin(o.stake)&&o.stake>0)?.4:1;
+ $('#tkMode').style.display=inP?'none':'flex';$('#rRisk').style.display=TK.oc==='close'?'none':'block';{const rr=$('#rRisk');rr.classList.toggle('nosl',sp&&!fin(num($('#tkSL').value)));const lb=rr.querySelector('.mut');if(lb)lb.innerHTML=sp&&!fin(num($('#tkSL').value))?'Für Größe nach <b>Risiko</b> einen Stop eintragen':`oder nach <b>Risiko bis Stop</b> · von ${RB.base==='free'?'frei':RB.base==='budget'?'Budget':'Gesamt'} ${money(rBase()).replace(/,\d\d$/,'')}:`}try{tkUI(o)}catch(e){console.error(e)}if(TK.oc==='close')return;$('#tkRisk').style.opacity=(!sp&&fin(o.stake)&&o.stake>0)?.4:1;$('#tkAmt').style.opacity=(sp&&fin(o.stake)&&o.stake>0)?.4:1;
  $('#fLimit').style.display=o.type==='market'?'none':'flex';$('#lLimit').textContent={limit:'Limit-Preis',stop:'Auslöser',trail:'Aktivierung'}[o.type]||'';$('#tkPrice').placeholder=o.type==='trail'?'Aktivierung (leer = sofort)':({limit:'Limit-Preis',stop:'Auslöser-Preis'}[o.type]||'');
  $('#fTpct').style.display=o.type==='trail'?'flex':'none';$('#lSL').textContent=sp?'Stop (opt.)':'Stop-Loss';$('#tkSL').placeholder=sp?'Stop (optional)':'Stop-Loss (Pflicht)';
  $('#tkSend').textContent=sp?(o.type==='market'?'Jetzt kaufen':'Kauf-Order setzen'):(o.dir>0?'Long ':'Short ')+(o.type==='market'?'eröffnen':'Order setzen');
@@ -3397,15 +3402,25 @@ function tkConfUpd(){const el=$('#tkConf');if(!el)return;const o=tkRead(),e=o.ty
  try{el.innerHTML=conflHTML(confl(S.bars,o.dir,e))}catch(_){el.innerHTML=''}}
 
 /* ---------- Kelly aus dem Trade-Tagebuch ---------- */
-function kellyOf(list){const a=list.filter(t=>!t.replay&&isFinite(t.R));const n=a.length;if(!n)return{n:0};const win=a.filter(t=>t.R>0),los=a.filter(t=>t.R<=0);
- const W=win.length/n,aw=win.length?win.reduce((s,t)=>s+t.R,0)/win.length:0,al=los.length?Math.abs(los.reduce((s,t)=>s+t.R,0)/los.length):0;
- const R=al>0?aw/al:(aw>0?9:0),k=R>0?W-(1-W)/R:-1,half=k/2,sug=clamp(half*100,0,2);return{n,W,R,k,half,sug,ok:n>=20,firm:n>=50}}
-function kellyFor(strat){const L=AC.hist.filter(t=>!t.replay);const own=strat?L.filter(t=>(t.bot?'Elliott-Bot':(t.strat||'Manuell'))===strat):[];const K=kellyOf(own);if(K.ok)return Object.assign(K,{src:strat});return Object.assign(kellyOf(L),{src:'alle Trades'})}
+function kellyOf(list){const a=list.filter(t=>!t.replay&&isFinite(t.R)).sort((x,y)=>(x.t1||0)-(y.t1||0));const n=a.length;if(!n)return{n:0};
+ // neuere Trades zählen mehr: Gewicht halbiert sich alle 50 Trades zurück
+ const wt=a.map((_,i)=>Math.pow(.5,(n-1-i)/50)),sw=wt.reduce((x,y)=>x+y,0);let ww=0,swR=0,slR=0,wl=0;a.forEach((t,i)=>{if(t.R>0){ww+=wt[i];swR+=wt[i]*t.R}else{wl+=wt[i];slR+=wt[i]*Math.abs(t.R)}});
+ const W=ww/sw,aw=ww?swR/ww:0,al=wl?slR/wl:0,R=al>0?aw/al:(aw>0?9:0),k=R>0?W-(1-W)/R:-1,shr=n/(n+30),half=k/2,adj=half*shr,cap=clamp(+RB.cap||2,.1,5),sug=clamp(adj*100,0,cap);
+ return{n,W,R,aw,al,k,half,shr,adj,cap,sug,capped:adj*100>cap,ok:n>=20,firm:n>=50}}
+function kellyFor(strat){const acc=BYm()?exAcc():'app',L=AC.hist.filter(t=>!t.replay&&(acc==='app'?!t.ex:t.ex===acc)&&((t.mode||'fut')==='spot')===(TK.mode==='spot'));const own=strat?L.filter(t=>(t.bot?'Elliott-Bot':(t.strat||'Manuell'))===strat):[];const K=kellyOf(own);if(K.ok)return Object.assign(K,{src:strat});return Object.assign(kellyOf(L),{src:'alle '+(TK.mode==='spot'?'Spot':'Futures')+'-Trades'})}
 function tkKellyUpd(){const el=$('#tkKelly');if(!el)return;const K=kellyFor(TK.strat);
  if(!K.ok){el.innerHTML=`<small class="mut" style="margin-left:4px">Kelly ab 20 Trades (${K.n||0})</small>`;return}
  if(K.k<=0){el.innerHTML=`<small class="bad" style="margin-left:4px">Kelly ≤ 0 – ${K.src} bringt im Schnitt Verlust</small>`;return}
- el.innerHTML=`<button id="tkKb" style="margin-left:4px" title="½ Kelly aus ${K.src}, max. 2 %">Kelly ${ff(K.sug.toFixed(2))} %<br><small>${K.firm?'':'vorläufig · '}${K.src}</small></button>`;
- $('#tkKb').onclick=()=>{TK.risk=+K.sug.toFixed(2);$('#tkStake').value='';$('#tkQty').value='';TK.pct=0;tkOpen(true);toast(`Risiko ${ff(TK.risk)} % (½ Kelly, gedeckelt bei 2 %)`)}}
+ el.innerHTML=`<div style="display:flex;gap:4px"><button id="tkKb" style="flex:1" title="½ Kelly aus ${K.src}">Kelly ${ff(K.sug.toFixed(2))} %<br><small>${K.firm?'':'vorläufig · '}${K.src}</small></button><button id="tkKi" style="flex:none;width:34px" aria-label="Kelly-Details">ⓘ</button></div>`;
+ $('#tkKb').onclick=()=>{TK.risk=+K.sug.toFixed(2);$('#tkStake').value='';$('#tkQty').value='';TK.pct=0;tkOpen(true);toast(`Risiko ${ff(TK.risk)} % (½ Kelly${K.capped?', gedeckelt bei '+ff(K.cap)+' %':''})`)};
+ $('#tkKi').onclick=()=>kellyInfo(K)}
+function kellyInfo(K){let m=$('#mKI');if(!m){m=document.createElement('div');m.className='modal';m.id='mKI';m.style.zIndex=12;m.innerHTML='<div class="box" style="width:min(94%,400px)"><h3>🎲 So rechnet Kelly</h3><div id="kiOut"></div><div class="row"><button data-close class="on">OK</button></div></div>';document.body.appendChild(m);m.addEventListener('click',e=>{if(e.target===m||e.target.hasAttribute('data-close'))m.classList.remove('open')})}
+ const r=(a,b,c)=>`<tr><td>${a}</td><td style="text-align:right"><b class="${c||''}">${b}</b></td></tr>`;
+ $('#kiOut').innerHTML=`<div class="mut" style="font-size:12px;margin-bottom:6px">Grundlage: ${K.src} · ${BYm()?(isLvT()?'Bybit LIVE':'Bybit-Demo'):'App-Demo'} · neuere Trades zählen mehr</div><table style="width:100%;font-size:13px">
+  ${r('Trades',K.n)}${r('Trefferquote (W)',pct(K.W))}${r('Ø Gewinn',fR(K.aw),'ok')}${r('Ø Verlust',fR(-K.al),'bad')}${r('Verhältnis R = Gewinn/Verlust',ff(K.R.toFixed(2)))}
+  ${r('Voller Kelly = W − (1−W)/R',ff((K.k*100).toFixed(2))+' %')}${r('½ Kelly',ff((K.half*100).toFixed(2))+' %')}${r(`Abschlag für ${K.n} Trades (× ${ff(K.shr.toFixed(2))})`,ff((K.adj*100).toFixed(2))+' %')}${r('Deine Obergrenze',ff(K.cap)+' %')}
+  ${r('→ Vorschlag',ff(K.sug.toFixed(2))+' %','ok')}</table><div class="mut" style="font-size:11px;margin-top:6px">Der Abschlag ist umso größer, je weniger Trades da sind (n ÷ (n+30)). Obergrenze und Kapital-Basis stellst du unter ⚙️ Erweitert ein.</div>`;
+ m.classList.add('open')}
 function kellyHTML(){const m={};AC.hist.filter(t=>!t.replay).forEach(t=>{const k=t.bot?'Elliott-Bot':(t.strat||'Manuell');(m[k]||(m[k]=[])).push(t)});
  const rows=[['Alle Trades',kellyOf(AC.hist)],...Object.entries(m).map(([k,a])=>[k,kellyOf(a)])];
  let h=`<div class="card"><h4><span>🎲 Kelly – sinnvolles Risiko pro Trade</span></h4><table style="width:100%;font-size:13px"><tr class="mut"><td></td><td style="text-align:right">Trades</td><td style="text-align:right">Treffer</td><td style="text-align:right">R</td><td style="text-align:right">Kelly</td><td style="text-align:right">Vorschlag</td></tr>`;
@@ -3918,6 +3933,7 @@ $('#tkQty').addEventListener('input',()=>{TK.pct=0});
 $('#tkQU').onclick=()=>{const o=tkRead(),ref=tkRef(o),v=num($('#tkQty').value);TK.qu=TK.qu==='coin'?'usdt':'coin';tkSave();if(fin(v)&&v>0&&fin(ref))$('#tkQty').value=TK.qu==='coin'?String(+(v/ref).toPrecision(5)):String(Math.floor(v*ref*100)/100);tkUpd()};
 $('#tkPO').onchange=e=>{TK.po=e.target.checked};$('#tkTIF').oninput=$('#tkTIF').onchange=e=>{TK.tif=e.target.value;tkSave()};$('#tkTrig').oninput=$('#tkTrig').onchange=e=>{TK.trig=e.target.value;tkSave()};$('#tkPO').oninput=e=>{TK.po=e.target.checked};
 document.querySelectorAll('[data-pm]').forEach(b=>b.onclick=()=>{const[id,d]=b.dataset.pm.split(':'),el=$('#'+id),t=tkTick(),v=num(el.value);el.value=nstr(tkRound((fin(v)?v:lastP())+(+d)*t,t));tkUpd()});
+$('#tkRB').onclick=e=>{const b=e.target.closest('[data-v]');if(!b)return;RB.base=b.dataset.v;rbSave();segSet('#tkRB',RB.base);$('#fRBb').style.display=RB.base==='budget'?'flex':'none';tkChips();tkUpd()};$('#tkRBb').addEventListener('change',()=>{const v=num($('#tkRBb').value);if(fin(v)&&v>0){RB.budget=v;rbSave();tkChips();tkUpd()}});$('#tkKcap').addEventListener('change',()=>{const v=num($('#tkKcap').value);if(fin(v)&&v>0){RB.cap=Math.min(5,v);rbSave();tkUpd();try{tkKellyUpd()}catch(_){}}});
 $('#tkGoL').onclick=()=>tkGo(1);$('#tkGoS').onclick=()=>tkGo(-1);
 $('#tkTpl').onchange=e=>{const t=TPL[+e.target.value];if(e.target.value===''){TK.tpl=null;return}tplApply(t,TK.dir);if(TK.tpl)toast('Vorlage „'+t.n+'“ geladen')};
 $('#tkTplS').onclick=()=>{const n=(prompt('Name der Vorlage (gleicher Name = überschreiben):',TK.tpl||'')||'').trim();if(!n)return;const t=tplFromForm(n),i=TPL.findIndex(x=>x.n===n);if(i>=0)TPL[i]=t;else TPL.push(t);TK.tpl=n;tplSave();tplFill();toast('Vorlage „'+n+'“ gespeichert'+(t.sl?'':' (ohne Stop – trag einen Stop ein, damit Abstände mitgespeichert werden)'))};
