@@ -3951,9 +3951,13 @@ function drawHeat(a,b){const H=heatData();if(!H||b<a)return;const last=S.bars.le
  const pr=clamp(Math.floor((px-H.lo)/st),0,H.R-1);let up=0,dn=0;for(let r=pr+1;r<H.R;r++)up+=s[r];for(let r=pr;r>=0;r--)dn+=s[r];const tot=Math.max(up,dn)||1;
  ctx.strokeStyle='rgba(255,255,255,.9)';ctx.lineWidth=1.6;ctx.beginPath();ctx.moveTo(PW-2,yOf(px));let cu=0;for(let r=pr+1;r<=r1;r++){cu+=s[r];ctx.lineTo(PW-2-cu/tot*(pf-10),yOf(H.lo+(r+.5)*st))}ctx.stroke();
  ctx.beginPath();ctx.moveTo(PW-2,yOf(px));cu=0;for(let r=pr;r>=r0;r--){cu+=s[r];ctx.lineTo(PW-2-cu/tot*(pf-10),yOf(H.lo+(r+.5)*st))}ctx.stroke();
- const sh=up/((up+dn)||1);ctx.font='bold 11px system-ui,sans-serif';ctx.textAlign='left';ctx.textBaseline='top';ctx.fillStyle='#4ade80';ctx.fillText('Shorts ↑ '+Math.round(sh*100)+' %',x0+4,28);if(H.oi)ctx.fillText('≈ '+usd(up),x0+4,42);
- ctx.textBaseline='bottom';ctx.fillStyle='#f87171';ctx.fillText('Longs ↓ '+Math.round((1-sh)*100)+' %',x0+4,PH-4);if(H.oi)ctx.fillText('≈ '+usd(dn),x0+4,PH-18);
- ctx.font='9px system-ui,sans-serif';ctx.fillStyle='#8b949e';ctx.textBaseline='top';ctx.fillText('offene Liq.-Cluster',x0+4,H.oi?58:42)}
+ const sh=up/((up+dn)||1);
+ // Beschriftung in einem dunklen Kasten, unter der Kurszeile, Schrift passt sich der Spaltenbreite an
+ const bw=Math.max(40,pf-6),fit=(t,max,min,bold)=>{let f=max;do{ctx.font=(bold?'bold ':'')+f+'px system-ui,sans-serif';if(ctx.measureText(t).width<=bw-8)break;f-=.5}while(f>min);return f};
+ const box=(lines,y,bottom)=>{const fs=lines.map(l=>fit(l[0],l[2]||11,7,l[3]!==false)),h=fs.reduce((a,f)=>a+f+3,0)+5,yy=bottom?y-h:y;ctx.fillStyle='rgba(10,12,16,.78)';ctx.fillRect(x0+1,yy,bw+2,h);let cy=yy+3;ctx.textAlign='left';ctx.textBaseline='top';
+  lines.forEach((l,i)=>{ctx.font=(l[3]!==false?'bold ':'')+fs[i]+'px system-ui,sans-serif';ctx.fillStyle=l[1];ctx.fillText(l[0],x0+5,cy);cy+=fs[i]+3})};
+ box([['Shorts ↑ '+Math.round(sh*100)+' %','#4ade80'],...(H.oi?[['≈ '+usd(up),'#4ade80']]:[]),['Liq.-Cluster','#8b949e',9,false]],50);
+ box([...(H.oi?[['≈ '+usd(dn),'#f87171']]:[]),['Longs ↓ '+Math.round((1-sh)*100)+' %','#f87171']],PH-4,true)}
 function heatRange(days){HM.range=days;store('wdesk_hm',HM);const last=S.bars.length-1;const n=days?Math.min(last,Math.round(days*864e5/S.tfms)):last;const pfPx=Math.min(92,PW*.24);
  S.bw=Math.max(.4,(PW-pfPx-8)/(n+1));S.end=last+(pfPx+8)/S.bw;S.yShift=0;S.yZoom=1;if(S.tab==='heat')renderHeat();req()}
 function renderHeat(){$('#hLev').innerHTML=[5,10,25,50,100].map(v=>`<button data-l="${v}" class="${HM.levs.includes(v)?'on':''}">${v}×</button>`).join('');
