@@ -3850,12 +3850,15 @@ function heatData(){const B=S.bars;if(B.length<5)return null;const O=S.oi&&S.oi.
   snaps[i]=act.slice()});
  return S.heatC={k,lo,hi,R,step,snaps,oi:nOI>0,nOI,names:O?O.ex.map(e=>e.name):[]}}
 /* echte Open-Interest- und Long/Short-Daten: Binance, Bybit, OKX */
-const EXN={binance:'Binance',bybit:'Bybit',okx:'OKX'};
-const exSel=()=>HM.ex==='all'?['binance','bybit','okx']:[HM.ex||'binance'];
+const EXN={binance:'Binance',bybit:'Bybit',okx:'OKX',gate:'Gate.io'};
+const exSel=()=>HM.ex==='all'?['binance','bybit','okx','gate']:[HM.ex||'binance'];
+const LQG={};/* Gate.io: vergangene Liquidationen je Kerze → Punkte in der Heatmap */
 const oiKey=()=>pkey()+'|'+curTf()+'|'+(HM.ex||'binance');
 const COIN=()=>BIN[S.sym].replace('USDT','');
 const CTVAL={BTC:.01,ETH:.1,SOL:1,XRP:100,BNB:.01,DOGE:1000};
-async function okxCt(c){if(CTVAL[c]||CTVAL[c]===0)return CTVAL[c];try{const j=await getJ(`https://www.okx.com/api/v5/public/instruments?instType=SWAP&instId=${c}-USDT-SWAP`);const v=j&&j.data&&j.data[0]&&+j.data[0].ctVal;CTVAL[c]=v>0?v:0}catch(e){CTVAL[c]=0}return CTVAL[c]}
+async function okxCt(c){if(CTVAL[c]||CTVAL[c]===0)return CTVAL[c];try{const j=await pxJ(`https://www.okx.com/api/v5/public/instruments?instType=SWAP&instId=${c}-USDT-SWAP`);const v=j&&j.data&&j.data[0]&&+j.data[0].ctVal;CTVAL[c]=v>0?v:0}catch(e){CTVAL[c]=0}return CTVAL[c]}
+/* öffentliche Börsendaten, die direkte Abrufe aus der Web-App blockieren (OKX, Gate.io) → über den eigenen Server holen, sonst direkt versuchen */
+async function pxJ(u){if(LIVE.url&&lvTokOK()){try{return await lvApi('/px?u='+encodeURIComponent(u))}catch(e){if(e.code!=='bad'&&!/404|nicht gefunden/i.test(e.message))throw e}}return getJ(u)}
 async function getJ(u){const ctl=new AbortController(),to=setTimeout(()=>ctl.abort(),10000);try{const r=await fetch(u,{signal:ctl.signal});if(!r.ok)throw new Error('HTTP '+r.status);return await r.json()}finally{clearTimeout(to)}}
 const OIF={
  binance:async(sym,tf)=>{const per={'1m':'5m','5m':'5m','15m':'15m','1h':'1h','4h':'4h','1D':'1d'}[tf];const [oi,ls]=await Promise.all([getJ(`https://fapi.binance.com/futures/data/openInterestHist?symbol=${sym}&period=${per}&limit=500`),getJ(`https://fapi.binance.com/futures/data/globalLongShortAccountRatio?symbol=${sym}&period=${per}&limit=500`).catch(()=>[])]);
@@ -3865,9 +3868,15 @@ const OIF={
   const lj=await getJ(`https://api.bybit.com/v5/market/account-ratio?category=linear&symbol=${sym}&period=${per}&limit=500`).catch(()=>null);
   if(!list.length)throw new Error('keine Daten');return{coin:true,oi:list.map(x=>({t:+x.timestamp,v:+x.openInterest})),ls:(lj&&lj.result&&lj.result.list||[]).map(x=>({t:+x.timestamp,l:+x.buyRatio}))}},
  okx:async(sym,tf)=>{const per={'1m':'5m','5m':'5m','15m':'15m','1h':'1H','4h':'4H','1D':'1D'}[tf],inst=COIN()+'-USDT-SWAP';
-  const [oj,lj]=await Promise.all([getJ(`https://www.okx.com/api/v5/rubik/stat/contracts/open-interest-history?instId=${inst}&period=${per}&limit=500`),getJ(`https://www.okx.com/api/v5/rubik/stat/contracts/long-short-account-ratio-contract?instId=${inst}&period=${per}&limit=500`).catch(()=>null)]);
+  const [oj,lj]=await Promise.all([pxJ(`https://www.okx.com/api/v5/rubik/stat/contracts/open-interest-history?instId=${inst}&period=${per}&limit=500`),pxJ(`https://www.okx.com/api/v5/rubik/stat/contracts/long-short-account-ratio-contract?instId=${inst}&period=${per}&limit=500`).catch(()=>null)]);
   const d=oj&&oj.data;if(!Array.isArray(d)||!d.length)throw new Error(oj&&oj.msg||'keine Daten');
-  return{oi:d.map(x=>({t:+x[0],v:+x[3]})),ls:(lj&&Array.isArray(lj.data)?lj.data:[]).map(x=>{const r=+x[1];return{t:+x[0],l:r/(1+r)}})}}};
+  return{oi:d.map(x=>({t:+x[0],v:+x[3]})),ls:(lj&&Array.isArray(lj.data)?lj.data:[]).map(x=>{const r=+x[1];return{t:+x[0],l:r/(1+r)}})}},
+ gate:async(sym,tf)=>{const per={'1m':'5m','5m':'5m','15m':'15m','1h':'1h','4h':'4h','1D':'1d'}[tf]||'1h',c=COIN()+'_USDT';
+  const U=n=>`https://api.gateio.ws/api/v4/futures/usdt/contract_stats?contract=${c}&interval=${per}&limit=${n}`;let j=await pxJ(U(1000)).catch(()=>null);if(!Array.isArray(j))j=await pxJ(U(100));
+  if(!Array.isArray(j)||!j.length)throw new Error(j&&(j.message||j.label)?String(j.message||j.label):'keine Daten');
+  const L=j.map(x=>({t:(+x.time)*1000,oi:+x.open_interest_usd,r:+x.lsr_account,lu:+x.long_liq_usd||0,su:+x.short_liq_usd||0,mp:+x.mark_price||0})).filter(x=>x.t>0).sort((a,b)=>a.t-b.t);
+  LQG[sym+'|'+tf]=L.filter(x=>x.lu+x.su>0&&x.mp>0).map(x=>[x.t,x.lu,x.su,x.mp*(x.lu+x.su),1,8]);
+  return{oi:L.filter(x=>x.oi>0).map(x=>({t:x.t,v:x.oi})),ls:L.filter(x=>x.r>0).map(x=>({t:x.t,l:x.r/(1+x.r)}))}}};
 async function loadOI(){if(S.src!=='binance'||S.full||!BIN[S.sym]||S.custom)return;const key=oiKey(),sym=BIN[S.sym],tf=S.tf,sel=exSel();
  const res=await Promise.all(sel.map(e=>OIF[e](sym,tf).then(r=>({name:EXN[e],...r,oi:r.oi.sort((a,b)=>a.t-b.t),ls:r.ls.sort((a,b)=>a.t-b.t)})).catch(err=>({name:EXN[e],err:String(err&&err.message||err)}))));
  if(key!==oiKey())return;const ok=res.filter(r=>!r.err);S.oiFail=res.filter(r=>r.err).map(r=>r.name+': '+r.err);
@@ -3897,10 +3906,11 @@ function drawLQ(a,b,opt){opt=opt||{};LQH=[];const B=S.bars,ms=S.tfms||0,code=!S.
  const xT=t=>{const i=barIdxAt(t);if(i<0)return xOf(0)-S.bw/2;return xOf(i+Math.min(1,(t-B[i].t)/ms))-S.bw/2};
  if(!opt.heat)gaps.forEach(([g0,g1])=>{const x0=Math.max(0,xT(g0)),x1=Math.min(PW,xT(g1));if(x1-x0<2)return;ctx.fillStyle='rgba(139,148,158,.05)';ctx.fillRect(x0,0,x1-x0,PH);ctx.strokeStyle='rgba(139,148,158,.35)';ctx.lineWidth=1;ctx.beginPath();for(let x=x0-6;x<x1;x+=6){ctx.moveTo(Math.max(x0,x),PH-2);ctx.lineTo(Math.min(x1,x+6),PH-8)}ctx.stroke()});
  // pro Kerze zusammenfassen
- const M=new Map();for(const r of A){if(r[0]<t0-ms||r[0]>t1)continue;const i=barIdxAt(r[0]);if(i<a-1||i>b+1)continue;let o=M.get(i);if(!o){o={i,lv:0,sv:0,lp:0,sp:0,n:0,ex:0,t:B[i].t};M.set(i,o)}o.lv+=r[1];o.sv+=r[2];const pp=r[3]/(r[1]+r[2]||1);o.lp+=pp*r[1];o.sp+=pp*r[2];o.n+=r[4];o.ex|=r[5]}
+ const G=opt.heat&&(HM.ex==='gate'||HM.ex==='all')?(LQG[code+'|'+curTf()]||[]):[],AA=G.length?A.concat(G):A;
+ const M=new Map();for(const r of AA){if(r[0]<t0-ms||r[0]>t1)continue;const i=barIdxAt(r[0]);if(i<a-1||i>b+1)continue;let o=M.get(i);if(!o){o={i,lv:0,sv:0,lp:0,sp:0,n:0,ex:0,t:B[i].t};M.set(i,o)}o.lv+=r[1];o.sv+=r[2];const pp=r[3]/(r[1]+r[2]||1);o.lp+=pp*r[1];o.sp+=pp*r[2];o.n+=r[4];o.ex|=r[5]}
  const mn=opt.mn||OV2.lqMin||10000;ctx.font='bold 9px system-ui,sans-serif';ctx.textAlign='center';
  M.forEach(o=>{const x=xOf(o.i);[[o.lv,o.lp/(o.lv||1),'239,83,80'],[o.sv,o.sp/(o.sv||1),'38,166,154']].forEach(([v,p,col])=>{if(v<mn)return;const y=yOf(p);if(y<0||y>PH)return;const r=Math.max(3,Math.min(16,3*Math.sqrt(v/mn)));ctx.fillStyle=`rgba(${col},.55)`;ctx.strokeStyle=`rgba(${col},.95)`;ctx.lineWidth=1;ctx.beginPath();ctx.arc(x,y,r,0,7);ctx.fill();ctx.stroke();
-   if(v>=250000){const tx=usd(v),tw=ctx.measureText(tx).width+6,cx=clamp(x,tw/2+2,PW-tw/2-2),ty=y-r-3;ctx.fillStyle='rgba(13,17,23,.8)';ctx.fillRect(cx-tw/2,ty-11,tw,12);ctx.fillStyle=`rgba(${col},1)`;ctx.textBaseline='alphabetic';ctx.fillText(tx,cx,ty-1)}LQH.push({x,y,r,t:o.t,lv:o.lv,sv:o.sv,n:o.n,ex:[o.ex&1?'Bybit':'',o.ex&2?'Binance':'',o.ex&4?'OKX':''].filter(Boolean).join(', ')})})});
+   if(v>=250000){const tx=usd(v),tw=ctx.measureText(tx).width+6,cx=clamp(x,tw/2+2,PW-tw/2-2),ty=y-r-3;ctx.fillStyle='rgba(13,17,23,.8)';ctx.fillRect(cx-tw/2,ty-11,tw,12);ctx.fillStyle=`rgba(${col},1)`;ctx.textBaseline='alphabetic';ctx.fillText(tx,cx,ty-1)}LQH.push({x,y,r,t:o.t,lv:o.lv,sv:o.sv,n:o.n,ex:[o.ex&1?'Bybit':'',o.ex&2?'Binance':'',o.ex&4?'OKX':'',o.ex&8?'Gate.io (Verlauf)':''].filter(Boolean).join(', ')})})});
  ctx.fillStyle='rgba(139,148,158,.9)';ctx.textAlign='right';ctx.textBaseline='bottom';ctx.font='9px system-ui,sans-serif';const lbl=firstC?'💥 seit '+new Date(firstC).toLocaleString('de-DE',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})+(opt.heat?' aufgezeichnet':' · schraffiert = App war zu'):'💥 Aufzeichnung startet …';if(opt.heat){ctx.textAlign='left';ctx.fillText(lbl,6,PH-6)}else ctx.fillText(lbl,PW-4,PH-10);ctx.restore()}
 
 /* echte Liquidationen live: Binance, Bybit, OKX */
@@ -3917,7 +3927,7 @@ function startLiqWS(only){if(!only)stopLiqWS();if(S.src!=='binance'||S.full||!BI
  if(!only)S.liqs=(store('wdesk_liq_'+S.sym)||[]).filter(x=>Date.now()-x.t<7*864e5);
  if(!only||only==='Binance')liqConn('Binance',`wss://fstream.binance.com/market/ws/${sym.toLowerCase()}@forceOrder`,null,(m,sy)=>{const o=m.o;if(!o)return;const p=+(o.ap||o.p),q=+(o.z||o.q);addLiq({ex:'Binance',t:+o.T||Date.now(),p,v:p*q,s:o.S==='SELL'?-1:1},sy)});
  if(!only||only==='Bybit')liqConn('Bybit','wss://stream.bybit.com/v5/public/linear',ws=>ws.send(JSON.stringify({op:'subscribe',args:['allLiquidation.'+sym]})),(m,sy)=>{(Array.isArray(m.data)?m.data:[]).forEach(d=>{const p=+d.p,q=+d.v;addLiq({ex:'Bybit',t:+d.T||Date.now(),p,v:p*q,s:d.S==='Buy'?-1:1},sy)})},JSON.stringify({op:'ping'}));
- if(!only||only==='OKX')okxCt(coin).then(()=>getJ(`https://www.okx.com/api/v5/public/liquidation-orders?instType=SWAP&instFamily=${coin}-USDT&state=filled&limit=100`).then(j=>{const sy=S.sym;(j&&Array.isArray(j.data)?j.data:[]).forEach(d=>(d.details||[]).forEach(x=>{const p=+x.bkPx,q=+x.sz*(CTVAL[coin]||NaN);const lng=x.posSide==='long'||(x.posSide!=='short'&&x.side==='sell');if(Date.now()-(+x.ts)<864e5)addLiq({ex:'OKX',t:+x.ts,p,v:p*q,s:lng?-1:1},sy)}))})).catch(()=>{});
+ if(!only||only==='OKX')okxCt(coin).then(()=>pxJ(`https://www.okx.com/api/v5/public/liquidation-orders?instType=SWAP&instFamily=${coin}-USDT&state=filled&limit=100`).then(j=>{const sy=S.sym;(j&&Array.isArray(j.data)?j.data:[]).forEach(d=>(d.details||[]).forEach(x=>{const p=+x.bkPx,q=+x.sz*(CTVAL[coin]||NaN);const lng=x.posSide==='long'||(x.posSide!=='short'&&x.side==='sell');if(Date.now()-(+x.ts)<864e5)addLiq({ex:'OKX',t:+x.ts,p,v:p*q,s:lng?-1:1},sy)}))})).catch(()=>{});
  if(!only||only==='OKX')liqConn('OKX','wss://ws.okx.com:8443/ws/v5/public',ws=>ws.send(JSON.stringify({op:'subscribe',args:[{channel:'liquidation-orders',instType:'SWAP'}]})),(m,sy)=>{(Array.isArray(m.data)?m.data:[]).forEach(d=>{if(d.instId!==coin+'-USDT-SWAP')return;(d.details||[]).forEach(x=>{const p=+x.bkPx,q=+x.sz*(CTVAL[coin]||NaN);const lng=x.posSide==='long'||(x.posSide!=='short'&&x.side==='sell');addLiq({ex:'OKX',t:+x.ts||Date.now(),p,v:p*q,s:lng?-1:1},sy)})})},'ping')}
 function renderLiqStats(){const el=$('#hLiq');if(!el)return;if(S.src!=='binance'||S.full||!BIN[S.sym]||S.custom){el.innerHTML='<span class="mut">Echte Liquidationen gibt es nur mit Live-Kursen (installierte App, Krypto-Symbole).</span>';return}
  const now=Date.now(),exs=['Binance','Bybit','OKX'],sum=(ms,s,ex)=>S.liqs.filter(x=>now-x.t<ms&&x.s===s&&(!ex||(x.ex||'Binance')===ex)).reduce((a,x)=>a+x.v,0);
@@ -3957,8 +3967,8 @@ function drawHeat(a,b){const H=heatData();if(!H||b<a)return;const last=S.bars.le
  const bw=Math.max(40,pf-6),fit=(t,max,min,bold)=>{let f=max;do{ctx.font=(bold?'bold ':'')+f+'px system-ui,sans-serif';if(ctx.measureText(t).width<=bw-8)break;f-=.5}while(f>min);return f};
  const box=(lines,y,bottom)=>{const fs=lines.map(l=>fit(l[0],l[2]||11,7,l[3]!==false)),h=fs.reduce((a,f)=>a+f+3,0)+5,yy=bottom?y-h:y;ctx.fillStyle='rgba(10,12,16,.78)';ctx.fillRect(x0+1,yy,bw+2,h);let cy=yy+3;ctx.textAlign='left';ctx.textBaseline='top';
   lines.forEach((l,i)=>{ctx.font=(l[3]!==false?'bold ':'')+fs[i]+'px system-ui,sans-serif';ctx.fillStyle=l[1];ctx.fillText(l[0],x0+5,cy);cy+=fs[i]+3})};
- box([['Shorts ↑ '+Math.round(sh*100)+' %','#4ade80'],...(H.oi?[['≈ '+usd(up),'#4ade80']]:[]),['Liq.-Cluster','#8b949e',9,false]],50);
- box([...(H.oi?[['≈ '+usd(dn),'#f87171']]:[]),['Longs ↓ '+Math.round((1-sh)*100)+' %','#f87171']],PH-4,true)}
+ const roomy=PH>=230;box([['Shorts ↑ '+Math.round(sh*100)+' %','#4ade80'],...(H.oi&&roomy?[['≈ '+usd(up),'#4ade80']]:[]),...(roomy?[['Liq.-Cluster','#8b949e',9,false]]:[])],PH<150?4:roomy?50:30);
+ box([...(H.oi&&roomy?[['≈ '+usd(dn),'#f87171']]:[]),['Longs ↓ '+Math.round((1-sh)*100)+' %','#f87171']],PH-4,true)}
 function heatRange(days){HM.range=days;store('wdesk_hm',HM);const last=S.bars.length-1;const n=days?Math.min(last,Math.round(days*864e5/S.tfms)):last;const pfPx=Math.min(92,PW*.24);
  S.bw=Math.max(.4,(PW-pfPx-8)/(n+1));S.end=last+(pfPx+8)/S.bw;S.yShift=0;S.yZoom=1;if(S.tab==='heat')renderHeat();req()}
 function renderHeat(){$('#hLev').innerHTML=[5,10,25,50,100].map(v=>`<button data-l="${v}" class="${HM.levs.includes(v)?'on':''}">${v}×</button>`).join('');
@@ -3968,12 +3978,12 @@ function renderHeat(){$('#hLev').innerHTML=[5,10,25,50,100].map(v=>`<button data
  {const H=heatData(),live=S.src==='binance'&&!S.full&&BIN[S.sym]&&!S.custom;
   $('#hSrc').innerHTML=(H&&H.oi?`<b class="ok">● Echte Daten:</b> Open Interest + Long/Short-Verhältnis von <b>${H.names.join(' + ')}</b> für ${H.nOI} von ${S.bars.length} Kerzen – ältere Kerzen: Volumen-Modell. Rechts: ≈ Positionswert in $, der dort liquidiert würde.${S.oiFail&&S.oiFail.length?`<br><span class="warn">Nicht erreichbar: ${S.oiFail.join(' · ')}</span>`:''}`
    :live?(S.oiErr?`<b class="warn">○ Open Interest nicht abrufbar</b> (${S.oiErr}) – Volumen-Modell. <button id="hRetry" style="padding:3px 8px;font-size:12px">Nochmal</button>`:'<span class="warn">○ Lade Open Interest …</span>')
-   :'<b class="warn">○ Modell</b> (aus Volumen). Echte Open-Interest-Daten gibt es nur mit Live-Kursen in der installierten App.')+'<div class="mut" style="font-size:11px;margin-top:4px">Bitget und Hyperliquid bieten keinen öffentlichen Open-Interest-Verlauf an.</div>';
+   :'<b class="warn">○ Modell</b> (aus Volumen). Echte Open-Interest-Daten gibt es nur mit Live-Kursen in der installierten App.')+'<div class="mut" style="font-size:11px;margin-top:4px">OKX und Gate.io laufen über deinen Server (sonst blockiert). Gate.io liefert auch vergangene Liquidationen (Punkte in der Heatmap). Bitget und Hyperliquid bieten keinen öffentlichen Open-Interest-Verlauf an.</div>';
   if($('#hRetry'))$('#hRetry').onclick=()=>{S.oiErr=null;renderHeat();loadOI()}}
  renderLiqStats();
  $('#hRange').innerHTML=[[7,'1W'],[14,'2W'],[30,'1M'],[90,'3M'],[0,'Alles']].map(([v,l])=>`<button data-d="${v}" class="${v===HM.range?'on':''}">${l}</button>`).join('');
  $('#hRange').querySelectorAll('button').forEach(b=>b.onclick=()=>heatRange(+b.dataset.d));
- $('#hEx').innerHTML=[['binance','Binance'],['bybit','Bybit'],['okx','OKX'],['all','Alle']].map(([k,l])=>`<button data-x="${k}" class="${k===(HM.ex||'binance')?'on':''}">${l}</button>`).join('');
+ $('#hEx').innerHTML=[['binance','Binance'],['bybit','Bybit'],['okx','OKX'],['gate','Gate'],['all','Alle']].map(([k,l])=>`<button data-x="${k}" class="${k===(HM.ex||'binance')?'on':''}">${l}</button>`).join('');
  $('#hEx').querySelectorAll('button').forEach(b=>b.onclick=()=>{HM.ex=b.dataset.x;store('wdesk_hm',HM);S.oi=null;S.oiErr=null;S.oiFail=null;S.heatC=null;renderHeat();loadOI();req()})}
 
 /* ---------- Smart Money (Hyperliquid) ---------- */

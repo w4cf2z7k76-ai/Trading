@@ -1382,6 +1382,16 @@ export default {
       const tok = (req.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '');
       if (!(await checkToken(env, tok))) return json(h, { error: 'auth', msg: 'Anmeldung abgelaufen – bitte neu entsperren' }, 401);
 
+      // ---- Marktdaten-Weiterleitung (nur öffentliche Daten, feste Liste von Adressen) – Börsen blockieren solche Abrufe direkt aus der Web-App ----
+      if (url.pathname === '/px' && req.method === 'GET') {
+        let u; try { u = new URL(url.searchParams.get('u') || ''); } catch (_) { return json(h, { error: 'bad', msg: 'Adresse fehlt' }, 400); }
+        const okHost = ['www.okx.com', 'api.gateio.ws', 'fx-api.gateio.ws'];
+        if (u.protocol !== 'https:' || !okHost.includes(u.hostname) || !/^\/api\/v[45]\//.test(u.pathname)) return json(h, { error: 'bad', msg: 'Adresse nicht erlaubt' }, 400);
+        const r = await fetch(u.toString(), { headers: { 'Accept': 'application/json', 'User-Agent': 'wellen-desk' }, cf: { cacheTtl: 30 } });
+        const t = await r.text();
+        return new Response(t, { status: r.ok ? 200 : 502, headers: { ...h, 'Content-Type': 'application/json' } });
+      }
+
       // ---- Geräte-Abgleich (Cloudflare KV, Binding-Name WDESK) ----
       if (url.pathname.startsWith('/sync')) {
         const KV = env.WDESK;
