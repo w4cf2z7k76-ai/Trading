@@ -1309,7 +1309,7 @@ function onTap(x,y){{const lh=LQH.find(m=>Math.hypot(x-m.x,y-m.y)<=Math.max(10,m
 /* ---------- gestures ---------- */
 const ptrs=new Map();let gest=null;
 function pos(e){const r=cv.getBoundingClientRect();return{x:e.clientX-r.left,y:e.clientY-r.top}}
-cv.addEventListener('pointerdown',e=>{try{cv.setPointerCapture(e.pointerId)}catch(_){}const p=pos(e);ptrs.set(e.pointerId,p);clearTimeout(LP.t);INR.on=false;if(ptrs.size===1&&p.x<PW&&p.y<PH&&!S.cur?.pts?.length)LP.t=setTimeout(()=>{if(gest&&!gest.moved&&ptrs.size===1){const h=lpHit(p.x,p.y);gest.lp=true;if(h&&h.kind!=='none'){lpOpen(h)}else{gest.type='cross';S.cross={x:p.x,y:p.y};try{navigator.vibrate&&navigator.vibrate(8)}catch(_){}req()}}},450);
+cv.addEventListener('pointerdown',e=>{try{cv.setPointerCapture(e.pointerId)}catch(_){}const p=pos(e);ptrs.set(e.pointerId,p);clearTimeout(LP.t);INR.on=false;if(ptrs.size===1&&p.x<PW&&p.y<PH&&!S.cur?.pts?.length)LP.t=setTimeout(()=>{if(gest&&!gest.moved&&ptrs.size===1){const dh=ldHit(p.x,p.y);if(dh){gest.type='ldrag';gest.lp=true;gest.moved=true;LD={h:dh,p:dh.p};S.cross=null;try{navigator.vibrate&&navigator.vibrate(12)}catch(_){}req();return}const h=lpHit(p.x,p.y);gest.lp=true;if(h&&h.kind!=='none'){lpOpen(h)}else{gest.type='cross';S.cross={x:p.x,y:p.y};try{navigator.vibrate&&navigator.vibrate(8)}catch(_){}req()}}},450);
  if(ptrs.size===1&&p.x<PW&&p.y>=H-AXB){clearTimeout(LP.t);gest={type:'xaxis',x0:p.x,bw0:S.bw,moved:true,t0:Date.now()};return}
  if(ptrs.size===1&&p.x<PW&&p.y<PH&&!S.cur&&S.selD&&S.drawings.includes(S.selD)){const d=S.selD,hk=selPts(d).find(q=>Math.hypot(q.x-p.x,q.y-p.y)<22);if(hk){clearTimeout(LP.t);gest={type:'hdl',d,k:hk.k,moved:true,t0:Date.now()};return}if(selHit(p.x,p.y)===d){clearTimeout(LP.t);gest={type:'dmv',d,x0:p.x,y0:p.y,pts0:d.pts.map(q=>({...q})),moved:false,t0:Date.now()};return}}
  if(ptrs.size===1&&p.x>=PW&&p.y>PH&&p.y<H-AXB){clearTimeout(LP.t);const hs=indPaneHs();let yy=PH,k=null;for(const [kk,h] of hs){if(p.y>=yy&&p.y<yy+h){k=kk;break}yy+=h}
@@ -1320,6 +1320,7 @@ cv.addEventListener('pointerdown',e=>{try{cv.setPointerCapture(e.pointerId)}catc
  else if(ptrs.size===2){const[a,b]=[...ptrs.values()];gest={type:'pinch',d0:Math.hypot(a.x-b.x,a.y-b.y)||1,bw0:S.bw,cx:(a.x+b.x)/2,end0:S.end,moved:true}}});
 cv.addEventListener('pointermove',e=>{if(!ptrs.has(e.pointerId)||!gest)return;const p=pos(e);ptrs.set(e.pointerId,p);
  if(gest.type==='pinch'&&ptrs.size>=2){const[a,b]=[...ptrs.values()];const d=Math.hypot(a.x-b.x,a.y-b.y);const nb=clamp(gest.bw0*d/gest.d0,.4,50);const ic=gest.end0-(PW-gest.cx)/gest.bw0;S.bw=nb;S.end=ic+(PW-gest.cx)/nb;req()}
+ else if(gest.type==='ldrag'){if(LD&&ptrs.size===1){LD.p=pOf(clamp(p.y,0,PH-1));req()}}
  else if(gest.type==='hdl'&&ptrs.size===1){const q=snap(clamp(p.x,0,PW-1),clamp(p.y,0,PH-1)),pt=gest.d.pts[gest.k];if(gest.d.type==='hline'){pt.p=q.p}else{pt.i=q.i;pt.p=q.p}delete pt.t;req()}
  else if(gest.type==='dmv'&&ptrs.size===1){const dx=p.x-gest.x0,dy=p.y-gest.y0;if(!gest.moved&&Math.hypot(dx,dy)<6)return;gest.moved=true;const di=Math.round(dx/S.bw),dp=pOf(p.y)-pOf(gest.y0);gest.d.pts=gest.pts0.map(q=>{const r={...q,i:q.i+(gest.d.type==='hline'?0:di),p:q.p+dp};delete r.t;return r});req()}
  else if(gest.type==='cross'&&ptrs.size===1){S.cross={x:clamp(p.x,0,PW-1),y:clamp(p.y,0,PH-1)};req()}
@@ -1331,7 +1332,7 @@ cv.addEventListener('pointermove',e=>{if(!ptrs.has(e.pointerId)||!gest)return;co
  else if(ptrs.size===1&&(gest.type==='pan'||gest.type==='yaxis')){const dx=p.x-gest.x0,dy=p.y-gest.y0;if(!gest.moved&&Math.hypot(dx,dy)>8){gest.moved=true;clearTimeout(LP.t)}if(!gest.moved)return;
   if(gest.type==='yaxis')S.yZoom=clamp(gest.yz0*Math.exp(-dy/160),.05,20);else{S.end=gest.end0-dx/S.bw;S.yShift=gest.ys0+dy*gest.ppp;const t=performance.now();if(gest.lt){const dt=t-gest.lt;if(dt>0){const v=(p.x-gest.lx)/dt;gest.vx=gest.vx==null?v:gest.vx*.6+v*.4}}gest.lt=t;gest.lx=p.x}
   if(S.cross)S.cross=null;req()}});
-function up(e){if(!ptrs.has(e.pointerId))return;ptrs.delete(e.pointerId);clearTimeout(LP.t);if(gest&&(gest.type==='hdl'||gest.type==='dmv')&&gest.moved){save();alSyncD(gest.d);try{renderSheet()}catch(_){}}if(gest&&gest.type==='paneZ')indSave();if(gest&&(gest.type==='pane'||gest.type==='paneIn')){if(gest.dir==='v'||gest.type==='pane')indSave();S.paneDrag=null;req()}
+function up(e){if(!ptrs.has(e.pointerId))return;ptrs.delete(e.pointerId);clearTimeout(LP.t);if(gest&&gest.type==='ldrag'){if(e.type==='pointerup')ldDrop();else{LD=null;req()}gest=null;return}if(gest&&(gest.type==='hdl'||gest.type==='dmv')&&gest.moved){save();alSyncD(gest.d);try{renderSheet()}catch(_){}}if(gest&&gest.type==='paneZ')indSave();if(gest&&(gest.type==='pane'||gest.type==='paneIn')){if(gest.dir==='v'||gest.type==='pane')indSave();S.paneDrag=null;req()}
  if(gest&&!gest.moved&&!gest.lp&&gest.type!=='pinch'&&Date.now()-gest.t0<600&&e.type==='pointerup'){const now=Date.now();if(gest.x0<PW&&gest.y0<PH&&LP.dt&&now-LP.dt<320&&Math.hypot(gest.x0-LP.dx,gest.y0-LP.dy)<40&&!S.cur&&!S.pick){LP.dt=0;S.cross=null;S.bw=8;resetView();clampEnd&&clampEnd();req();toast('Ansicht zurückgesetzt')}else{LP.dt=now;LP.dx=gest.x0;LP.dy=gest.y0;onTap(gest.x0,gest.y0)}}
  if(gest&&gest.type==='pan'&&gest.moved&&ptrs.size===0&&gest.vx!=null&&gest.lt&&performance.now()-gest.lt<80&&Math.abs(gest.vx)>.25)inrStart(gest.vx);
  if(ptrs.size===0||gest?.type==='pinch'){if(ptrs.size===1){const q=[...ptrs.values()][0];gest={type:'pan',x0:q.x,y0:q.y,end0:S.end,ys0:S.yShift,yz0:S.yZoom,ppp:(yMax-yMin)/PH,t0:0,moved:true}}else gest=null}}
@@ -3316,8 +3317,36 @@ function eForm(){const chip=(id,vals,cur,lab,set)=>{$(id).innerHTML=vals.map(v=>
  ${tfName(curTf())} – letzter Wellenpunkt: ${m?`<b>${WNAME[m.wave]} ${m.side>0?'Long':'Short'}</b>-Signal (${m.names.join('-')})`:'kein Signal'}</div>`}
 
 /* chart overlay for positions, orders, bots */
+/* ✥ Linien im Chart ziehen: Stop/Ziele (und Einstieg wartender Orders) gedrückt halten und verschieben */
+let DH=[],LD=null;
+function ldSpec(c){return (kind,k)=>({key:c.key+':'+kind+(k!=null?k:''),c,kind,k,info:v=>ldInfo(c,kind,k,v)})}
+function ldInfo(c,kind,k,v){const q=+c.qty,e=kind==='e'?v:+c.entry,d=c.dir,pc=(v-c.entry)/c.entry*100*d,qk=fin(q)&&q>0;
+ if(kind==='sl'){const r=qk&&fin(e)?(v-e)*d*q:null;return `Stop ${fmt(v)}${r!=null?' · Risiko '+money(r):' · '+ff(((v-e)/e*100*d).toFixed(2))+' %'}`}
+ if(kind==='t'){const t=(c.tps||[])[k]||{},g=qk&&fin(e)?(v-e)*d*q*((t.pct!=null?t.pct:100)/100):null;return `Ziel ${k+1} ${fmt(v)}${g!=null?' · '+(g>=0?'+':'')+money(g):' · '+ff(((v-e)/e*100*d).toFixed(2))+' %'}`}
+ const r=qk&&fin(c.sl)?(v-c.sl)*d*q:null;return `Einstieg ${fmt(v)} · ${pc>=0?'+':''}${ff(pc.toFixed(2))} %${r!=null?' · Risiko '+money(-Math.abs(r)):''}`}
+function ldHit(x,y){if(S.tab==='heat'||y>PH||x>PW||!DH.length)return null;let b=null,bd=16;DH.forEach(h=>{const d=Math.abs(h.y-y);if(d<bd){bd=d;b=h}});return b}
+function ldCheck(h,v){const c=h.c,d=c.dir,ref=lastP(),e=h.kind==='e'?v:+c.entry;if(!fin(v)||v<=0)return 'Ungültiger Preis';
+ if(h.kind==='e'){if(fin(ref)&&(c.typ==='stop'?d*(v-ref)<=0:d*(ref-v)<=0))return c.typ==='stop'?'Auslöser muss '+(d>0?'über':'unter')+' dem Kurs liegen':'Limit würde sofort ausgeführt – dafür Market-Order nehmen';if(fin(c.sl)&&d*(v-c.sl)<=0)return 'Einstieg muss '+(d>0?'über':'unter')+' dem Stop liegen';return null}
+ if(h.kind==='sl'){if(c.pend)return d*(e-v)>0?null:'Stop muss '+(d>0?'unter':'über')+' dem Einstieg liegen';return fin(ref)&&d*(ref-v)>0?null:'Stop wäre sofort ausgelöst – Linie zurückgesetzt'}
+ if(c.pend)return d*(v-e)>0?null:'Ziel muss '+(d>0?'über':'unter')+' dem Einstieg liegen';return fin(ref)&&d*(v-ref)>0?null:'Ziel liegt schon hinter dem Kurs – Linie zurückgesetzt'}
+function ldOld(h){const c=h.c;return h.kind==='e'?+c.entry:h.kind==='sl'?+c.sl:+((c.tps[h.k]||{}).p)}
+async function ldApply(h,v,undo){const c=h.c,nm=h.kind==='e'?'Einstieg':h.kind==='sl'?'Stop':'Ziel '+(h.k+1);
+ if(isLvT()&&!confirm(`${nm} auf ${fmt(v)} ändern? (Live-Konto)`))return false;
+ if(c.src==='a'){const p=c.p;posRun(p,()=>{if(h.kind==='sl')p.sl=v;else if(p.tps[h.k])p.tps[h.k].p=v});after();toast(`${nm} → ${fmt(v)}`)}
+ else if(c.src==='o'){const o=c.o;if(h.kind==='e')o.price=v;else if(h.kind==='sl')o.sl=v;else if(o.tps[h.k])o.tps[h.k].p=v;after();toast(`${nm} → ${fmt(v)}`)}
+ else{const x=c.x,base={id:x.id,code:x.code,mode:x.mode};
+  if(h.kind==='e'){x.entry=v;req();await bxAct({...base,op:'amend',price:v})}
+  else if(h.kind==='sl'){x.sl=v;const lp=(LVD.pos||[]).find(q=>q.symbol===x.code);if(lp)lp.stopLoss=String(v);req();await bxAct({...base,op:'sl',price:v})}
+  else{const tps=(x.tps||[]).map((t,i)=>({p:i===h.k?v:+(t.p!=null?t.p:t),pct:t.pct!=null?+t.pct:100,hit:!!t.hit}));if(x.tps[h.k])x.tps[h.k].p=v;req();await bxAct({...base,op:'tp',tps:tps.filter(t=>!t.hit).map(t=>({p:t.p,pct:t.pct}))})}}
+ return true}
+function ldUndo(h,old,nw){let u=$('#ldU');if(!u){u=document.createElement('div');u.id='ldU';u.style.cssText='position:absolute;left:50%;bottom:110px;transform:translateX(-50%);background:var(--solid);border:1px solid var(--line);border-radius:10px;padding:6px 8px 6px 12px;font-size:13px;z-index:7;display:flex;gap:10px;align-items:center;box-shadow:0 4px 16px rgba(0,0,0,.4)';document.body.appendChild(u)}
+ clearTimeout(ldUndo.t);u.innerHTML=`<span>${fmt(old)} → <b>${fmt(nw)}</b></span><button style="padding:4px 10px">↶ Rückgängig</button>`;u.style.display='flex';
+ u.querySelector('button').onclick=async()=>{u.style.display='none';clearTimeout(ldUndo.t);await ldApply(h,old,true);toast('Zurückgesetzt auf '+fmt(old))};ldUndo.t=setTimeout(()=>u.style.display='none',5000)}
+async function ldDrop(){const L=LD;LD=null;if(!L)return;const h=L.h,v=+(+L.p).toPrecision(8),old=ldOld(h);if(!fin(v)||Math.abs(v-old)<=Math.abs(old)*1e-7){req();return}
+ const err=ldCheck(h,v);if(err){toast('✋ '+err);req();return}if(syRO()){req();return}
+ const ok=await ldApply(h,v);if(ok)ldUndo(h,old,v);req()}
 function drawPos(){
- const FO=pfOn(),hl=(p,col,dash,label,bg)=>{if(!fin(p)||p<=0)return;AXM.push({p,c:bg||col});const y=Math.round(yOf(p))+.5;if(y<-10||y>PH+10)return;const on=FO&&HF;ctx.globalAlpha=FO&&!HF?.28:1;ctx.strokeStyle=col;ctx.lineWidth=on?2.6:1.3;ctx.setLineDash(dash);ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(PW,y);ctx.stroke();ctx.setLineDash([]);tag(4,clamp(y,9,PH-9),(on?'▶ ':'')+label+'  '+fmt(p),bg||col,'#0d1117');ctx.globalAlpha=1};HF=false;
+ DH=[];const FO=pfOn(),hl=(p,col,dash,label,bg,dg)=>{if(!fin(p)||p<=0)return;const drg=dg&&LD&&LD.h.key===dg.key;if(drg){p=LD.p;label=dg.info(p)}AXM.push({p,c:bg||col});const y=Math.round(yOf(p))+.5;if(dg&&!SY.ro)DH.push({...dg,p,y});if(y<-10||y>PH+10)return;const on=FO&&HF||drg;ctx.globalAlpha=FO&&!HF?.28:1;ctx.strokeStyle=col;ctx.lineWidth=on?2.6:1.3;ctx.setLineDash(dash);ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(PW,y);ctx.stroke();ctx.setLineDash([]);tag(4,clamp(y,9,PH-9),drg?'✥ '+label:(on?'▶ ':'')+label+'  '+fmt(p),bg||col,'#0d1117');ctx.globalAlpha=1};HF=false;
  const botVis=id=>{const b=AC.bots.find(x=>x.id===id);return VIS.bots&&(!b||b.vis!==false)};
  AC.bots.filter(b=>VIS.bots&&b.vis!==false&&mine(b)&&b.state!=='stopped'&&b.state!=='done').forEach(bt=>{
   if(bt.type==='elliott'){eMig(bt);const B=S.bars,ix=t=>{let lo=0,hi=B.length-1;if(t<B[0].t)return -1;while(lo<hi){const md=(lo+hi+1)>>1;if(B[md].t<=t)lo=md;else hi=md-1}return lo};
@@ -3327,14 +3356,15 @@ function drawPos(){
     const q=pts[pts.length-1];tag(Math.min(PW-130,xOf(q.i)+12),clamp(yOf(q.p),10,PH-10),'🤖 '+tfName(tf)+' '+WNAME[M.wave]+' '+(M.side>0?'Long':'Short'),col,'#fff')});return}
   if(bt.type==='grid'){ctx.strokeStyle='rgba(210,168,255,.35)';ctx.lineWidth=1;bt.levels.forEach(L=>{const y=Math.round(yOf(L))+.5;ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(PW,y);ctx.stroke()})}
   hl(bt.low,'#d2a8ff',[6,4],'🤖 Kauf');hl(bt.high,'#d2a8ff',[6,4],'🤖 Verkauf');if(bt.stop)hl(bt.stop,'#ef5350',[2,4],'🤖 Stop')});
- AC.ord.filter(o=>VIS.pos&&mine(o)).forEach(o=>{HF=!!PFOC&&PFOC.fk==='o'+o.id;if(fin(o.price))hl(o.price,'#58a6ff',[6,4],`⏳ ${TYPN[o.type]} ${o.mode==='spot'?'Spot':o.dir>0?'Long':'Short'}`);if(o.type==='trail'&&o.act)hl(o.ext*(1+o.dir*o.tpct/100),'#58a6ff',[2,3],'⏳ Auslöser');
-  if(fin(o.sl))hl(o.sl,'#ef5350',[2,4],'SL');o.tps.forEach((t,k)=>hl(t.p,'#26a69a',[2,4],'TP'+(k+1)))});HF=false;
+ AC.ord.filter(o=>VIS.pos&&mine(o)).forEach(o=>{HF=!!PFOC&&PFOC.fk==='o'+o.id;const D=ldSpec({src:'o',o,key:'o'+o.id,dir:o.mode==='spot'?1:o.dir,entry:o.price,qty:o.qty,sl:o.sl,pend:true,typ:o.type,tps:o.tps});if(fin(o.price))hl(o.price,'#58a6ff',[6,4],`⏳ ${TYPN[o.type]} ${o.mode==='spot'?'Spot':o.dir>0?'Long':'Short'}`,null,o.type==='trail'?null:D('e'));if(o.type==='trail'&&o.act)hl(o.ext*(1+o.dir*o.tpct/100),'#58a6ff',[2,3],'⏳ Auslöser');
+  if(fin(o.sl))hl(o.sl,'#ef5350',[2,4],'SL',null,D('sl'));o.tps.forEach((t,k)=>hl(t.p,'#26a69a',[2,4],'TP'+(k+1),null,D('t',k)))});HF=false;
  AC.pos.filter(p=>mine(p)&&(p.bot?botVis(p.bot):VIS.pos)).forEach(p=>{HF=!!PFOC&&PFOC.fk==='a'+p.id;const u=upnl(p);hl(p.entry,'#58a6ff',[],`${pmode(p)==='spot'?'Spot':(p.dir>0?'Long':'Short')+' '+(p.lev||1)+'×'} ${money(u)}`,u>=0?'#26a69a':'#ef5350');
-  if(p.sl!=null)hl(p.sl,'#ef5350',[],p.sl===p.sl0?'SL':'SL ✓');if(p.liq!=null)hl(p.liq,'#ffa657',[1,3],'Liquidation');
-  p.tps.forEach((t,k)=>{if(!t.hit)hl(t.p,'#26a69a',[4,3],`TP${k+1} ${t.pct}%`)});if(p.ttOn)hl(p.ttExt*(1-p.dir*p.ttp/100),'#26a69a',[2,2],'Trailing-TP')});HF=false;
+  const D=p.bot||p.replay?()=>null:ldSpec({src:'a',p,key:'a'+p.id,dir:pmode(p)==='spot'?1:p.dir,entry:p.entry,qty:p.qty,sl:p.sl,tps:p.tps});
+  if(p.sl!=null)hl(p.sl,'#ef5350',[],p.sl===p.sl0?'SL':'SL ✓',null,D('sl'));if(p.liq!=null)hl(p.liq,'#ffa657',[1,3],'Liquidation');
+  p.tps.forEach((t,k)=>{if(!t.hit)hl(t.p,'#26a69a',[4,3],`TP${k+1} ${t.pct}%`,null,D('t',k))});if(p.ttOn)hl(p.ttExt*(1-p.dir*p.ttp/100),'#26a69a',[2,2],'Trailing-TP')});HF=false;
  // Bybit-Positionen/Orders dieses Paars im Chart (Hand + Bot)
  if(VIS.pos&&BXS&&(BYm()||AC.bots.some(b=>b.ex==='bybit'))&&!S.custom){const code=BIN[S.sym];
-  (BXS.hand||[]).filter(x=>x.code===code||(x.mode==='spot'&&x.code===spCode(S.sym))).forEach(x=>{HF=!!PFOC&&PFOC.fk==='h'+x.id;const sp=x.mode==='spot',nm=sp?'🟠 Spot':'🟠 '+(x.dir>0?'Long':'Short'),lp=!sp&&x.filled&&(LVD.pos||[]).find(q=>q.symbol===x.code);hl(x.entry,'#58a6ff',x.filled?[]:[6,4],(x.filled?'':'⏳ ')+nm+' Einstieg');(x.tps||[]).forEach((t,k)=>{const tp=+(t.p!=null?t.p:t);if(fin(tp)&&!t.hit)hl(tp,'#26a69a',[4,3],'🟠 Ziel '+(k+1))});const sl=lp&&+lp.stopLoss?+lp.stopLoss:x.sl;if(fin(sl))hl(sl,'#ef5350',[],'🟠 Stop'+(sp?' (Server)':''));if(lp&&+lp.liqPrice)hl(+lp.liqPrice,'#ffa657',[1,3],'🟠 Liquidation')});HF=false;
+  (BXS.hand||[]).filter(x=>x.code===code||(x.mode==='spot'&&x.code===spCode(S.sym))).forEach(x=>{HF=!!PFOC&&PFOC.fk==='h'+x.id;const sp=x.mode==='spot',nm=sp?'🟠 Spot':'🟠 '+(x.dir>0?'Long':'Short'),lp=!sp&&x.filled&&(LVD.pos||[]).find(q=>q.symbol===x.code);const sl=lp&&+lp.stopLoss?+lp.stopLoss:x.sl,D=ldSpec({src:'h',x,key:'h'+x.id,dir:sp?1:x.dir,entry:lp?+lp.avgPrice||x.entry:x.entry,qty:lp?+lp.size:+x.qty,sl,pend:!x.filled,typ:x.type,tps:x.tps||[]});hl(x.entry,'#58a6ff',x.filled?[]:[6,4],(x.filled?'':'⏳ ')+nm+' Einstieg',null,x.filled?null:D('e'));(x.tps||[]).forEach((t,k)=>{const tp=+(t.p!=null?t.p:t);if(fin(tp)&&!t.hit)hl(tp,'#26a69a',[4,3],'🟠 Ziel '+(k+1),null,D('t',k))});if(fin(sl))hl(sl,'#ef5350',[],'🟠 Stop'+(sp?' (Server)':''),null,D('sl'));if(lp&&+lp.liqPrice)hl(+lp.liqPrice,'#ffa657',[1,3],'🟠 Liquidation')});HF=false;
   (BXS.pos||[]).filter(q=>!q.hand&&BIN[q.sym]===code).forEach(q=>{HF=!!PFOC&&PFOC.fk==='b'+code;const lp=(LVD.pos||[]).find(z=>z.symbol===code);hl(q.entry,'#58a6ff',[],'🤖 '+(q.dir>0?'Long':'Short')+' Einstieg');(q.tps||[]).forEach((t,k)=>{if(k>=(q.hits||0))hl(+t,'#26a69a',[4,3],'🤖 Ziel '+(k+1))});if(fin(q.sl))hl(q.sl,'#ef5350',[],'🤖 Stop');if(lp&&+lp.liqPrice)hl(+lp.liqPrice,'#ffa657',[1,3],'🤖 Liquidation')});HF=false;
   // direkt bei Bybit eröffnete Positionen (ohne App-Daten) ebenfalls zeigen
   (LVD.pos||[]).filter(z=>z.symbol===code&&+z.size>0&&!(BXS.hand||[]).some(x=>x.code===code&&x.mode!=='spot')&&!(BXS.pos||[]).some(q=>!q.hand&&BIN[q.sym]===code)).forEach(z=>{HF=!!PFOC&&PFOC.fk==='b'+code;hl(+z.avgPrice,'#58a6ff',[],'🔗 '+(z.side==='Buy'?'Long':'Short')+' Einstieg');if(+z.takeProfit)hl(+z.takeProfit,'#26a69a',[4,3],'🔗 Ziel 1');if(+z.stopLoss)hl(+z.stopLoss,'#ef5350',[],'🔗 Stop');if(+z.liqPrice)hl(+z.liqPrice,'#ffa657',[1,3],'🔗 Liquidation')});HF=false}}
