@@ -999,13 +999,17 @@ async function bxHand(env, b, opt = {}) {
       const tick = p.tick || (cat === 'spot' ? (await bxInstrSpot(env, p.code)).tick : (await bxInstr(env, p.code)).tick), px = bxRnd(+b.price, tick, 0); if (!(px > 0)) throw new Error('Preis fehlt');
       const body = { category: cat, symbol: p.code, orderId: p.oid }; if (p.type === 'stop') body.triggerPrice = bxS(px, tick); else body.price = bxS(px, tick);
       let amended = true;
-      try { await bxCall(env, 'POST', '/v5/order/amend', body); }
-      catch (e) { // z. B. Post-Only: Bybit lehnt einen Preis über/unter dem Kurs ab → bei „sofort ausführen“ in eine Market-Order umwandeln
-        if (!(b.cross && cat === 'linear' && p.type === 'limit')) throw e; amended = false;
-        await bxCancelSafe(env, 'linear', p); const nid = Math.max(now, p.id + 1), q = p.qty0b;
-        const r2 = await bxCall(env, 'POST', '/v5/order/create', { category: 'linear', symbol: p.code, side: p.dir > 0 ? 'Buy' : 'Sell', orderType: 'Market', qty: bxS(q, p.step), stopLoss: bxS(p.sl, tick), slTriggerBy: p.trig || 'LastPrice', tpslMode: 'Full', positionIdx: 0, orderLinkId: 'wh' + nid });
-        p.id = nid; p.oid = r2.orderId; p.type = 'market'; res.warn = ['Post-Only-Order wurde dafür in eine Market-Order umgewandelt']; }
-      p.entry = px;
+      if (b.cross && p.type === 'limit') { // Einstieg über/unter den Kurs gezogen → sofort ausführen: erst Market-Order, dann alte Limit-Order stornieren
+        // (kein Amend: Bybit storniert Post-Only-Orders sonst kommentarlos; schlägt die Market-Order fehl, bleibt die Limit-Order liegen)
+        amended = false; const nid = Math.max(now, p.id + 1);
+        const r2 = cat === 'linear'
+          ? await bxCall(env, 'POST', '/v5/order/create', { category: 'linear', symbol: p.code, side: p.dir > 0 ? 'Buy' : 'Sell', orderType: 'Market', qty: bxS(p.qty0b, p.step), stopLoss: bxS(p.sl, tick), slTriggerBy: p.trig || 'LastPrice', tpslMode: 'Full', positionIdx: 0, orderLinkId: 'wh' + nid })
+          : await bxCall(env, 'POST', '/v5/order/create', { category: 'spot', symbol: p.code, side: 'Buy', orderType: 'Market', qty: bxS(p.qtyAsk, p.step), marketUnit: 'baseCoin', orderLinkId: 'wh' + nid });
+        try { await bxCancelSafe(env, cat, p); } catch (e) { res.warn = ['Alte Limit-Order konnte nicht storniert werden – bitte bei Bybit prüfen']; }
+        p.id = nid; p.oid = r2.orderId; p.type = 'market';
+        if (cat === 'spot') { const log = m => res.warn = [...(res.warn || []), m]; await bxSpotRun(env, bx, p, now, ev, log); }
+      } else { await bxCall(env, 'POST', '/v5/order/amend', body); }
+      if (!p.filled) p.entry = px;
       if (b.cross && cat === 'linear') { try { const pl2 = await bxCall(env, 'GET', '/v5/position/list', { category: 'linear', symbol: p.code }); const x = (pl2.list || []).find(y => bxNum(y.size, 0) > 0); if (x) { p.entry = bxNum(x.avgPrice, px); p.filled = true; p.t0 = now; res.warn = [...(res.warn || []), ...(await bxPlaceTPs(env, p, bxNum(x.size, p.qty0b)))]; } } catch (_) {} }
       ev.push(p.filled ? { title: `🟠 Bybit Demo: ${p.label} ${p.dir > 0 ? 'Long' : 'Short'} ausgeführt`, body: `@ ${deNum(p.entry)} · Stop ${deNum(p.sl)}`, sym: p.sym } : { title: `🟠 Bybit Demo: Order ${p.label} geändert`, body: (amended ? 'neuer Preis ' : 'Market statt ') + deNum(px), sym: p.sym });
     } else if (op === 'lclose') { // Position per Limit-Order (Reduce-Only) schließen
