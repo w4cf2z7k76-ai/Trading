@@ -217,7 +217,7 @@ html[data-theme=bybit] input[type=range]{accent-color:var(--acc)}html[data-theme
 <div id="app">
   <header>
     <button id="modeBtn" class="mode-app" title="Konto-Modus">DEMO</button><select id="sym" style="display:none"></select><button id="symBtn" style="min-width:104px;text-align:left">BTC/USDT ▾</button>
-    <select id="tf"><option>15m</option><option>1h</option><option selected>4h</option><option>1D</option><option>1W</option><option>1M</option></select>
+    <select id="tf"><option>1m</option><option>5m</option><option>15m</option><option>1h</option><option selected>4h</option><option>1D</option><option>1W</option><option>1M</option></select>
     <button id="bOV" title="Übersicht">🏠</button>
     <button id="bWL" title="Watchlist">📋 Liste</button>
     <button id="bM2" title="Zweite Zeiteinheit">⧉ 2. ZE</button>
@@ -562,10 +562,10 @@ function renderDesign(){const cur=document.documentElement.dataset.theme;$('#thG
  <b style="font-size:13px">${t.name}</b><br><span style="font-size:11px;color:${t.mut}">${t.d}</span></button>`).join('');
  $('#thGrid').querySelectorAll('[data-th]').forEach(b=>b.onclick=()=>{applyTheme(b.dataset.th);renderDesign()})}
 const SYMS={'BTC/USDT':65000,'ETH/USDT':3200,'SOL/USDT':150,'XRP/USDT':0.6,'BNB/USDT':600,'DOGE/USDT':0.15,'ADA/USDT':0.5,'TRX/USDT':0.2,'AVAX/USDT':30,'LINK/USDT':15,'DOT/USDT':6,'TON/USDT':5,'LTC/USDT':80,'BCH/USDT':400,'NEAR/USDT':5,'UNI/USDT':8,'APT/USDT':8,'ARB/USDT':0.8,'OP/USDT':1.8,'SUI/USDT':2,'ATOM/USDT':7,'FIL/USDT':5,'INJ/USDT':20,'ETC/USDT':25,'XLM/USDT':0.12,'HBAR/USDT':0.08,'AAVE/USDT':150,'FET/USDT':1.2,'RENDER/USDT':6,'TIA/USDT':6,'SEI/USDT':0.4,'WIF/USDT':2,'ENA/USDT':0.6,'POL/USDT':0.4,'ALGO/USDT':0.2,'ICP/USDT':8,'EUR/USD':1.08,'GOLD':2400};
-const TFMS={'15m':9e5,'1h':36e5,'4h':144e5,'1D':864e5,'1W':6048e5,'1M':26298e5};
+const TFMS={'1m':6e4,'5m':3e5,'15m':9e5,'1h':36e5,'4h':144e5,'1D':864e5,'1W':6048e5,'1M':26298e5};
 // Monatskerzen sind unterschiedlich lang: Ende = Beginn des nächsten Monats (UTC)
 const tfEnd=(t,tf)=>{if(tf==='1M'){const d=new Date(t);return Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+1,1)}return t+(TFMS[tf]||0)};
-const VOL={'15m':.003,'1h':.006,'4h':.011,'1D':.022,'1W':.05,'1M':.1};
+const VOL={'1m':.0008,'5m':.0016,'15m':.003,'1h':.006,'4h':.011,'1D':.022,'1W':.05,'1M':.1};
 const TOOLS={
  cursor:{n:0,ic:'✋',name:'Cursor'},
  hline:{n:1,ic:'―',name:'H-Linie',color:'#58a6ff',steps:['Preis antippen']},
@@ -1487,14 +1487,14 @@ function drawTrades(a,b){
 
 /* ---------- live data (Binance) ---------- */
 const BIN={'EUR/USD':'EURUSDUSDT','GOLD':'XAUTUSDT','BTC/USDT':'BTCUSDT','ETH/USDT':'ETHUSDT','SOL/USDT':'SOLUSDT','XRP/USDT':'XRPUSDT','BNB/USDT':'BNBUSDT','DOGE/USDT':'DOGEUSDT','ADA/USDT':'ADAUSDT','TRX/USDT':'TRXUSDT','AVAX/USDT':'AVAXUSDT','LINK/USDT':'LINKUSDT','DOT/USDT':'DOTUSDT','TON/USDT':'TONUSDT','LTC/USDT':'LTCUSDT','BCH/USDT':'BCHUSDT','NEAR/USDT':'NEARUSDT','UNI/USDT':'UNIUSDT','APT/USDT':'APTUSDT','ARB/USDT':'ARBUSDT','OP/USDT':'OPUSDT','SUI/USDT':'SUIUSDT','ATOM/USDT':'ATOMUSDT','FIL/USDT':'FILUSDT','INJ/USDT':'INJUSDT','ETC/USDT':'ETCUSDT','XLM/USDT':'XLMUSDT','HBAR/USDT':'HBARUSDT','AAVE/USDT':'AAVEUSDT','FET/USDT':'FETUSDT','RENDER/USDT':'RENDERUSDT','TIA/USDT':'TIAUSDT','SEI/USDT':'SEIUSDT','WIF/USDT':'WIFUSDT','ENA/USDT':'ENAUSDT','POL/USDT':'POLUSDT','ALGO/USDT':'ALGOUSDT','ICP/USDT':'ICPUSDT'};
-const BINTF={'15m':'15m','1h':'1h','4h':'4h','1D':'1d','1W':'1w','1M':'1M'};
+const BINTF={'1m':'1m','5m':'5m','15m':'15m','1h':'1h','4h':'4h','1D':'1d','1W':'1w','1M':'1M'};
 let ws=null;
 function stopWS(){if(ws){try{ws.onclose=null;ws.close()}catch(_){}ws=null}}
 /* ---------- Kursquelle: Bybit (USDT-Perpetual) mit Binance als Ersatz ---------- */
 const XS=Object.assign({src:'bybit'},store('wdesk_xsrc')||{});const xsSave=()=>store('wdesk_xsrc',XS);
 const BNC={'EUR/USD':'EURUSDT','GOLD':'PAXGUSDT'};                 // Binance-Ersatz, wo der Bybit-Code anders heißt
 const bnCode=y=>y in BNC?BNC[y]:BIN[y];                             // null = gibt es bei Binance nicht
-const BYTF={'15m':'15','1h':'60','4h':'240','1D':'D','1W':'W','1M':'M'};
+const BYTF={'1m':'1','5m':'5','15m':'15','1h':'60','4h':'240','1D':'D','1W':'W','1M':'M'};
 const useBy=y=>!!BIN[y]&&(XS.src==='bybit'||!bnCode(y));
 async function fetchBybit(y,tf,limit){const ctl=new AbortController(),to=setTimeout(()=>ctl.abort(),7000);
  try{const r=await fetch(`https://api.bybit.com/v5/market/kline?category=${isLin(y)?'linear':'spot'}&symbol=${BIN[y]}&interval=${BYTF[tf]}&limit=${limit||1000}`,{signal:ctl.signal});if(!r.ok)throw new Error('http '+r.status);
@@ -1744,7 +1744,7 @@ function renderBots(){try{renderBA()}catch(e){console.error(e)}const usd=num($('
 
 /* ---------- Elliott-Bot (mehrere Zeiteinheiten) ---------- */
 const curTf=()=>S.custom?'csv':S.tf;
-const TFL=['15m','1h','4h','1D'];
+const TFL=['5m','15m','1h','4h','1D'];
 
 const tfName=tf=>tf==='csv'?'CSV':tf;
 const EB={dev:0,tfs:null,waves:{'1':true,'3':true,'5':true,A:true,C:true},dir:'both',risk:1,riskUsd:0,lev:10,tp:true,htf:false,ex:'app',kelly:false,kmode:'fix',sf:true,kc:{budget:1000,warm:.5,min:.25,max:2,stop:50}};
@@ -1786,7 +1786,7 @@ function eBotTick(onClose){let ch=false;
    if(first&&bt.skipFirst)return;
    const m=eMatch(z,bt);if(!m)return;st.match={pts:z.slice(-m.len).map(q=>({t:B[q.i].t,p:q.p})),names:m.names,wave:m.wave,side:m.side};
    const tg=`${tfName(tf)}: ${WNAME[m.wave]} ${m.side>0?'Long':'Short'}`;
-   if(bt.htf&&htfTrend(B,4)!==m.side){st.last=tg+' – gefiltert (Trend höhere ZE)';return}
+   if(bt.htf&&htfTrend(B,tf==='5m'?12:4)!==m.side){st.last=tg+' – gefiltert (Trend höhere ZE)';return}
    if(st.sh&&st.sh.d!==m.side)shEnd(st,st.sh.d*(lastP()-st.sh.e)/st.sh.r,B[B.length-1].t);
    AC.pos.filter(p=>p.bot===bt.id&&p.btf===tf&&p.dir!==m.side).forEach(p=>closePart(p,lastP(),p.qty,'Signalwechsel'));
    if(AC.pos.some(p=>p.bot===bt.id&&p.btf===tf)){st.last=tg+' – Position läuft bereits';return}
@@ -2209,9 +2209,9 @@ function fgHTML(){if(!FEAT.fng)return '';if(!FG.v)return `<div class="card" styl
 /* ---- 5. Funding-Rate & Open Interest ---- */
 const FO={key:'',fund:null,oi:null,ts:0,busy:false};
 async function foLoad(force){if(!(IND.fund.on||IND.oi.on))return;if(S.src!=='binance'||S.custom||!BIN[S.sym])return;const key=S.sym+'|'+S.tf;if(!force&&FO.key===key&&Date.now()-FO.ts<5*6e4)return;if(FO.busy)return;FO.busy=true;
- const sym=BIN[S.sym],per={'15m':'15m','1h':'1h','4h':'4h','1D':'1d'}[S.tf]||'4h';
+ const sym=BIN[S.sym],per={'1m':'5m','5m':'5m','15m':'15m','1h':'1h','4h':'4h','1D':'1d'}[S.tf]||'4h';
  try{let fu=null,oi=null;
-  if(useBy(S.sym)){const pb={'15m':'15min','1h':'1h','4h':'4h','1D':'1d'}[S.tf]||'4h';const [f,o]=await Promise.all([IND.fund.on?getJ(`https://api.bybit.com/v5/market/funding/history?category=linear&symbol=${sym}&limit=200`).catch(()=>null):null,IND.oi.on?getJ(`https://api.bybit.com/v5/market/open-interest?category=linear&symbol=${sym}&intervalTime=${pb}&limit=200`).catch(()=>null):null]);
+  if(useBy(S.sym)){const pb={'1m':'5min','5m':'5min','15m':'15min','1h':'1h','4h':'4h','1D':'1d'}[S.tf]||'4h';const [f,o]=await Promise.all([IND.fund.on?getJ(`https://api.bybit.com/v5/market/funding/history?category=linear&symbol=${sym}&limit=200`).catch(()=>null):null,IND.oi.on?getJ(`https://api.bybit.com/v5/market/open-interest?category=linear&symbol=${sym}&intervalTime=${pb}&limit=200`).catch(()=>null):null]);
    const fl=f&&f.result&&f.result.list,ol=o&&o.result&&o.result.list,B=S.bars,pxAt=t=>{let lo=0,hi=B.length-1;while(lo<hi){const m=(lo+hi+1)>>1;if(B[m].t<=t)lo=m;else hi=m-1}return B[lo]?B[lo].c:lastP()};
    if(Array.isArray(fl)&&fl.length)fu=fl.map(x=>({t:+x.fundingRateTimestamp,r:+x.fundingRate}));if(Array.isArray(ol)&&ol.length)oi=ol.map(x=>({t:+x.timestamp,v:+x.openInterest*pxAt(+x.timestamp)}))}
   const bn=bnCode(S.sym);if((IND.fund.on&&!fu||IND.oi.on&&!oi)&&bn){const [f,o]=await Promise.all([IND.fund.on&&!fu?getJ(`https://fapi.binance.com/fapi/v1/fundingRate?symbol=${bn}&limit=1000`).catch(()=>null):null,IND.oi.on&&!oi?getJ(`https://fapi.binance.com/futures/data/openInterestHist?symbol=${bn}&period=${per}&limit=500`).catch(()=>null):null]);
@@ -3114,7 +3114,7 @@ const m2h=document.createElement('div');m2h.id='m2h';m2h.style.cssText='position
 $('#wrap').appendChild(cv2);$('#wrap').appendChild(m2h);
 function m2Layout(){const on=M2.on;cv.style.height=on?(100-M2.h*100)+'%':'';cv2.style.display=on?'block':'none';cv2.style.height=(M2.h*100)+'%';m2h.style.display=on?'flex':'none';m2h.style.bottom=`calc(${M2.h*100}% - 34px)`;
  const b=$('#bM2');if(b)b.classList.toggle('on',on);if(on&&!M2.tf)M2.tf=S.tf==='15m'?'4h':S.tf==='4h'?'15m':S.tf==='1h'?'4h':'4h';
- m2h.innerHTML=on?[...TFL,'1W','1M'].map(t=>`<button data-t="${t}" class="${t===M2.tf?'on':''}" style="padding:3px 7px;font-size:11px">${t}</button>`).join('')+'<button data-x="1" style="padding:3px 7px;font-size:11px">✕</button>':'';
+ m2h.innerHTML=on?['1m',...TFL,'1W','1M'].map(t=>`<button data-t="${t}" class="${t===M2.tf?'on':''}" style="padding:3px 7px;font-size:11px">${t}</button>`).join('')+'<button data-x="1" style="padding:3px 7px;font-size:11px">✕</button>':'';
  m2h.querySelectorAll('button').forEach(b=>b.onclick=()=>{if(b.dataset.x){M2.on=false}else{M2.tf=b.dataset.t;M2.off=m2DefOff()}store('wdesk_m2',{on:M2.on,tf:M2.tf,h:M2.h,yz:M2.yz||1});m2Layout();m2Load(true)});
  resize()}
 const m2Live=()=>S.src==='binance'&&!S.full&&!S.custom;
@@ -3297,7 +3297,7 @@ async function eTest(){const c=eCfg();if(!c.tfs.length){$('#eRes').innerHTML='<s
 function eForm(){const chip=(id,vals,cur,lab,set)=>{$(id).innerHTML=vals.map(v=>`<button data-c="${v}" class="${String(v)===String(cur)?'on':''}">${lab(v)}</button>`).join('');$(id).querySelectorAll('button').forEach(b=>b.onclick=()=>{set(b.dataset.c);eForm()})};
  const opts=S.custom?['csv',...TFL]:TFL;if(!EB.tfs)EB.tfs=[curTf()];
  $('#eTfs').innerHTML=opts.map(tf=>{const av=tfAvail(tf);return `<button data-t="${tf}" class="${EB.tfs.includes(tf)&&av?'on':''}" ${av?'':'disabled style="opacity:.35"'}>${tfName(tf)}</button>`}).join('');
- $('#eTfs').querySelectorAll('button').forEach(b=>b.onclick=()=>{const t=b.dataset.t;EB.tfs=EB.tfs.includes(t)?EB.tfs.filter(x=>x!==t):[...EB.tfs,t];eForm()});
+ $('#eTfs').querySelectorAll('button').forEach(b=>b.onclick=()=>{const t=b.dataset.t;EB.tfs=EB.tfs.includes(t)?EB.tfs.filter(x=>x!==t):[...EB.tfs,t];if(t==='5m'&&EB.tfs.includes('5m')&&!EB.htf){EB.htf=true;toast('5m: Trend-Filter (1h) eingeschaltet – gegen den großen Trend gibt es auf 5m viele Fehlsignale')}eForm()});
  const blocked=opts.filter(t=>!tfAvail(t));$('#eTfNote').textContent=blocked.length?`Ausgegraut: kleiner als die Chart-Zeiteinheit (${tfName(curTf())}). Mit Live-Kursen gehen alle; sonst Chart auf eine kleinere Zeiteinheit stellen.`:'';
  chip('#eDev',[0,.01,.02,.03,.05,.08],EB.dev,v=>+v?ff(v*100)+' %':'Auto (je Zeiteinheit)',v=>EB.dev=+v);
  $('#eWaves').innerHTML=Object.keys(WNAME).map(k=>`<button data-w="${k}" class="${EB.waves[k]?'on':''}">${k}</button>`).join('');$('#eWaves').querySelectorAll('button').forEach(b=>b.onclick=()=>{EB.waves[b.dataset.w]=!EB.waves[b.dataset.w];eForm()});
@@ -3778,13 +3778,13 @@ const CTVAL={BTC:.01,ETH:.1,SOL:1,XRP:100,BNB:.01,DOGE:1000};
 async function okxCt(c){if(CTVAL[c]||CTVAL[c]===0)return CTVAL[c];try{const j=await getJ(`https://www.okx.com/api/v5/public/instruments?instType=SWAP&instId=${c}-USDT-SWAP`);const v=j&&j.data&&j.data[0]&&+j.data[0].ctVal;CTVAL[c]=v>0?v:0}catch(e){CTVAL[c]=0}return CTVAL[c]}
 async function getJ(u){const ctl=new AbortController(),to=setTimeout(()=>ctl.abort(),10000);try{const r=await fetch(u,{signal:ctl.signal});if(!r.ok)throw new Error('HTTP '+r.status);return await r.json()}finally{clearTimeout(to)}}
 const OIF={
- binance:async(sym,tf)=>{const per={'15m':'15m','1h':'1h','4h':'4h','1D':'1d'}[tf];const [oi,ls]=await Promise.all([getJ(`https://fapi.binance.com/futures/data/openInterestHist?symbol=${sym}&period=${per}&limit=500`),getJ(`https://fapi.binance.com/futures/data/globalLongShortAccountRatio?symbol=${sym}&period=${per}&limit=500`).catch(()=>[])]);
+ binance:async(sym,tf)=>{const per={'1m':'5m','5m':'5m','15m':'15m','1h':'1h','4h':'4h','1D':'1d'}[tf];const [oi,ls]=await Promise.all([getJ(`https://fapi.binance.com/futures/data/openInterestHist?symbol=${sym}&period=${per}&limit=500`),getJ(`https://fapi.binance.com/futures/data/globalLongShortAccountRatio?symbol=${sym}&period=${per}&limit=500`).catch(()=>[])]);
   if(!Array.isArray(oi)||!oi.length)throw new Error('keine Daten');return{oi:oi.map(x=>({t:+x.timestamp,v:+x.sumOpenInterestValue})),ls:(Array.isArray(ls)?ls:[]).map(x=>({t:+x.timestamp,l:+x.longAccount}))}},
- bybit:async(sym,tf)=>{const per={'15m':'15min','1h':'1h','4h':'4h','1D':'1d'}[tf];let list=[],cur='';
+ bybit:async(sym,tf)=>{const per={'1m':'5min','5m':'5min','15m':'15min','1h':'1h','4h':'4h','1D':'1d'}[tf];let list=[],cur='';
   for(let p=0;p<3;p++){const j=await getJ(`https://api.bybit.com/v5/market/open-interest?category=linear&symbol=${sym}&intervalTime=${per}&limit=200${cur?'&cursor='+encodeURIComponent(cur):''}`);if(!j||j.retCode!==0)throw new Error(j&&j.retMsg||'Fehler');list=list.concat(j.result.list||[]);cur=j.result.nextPageCursor;if(!cur)break}
   const lj=await getJ(`https://api.bybit.com/v5/market/account-ratio?category=linear&symbol=${sym}&period=${per}&limit=500`).catch(()=>null);
   if(!list.length)throw new Error('keine Daten');return{coin:true,oi:list.map(x=>({t:+x.timestamp,v:+x.openInterest})),ls:(lj&&lj.result&&lj.result.list||[]).map(x=>({t:+x.timestamp,l:+x.buyRatio}))}},
- okx:async(sym,tf)=>{const per={'15m':'15m','1h':'1H','4h':'4H','1D':'1D'}[tf],inst=COIN()+'-USDT-SWAP';
+ okx:async(sym,tf)=>{const per={'1m':'5m','5m':'5m','15m':'15m','1h':'1H','4h':'4H','1D':'1D'}[tf],inst=COIN()+'-USDT-SWAP';
   const [oj,lj]=await Promise.all([getJ(`https://www.okx.com/api/v5/rubik/stat/contracts/open-interest-history?instId=${inst}&period=${per}&limit=500`),getJ(`https://www.okx.com/api/v5/rubik/stat/contracts/long-short-account-ratio-contract?instId=${inst}&period=${per}&limit=500`).catch(()=>null)]);
   const d=oj&&oj.data;if(!Array.isArray(d)||!d.length)throw new Error(oj&&oj.msg||'keine Daten');
   return{oi:d.map(x=>({t:+x[0],v:+x[3]})),ls:(lj&&Array.isArray(lj.data)?lj.data:[]).map(x=>{const r=+x[1];return{t:+x[0],l:r/(1+r)}})}}};

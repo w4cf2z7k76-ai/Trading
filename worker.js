@@ -189,7 +189,7 @@ function makeEngine(ctx) {
   // Server führt nur Bots und deren Positionen – deine Hand-Trades bleiben bei der App
   const mine = o => o.key === pkey() && !o.replay && (AC.bots.includes(o) || o.bot != null);
   // ---- ab hier: Code aus der App ----
-  const TFMS={'15m':9e5,'1h':36e5,'4h':144e5,'1D':864e5,'1W':6048e5,'1M':26298e5};
+  const TFMS={'1m':6e4,'5m':3e5,'15m':9e5,'1h':36e5,'4h':144e5,'1D':864e5,'1W':6048e5,'1M':26298e5};
   const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
   function fmt(p){if(p==null||!isFinite(p))return '–';const a=Math.abs(p);const d=a>=1000?1:a>=10?2:a>=2?3:a>=0.1?4:6;return p.toLocaleString('de-DE',{minimumFractionDigits:d,maximumFractionDigits:d})}
   const pct=v=>(v*100).toFixed(1).replace('.',',')+' %';
@@ -441,7 +441,7 @@ function makeEngine(ctx) {
    if(first&&bt.skipFirst)return;
    const m=eMatch(z,bt);if(!m)return;st.match={pts:z.slice(-m.len).map(q=>({t:B[q.i].t,p:q.p})),names:m.names,wave:m.wave,side:m.side};
    const tg=`${tfName(tf)}: ${WNAME[m.wave]} ${m.side>0?'Long':'Short'}`;
-   if(bt.htf&&htfTrend(B,4)!==m.side){st.last=tg+' – gefiltert (Trend höhere ZE)';return}
+   if(bt.htf&&htfTrend(B,tf==='5m'?12:4)!==m.side){st.last=tg+' – gefiltert (Trend höhere ZE)';return}
    if(st.sh&&st.sh.d!==m.side)shEnd(st,st.sh.d*(lastP()-st.sh.e)/st.sh.r,B[B.length-1].t);
    AC.pos.filter(p=>p.bot===bt.id&&p.btf===tf&&p.dir!==m.side).forEach(p=>closePart(p,lastP(),p.qty,'Signalwechsel'));
    if(AC.pos.some(p=>p.bot===bt.id&&p.btf===tf)){st.last=tg+' – Position läuft bereits';return}
@@ -521,7 +521,7 @@ function makeEngine(ctx) {
   return { S, AC, onPrice, eBotTick, TFMS, laProc, kbCalc };
 }
 const jp = v => { try { return typeof v === 'string' ? JSON.parse(v) : (v || null); } catch (_) { return null; } };
-const ITV = { '1m': ['1', '1m', '1m'], '15m': ['15', '15m', '15m'], '1h': ['60', '1h', '1H'], '4h': ['240', '4h', '4H'], '1D': ['D', '1d', '1Dutc'] };
+const ITV = { '1m': ['1', '1m', '1m'], '5m': ['5', '5m', '5m'], '15m': ['15', '15m', '15m'], '1h': ['60', '1h', '1H'], '4h': ['240', '4h', '4H'], '1D': ['D', '1d', '1Dutc'] };
 // Kerzen (aufsteigend, {t,o,h,l,c,v}); gleiche Quelle wie die App, mit Ersatzquellen
 // Kursdaten ebenfalls über den Europa-Baustein (Fallback: direkt)
 let KENV = null;
@@ -1146,7 +1146,7 @@ async function bxRun(env, opt = {}) {
     const code = cfg.map[y]; if (!code) continue;
     const bots = run.filter(b => b.key.slice(8) === y && !bxPaused(bx, cfg, b.id) && !(cfg.kill && !(cfg.bots[b.id].resumeT > cfg.kill)));
     if (!bots.length) continue;
-    const TFM = { '15m': 9e5, '1h': 36e5, '4h': 144e5, '1D': 864e5 }, need = new Set();
+    const TFM = { '5m': 3e5, '15m': 9e5, '1h': 36e5, '4h': 144e5, '1D': 864e5 }, need = new Set();
     // Prüffenster nach Kerzenschluss: ganze 15m-Kerze bzw. 30 Min. – fällt ein Lauf aus (403), klappt es im nächsten (st.lastT verhindert Doppel-Einstiege)
     bots.forEach(b => (b.tfs || []).forEach(tf => { const ms = TFM[tf]; if (!ms) return; const st = (bx.bots[b.id] || {}).st || {}; if (!st[tf] || !st[tf].lastT || now - Math.floor(now / ms) * ms < Math.min(ms, 30 * 60e3)) need.add(tf); }));
     if (!need.size) continue;
