@@ -453,6 +453,7 @@ function makeEngine(ctx) {
     else if(sp[w]&&f.sh>=5&&f.avg>0){delete sp[w];notify('bot','🧹 '+bt.label+': '+nm+' wieder aktiv',`Beobachtet zuletzt Ø ${fR(f.avg)} – der Bot handelt das Signal wieder`)}
     if(sp[w]){if(!st.sh)st.sh={w,d:m.side,e:px,sl,r:Math.abs(px-sl),tp:tps.length?tps[0].p:null,t:B[B.length-1].t,tc:B[B.length-1].t};st.last=tg+' – 🧹 pausiert (nur beobachtet)';return}}
    if(kr&&kr.paused){st.last=tg+' – ⏸ Pause nach 5 Verlusten';return}
+   {const dh=bt.dlb?{pc:bt.dlb}:botDayHit();if(dh){st.last=tg+' – ⏸ Tageslimit Bots erreicht';if(!bt.dlb&&AC.gdbN!==dh.d){AC.gdbN=dh.d;ch=true;notify('bot','🛑 Bots: Tagesverlust '+ff(dh.pc.toFixed(1))+' %',`Grenze ${ff(dh.mx)} % erreicht – keine neuen Bot-Trades bis Mitternacht. Laufende Positionen behalten Stop und Ziele.`)}return}}
    const p=openPos({key:pkey(),label:(S.custom||S.sym)+' 🤖'+tfName(tf),mode:'fut',dir:m.side,sl,tps,be:true,trail:dev*100,ttp:0,csl:false,riskPct:kr?kr.pct:bt.riskUsd>0&&AC.bal>0?bt.riskUsd/AC.bal*100:bt.risk,base:kr?kr.base:undefined,lev,replay:isRp()},px);
    if(p){p.bot=bt.id;p.btf=tf;p.wave=m.wave;bt.trades++;st.last=`${tg} eröffnet @ ${fmt(px)}`;toast('🤖 '+st.last);notify('bot','🤖 '+(S.custom||S.sym)+' Elliott-Bot',st.last)}else st.last=tg+' – abgelehnt (Margin)'})});
  return ch}
@@ -499,6 +500,7 @@ function makeEngine(ctx) {
  if(e.sk){const o=e.skc,n=nw.skc;if(n&&n.q>=50&&(!o||o.t0!==n.t0))add('neues SK-Setup',`${n.q} % · Ziel ${fmt(n.tgt)}`);if(n&&o&&o.t0===n.t0&&o.hit)n.hit=true;e.skc=n}
  laApply(e,B,res.draws)}
   function eBotPnl(bt){return AC.hist.filter(t=>t.bot===bt.id).reduce((s,t)=>s+t.pnl,0)}
+  function botDayHit(){const mx=+AC.gdb||0;if(!(mx>0))return null;const d0=new Date();d0.setHours(0,0,0,0);const T=AC.hist.filter(t=>!t.replay&&!t.ex&&t.t1>=d0.getTime()),pl=T.filter(t=>t.bot!=null).reduce((x,t)=>x+t.pnl,0),base=AC.bal-T.reduce((x,t)=>x+t.pnl,0),pc=base>0?pl/base*100:0;return pc<=-mx?{pc,mx,d:d0.getTime()}:null}
   function kAdj(a){const n=a.length;if(!n)return{n:0,W:0,R:0,aw:0,al:0,k:null,shr:0,adj:null};const wt=a.map((_,i)=>Math.pow(.5,(n-1-i)/50)),sw=wt.reduce((x,y)=>x+y,0);let ww=0,swR=0,wl=0,slR=0;a.forEach((t,i)=>{if(t.R>0){ww+=wt[i];swR+=wt[i]*t.R}else{wl+=wt[i];slR+=wt[i]*Math.abs(t.R)}});
  const W=ww/sw,aw=ww?swR/ww:0,al=wl?slR/wl:0,R=al>0?aw/al:(aw>0?9:0),k=R>0?W-(1-W)/R:-1,shr=n/(n+30);return{n,W,R,aw,al,k,shr,adj:k/2*shr*100}}
   function kbCalc(bt,rs,P,now){const k=bt.kc||{},auto=!!k.auto,warm=+k.warm||.5,mn=+k.min||.25,stp=+k.stop||50,bud=+k.budget||0;
@@ -1094,7 +1096,7 @@ async function bxRun(env, opt = {}) {
   { const dk = bxDay(now); let cdirty = false;
     if (!bx.day || bx.day.d !== dk) {
       if (cfg.lock && cfg.lock.d !== dk) { cfg.lock = null; Object.values(cfg.bots).forEach(o => { o.resumeT = now; }); cdirty = true; ev.push({ title: '✅ Neuer Handelstag', body: 'Tagesverlust-Grenze zurückgesetzt · Bybit-Bots laufen wieder', sym: null }); }
-      bx.day = { d: dk, eq0: equity };
+      bx.day = { d: dk, eq0: equity, t0: now };
     }
     const lim = bxLim(cfg), loss = bx.day.eq0 > 0 ? (bx.day.eq0 - equity) / bx.day.eq0 * 100 : 0; res.dayLoss = loss;
     if (lim > 0 && !cfg.lock && cfg.lockSkip !== dk && loss >= lim) {
@@ -1141,6 +1143,11 @@ async function bxRun(env, opt = {}) {
     } catch (e) { log(`${b.label}: Kelly – ${e.message}`); }
   }
   // 2) neue Signale der Bybit-Bots (Code aus der App, nur kurz nach Kerzenschluss der jeweiligen Zeiteinheit)
+  // Tageslimit der Bybit-Bots (Schutz-Regeln der App): Bot-Verluste heute ≥ Grenze → keine neuen Bot-Trades bis Mitternacht
+  let dlb = null;
+  if (cfg.dlb > 0 && bx.day && bx.day.eq0 > 0) { const t0 = bx.day.t0 || 0, pl = (bx.hist || []).filter(h => h.bot != null && (h.t1 || 0) >= t0).reduce((a, h) => a + (h.pnl || 0), 0), pc = pl / bx.day.eq0 * 100;
+    if (pc <= -cfg.dlb) { dlb = +pc.toFixed(1); if (bx.dlbN !== bx.day.d) { bx.dlbN = bx.day.d; ev.push({ title: `🛑 Bybit-Bots: Tagesverlust ${String(dlb).replace('.', ',')} %`, body: `Grenze ${String(cfg.dlb).replace('.', ',')} % erreicht – keine neuen Bot-Trades bis Mitternacht. Laufende Positionen behalten Stop und Ziele.`, sym: null }); } } }
+  bx.botDay = dlb;
   const syms = [...new Set(run.map(b => b.key.slice(8)))];
   for (const y of syms) {
     const code = cfg.map[y]; if (!code) continue;
@@ -1154,7 +1161,7 @@ async function bxRun(env, opt = {}) {
       const m1 = await klines(code, '1m', 3, pref); if (m1.err) throw new Error(m1.err);
       const lb = m1.bars.filter(b => b.t + 60e3 <= now).pop() || m1.bars[m1.bars.length - 1];
       const tfData = {}; for (const tf of need) { const r = await klines(code, tf, 1000, pref); if (!r.err) tfData[tf] = { bars: r.bars, ts: now, sym: y }; }
-      const copies = bots.map(b => ({ ...JSON.parse(JSON.stringify(b)), st: JSON.parse(JSON.stringify((bx.bots[b.id] || {}).st || {})), kr: b.kelly && b.kc ? (bx.bots[b.id] || {}).kr || null : null, krs: (bx.bots[b.id] || {}).rs || [] }));
+      const copies = bots.map(b => ({ ...JSON.parse(JSON.stringify(b)), st: JSON.parse(JSON.stringify((bx.bots[b.id] || {}).st || {})), kr: b.kelly && b.kc ? (bx.bots[b.id] || {}).kr || null : null, krs: (bx.bots[b.id] || {}).rs || [], dlb: dlb }));
       const acct = { bal: equity, fee: BX_FEE, pos: [...bx.pos], ord: [], hist: [], bots: copies };
       const sfEv = []; const E = makeEngine({ acct, data: {}, notify: (k, t, bd) => { if (/^🧹/.test(t || '')) sfEv.push({ title: '🟠 Bybit Demo: ' + t, body: bd || '', sym: y }); } });
       E.S.sym = y; E.S.tf = '1m'; E.S.bars = [{ ...lb }]; E.S.tfData = tfData;
@@ -1454,7 +1461,7 @@ export default {
         if (op === 'cfg') { // App meldet ihre Bybit-Bots (ohne Rechenstand)
           const nb = {}; (b.bots || []).forEach(x => { if (x && x.id != null && x.ex === 'bybit') { const o = cfg.bots[x.id] || {}; nb[x.id] = { id: x.id, type: x.type, key: x.key, label: x.label, ex: 'bybit', state: x.state, tfs: x.tfs, waves: x.waves, dir: x.dir, risk: x.risk, riskUsd: x.riskUsd || 0, kelly: !!x.kelly, sf: !!x.sf, kc: x.kelly && x.kc ? { auto: !!x.kc.auto, bt: x.kc.bt || null, budget: +x.kc.budget || 0, warm: +x.kc.warm || .5, min: +x.kc.min || .25, max: +x.kc.max || 2, stop: +x.kc.stop || 50, pnl0: +x.kc.pnl0 || 0, wd: +x.kc.wd || 0 } : null, lev: x.lev, tp: x.tp, htf: x.htf, dev: x.dev || 0, skipFirst: x.skipFirst, trades: 0, pnl: 0, inv: 0, cyc: 0, t0: x.t0, resumeT: o.resumeT || 0 }; } });
           Object.values(cfg.bots).forEach(o => { if (!nb[o.id]) nb[o.id] = { ...o, state: 'stopped' }; });
-          cfg.bots = nb; Object.assign(cfg.map, b.map || {}); await saveCfg();
+          cfg.bots = nb; Object.assign(cfg.map, b.map || {}); if (b.dlb != null) cfg.dlb = +b.dlb || 0; await saveCfg();
         } else if (op === 'stop') { const o = cfg.bots[b.id]; if (o) { o.state = 'stopped'; await saveCfg(); } }
         else if (op === 'resume') { const o = cfg.bots[b.id]; if (o) { o.resumeT = Date.now(); await saveCfg(); } }
         else if (op === 'kill') { cfg.kill = Date.now(); await saveCfg(); }
@@ -1476,7 +1483,7 @@ export default {
         else if (op !== 'state') return json(h, { error: 'notfound' }, 404);
         let ran = null; if (op !== 'state' && op !== 'resume' && op !== 'hand' && op !== 'lim' && op !== 'mmode') ran = await bxRun(env).catch(e => ({ err: String(e.message || e) }));
         const cfgN = ran ? ((await KV.get('bxcfg', 'json')) || cfg) : cfg;
-        const { bx } = await bxLoad(KV); { const d = await bxDead(KV); bx.pos = bx.pos.filter(q => !(q.id != null && d[q.id])); } const out = { ok: true, acc: env.__live ? 'live' : 'demo', lim: env.__live ? liveLim(cfgN) : null, liveOn: env.__live ? liveOn(env) : null, key: !!(env.BYBIT_DEMO_KEY && env.BYBIT_DEMO_SECRET), ran, kill: cfgN.kill || 0, bots: {}, pos: [], hist: bx.hist.slice(0, 100), err: bx.err.filter(e => !/HTTP 403/.test(e.m)).slice(0, 10), w: bx.w || null, via: BXVIA.eu, day: { eq0: bx.day && bx.day.d === bxDay(Date.now()) ? bx.day.eq0 : null, lim: bxLim(cfgN), lock: bxLocked(cfgN, Date.now()) ? cfgN.lock : null },
+        const { bx } = await bxLoad(KV); { const d = await bxDead(KV); bx.pos = bx.pos.filter(q => !(q.id != null && d[q.id])); } const out = { ok: true, botDay: bx.botDay != null ? bx.botDay : null, botDayHit: bx.botDay != null, acc: env.__live ? 'live' : 'demo', lim: env.__live ? liveLim(cfgN) : null, liveOn: env.__live ? liveOn(env) : null, key: !!(env.BYBIT_DEMO_KEY && env.BYBIT_DEMO_SECRET), ran, kill: cfgN.kill || 0, bots: {}, pos: [], hist: bx.hist.slice(0, 100), err: bx.err.filter(e => !/HTTP 403/.test(e.m)).slice(0, 10), w: bx.w || null, via: BXVIA.eu, day: { eq0: bx.day && bx.day.d === bxDay(Date.now()) ? bx.day.eq0 : null, lim: bxLim(cfgN), lock: bxLocked(cfgN, Date.now()) ? cfgN.lock : null },
           conn: { okT: bx.okT || null, failT: bx.failT || null, failMsg: bx.failMsg || null, down: !!bx.failPushed },
           hand: bx.pos.filter(p => p.kind === 'hand').map(p => ({ id: p.id, mode: p.mode, sym: p.sym, code: p.code, label: p.label, base: p.base, dir: p.dir, type: p.type, filled: !!p.filled, entry: p.entry, sl: p.sl, tps: p.tps.map(t => ({ p: t.pb || t.p, pct: t.pct, hit: !!t.hit })), hits: p.hits || 0, qty: p.qtyNet || p.qty0b || p.qtyAsk, lev: p.levB || null, be: p.be, trail: p.trail, lastPx: p.lastPx || null, t0: p.t0, lcs: p.lcs || [] })) };
         Object.keys(bx.bots).forEach(id => { out.bots[id] = { ...bx.bots[id], rs: (bx.bots[id].rs || []).slice(-300), paused: bxPaused(bx, cfg, id) ? bx.bots[id].paused : null }; });
