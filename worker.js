@@ -1344,7 +1344,10 @@ async function repRun(env, opt = {}) {
   if (!L.length) return { n: 0 };
   const part = (A, nm) => { if (!A.length) return null; const w = A.filter(t => t.R > 0).length, pnl = A.reduce((a, t) => a + (t.pnl || 0), 0), sR = A.reduce((a, t) => a + (t.R || 0), 0);
     return `${nm}: ${A.length} Trade${A.length > 1 ? 's' : ''} · ${Math.round(w / A.length * 100)} % Treffer · ${bxMoney(pnl)} (${sR >= 0 ? '+' : ''}${sR.toFixed(1).replace('.', ',')} R)`; };
-  const body = [part(L.filter(t => t.ex !== 'bybit'), 'Spielgeld'), part(L.filter(t => t.ex === 'bybit'), '🟠 Bybit')].filter(Boolean).join(' · ') + ' – antippen für Details';
+  const G = {}; L.filter(t => t.bot != null).forEach(t => { (G[t.bot] || (G[t.bot] = [])).push(t); });
+  const bots = Object.values(G).map(a => ({ l: String(a[0].label || 'Bot').replace(/ 🤖.*| 🟠| 🔴/g, '') + (a[0].ex === 'bybit' ? ' 🟠' : ''), n: a.length, s: a.reduce((x, t) => x + (isFinite(t.R) ? t.R : 0), 0) })).sort((x, y) => y.s - x.s);
+  const bb = bots.length && bots[0].s > 0 ? `🏆 Bester Bot: ${bots[0].l} (${bots[0].s >= 0 ? '+' : ''}${bots[0].s.toFixed(1).replace('.', ',')} R)` : null;
+  const body = [part(L.filter(t => t.ex !== 'bybit'), 'Spielgeld'), part(L.filter(t => t.ex === 'bybit'), '🟠 Bybit'), bb].filter(Boolean).join(' · ') + ' – antippen für Details';
   await pushAll(env, { title: '📈 Dein Wochenbericht', body, tag: 'rep-' + wk, nav: { act: 'rep' } }, false);
   return { n: L.length };
 }
