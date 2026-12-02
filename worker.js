@@ -1340,6 +1340,7 @@ async function bybit(env, which, method, path, params) {
 }
 
 // 📈 Wochenbericht als Mitteilung: sonntags ab 18 Uhr (deutsche Zeit), auch wenn die App zu ist
+function bkMeta(data) { let n = 0, bots = 0, bal = null; try { const a = JSON.parse(data.wdesk_acct || 'null'); if (a) { n = (a.hist || []).filter(t => !t.replay).length; bots = (a.bots || []).length; bal = a.bal; } } catch (_) {} return { n, bots, bal, kb: Math.round(JSON.stringify(data).length / 1024) }; }
 async function repRun(env, opt = {}) {
   const KV = env.WDESK; if (!KV) return null; const now = opt.now || Date.now();
   const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Berlin', weekday: 'short', hour: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(now)).map(x => [x.type, x.value]));
@@ -1387,6 +1388,9 @@ export default {
         if (!KV) return json(h, { error: 'nokv', msg: 'Speicher fehlt: in Cloudflare unter Bindings einen KV-Namespace mit dem Namen WDESK verbinden' }, 400);
         const head = (await KV.get('head', 'json')) || { v: 0, t: 0, dev: null, name: null, lead: null };
         if (url.pathname === '/sync/head') return json(h, head);
+        // 🗂 Datensicherung: 7 Tageskopien (rollierend), je Tag höchstens alle 3 Std. erneuert
+        if (url.pathname === '/sync/bk' && req.method === 'GET') return json(h, { list: (await KV.get('bkidx', 'json')) || [] });
+        if (url.pathname.startsWith('/sync/bk/') && req.method === 'GET') { const d = url.pathname.slice(9).replace(/[^0-9-]/g, ''); const x = await KV.get('bk:' + d, 'json'); if (!x) return json(h, { error: 'notfound', msg: 'Sicherung nicht gefunden' }, 404); return json(h, { data: x.data, t: x.t, d, head }); }
         if (url.pathname === '/sync' && req.method === 'GET') {
           const snap = (await KV.get('snap', 'json')) || { v: 0, data: null };
           return json(h, { head, data: snap.data, v: snap.v });
@@ -1400,9 +1404,14 @@ export default {
         if (url.pathname === '/sync' && req.method === 'POST') {
           if (b.base !== head.v && !b.force) return json(h, { error: 'conflict', msg: 'Neuerer Stand auf dem Server', head }, 409);
           if (!b.data || typeof b.data !== 'object') return json(h, { error: 'bad', msg: 'Keine Daten' }, 400);
+          const meta = bkMeta(b.data);
+          // Schutz: ein fast leerer Stand überschreibt keinen vollen ohne Rückfrage
+          if (head.meta && head.meta.n >= 10 && meta.n < head.meta.n * 0.5 && !b.shrinkOk) return json(h, { error: 'shrink', msg: `Auf dem Server liegen ${head.meta.n} Trades, dieses Gerät hat nur ${meta.n}`, old: head.meta, now: meta }, 409);
           const v = head.v + 1, t = Date.now();
           await KV.put('snap', JSON.stringify({ v, data: b.data }));
-          const nh = { v, t, dev: String(b.dev || ''), name: String(b.name || ''), lead: b.force ? { id: String(b.dev || ''), name: String(b.name || ''), t } : head.lead };
+          try { const dk = bxDay(t); let idx = (await KV.get('bkidx', 'json')) || []; const cur = idx.find(x => x.d === dk);
+            if (!cur || t - cur.t > 3 * 36e5) { await KV.put('bk:' + dk, JSON.stringify({ t, data: b.data })); idx = [{ d: dk, t, ...meta }, ...idx.filter(x => x.d !== dk)].sort((a, c) => c.t - a.t); for (const x of idx.slice(7)) await KV.delete('bk:' + x.d); await KV.put('bkidx', JSON.stringify(idx.slice(0, 7))); } } catch (_) {}
+          const nh = { v, t, meta: { ...meta, t }, dev: String(b.dev || ''), name: String(b.name || ''), lead: b.force ? { id: String(b.dev || ''), name: String(b.name || ''), t } : head.lead };
           await KV.put('head', JSON.stringify(nh));
           return json(h, nh);
         }

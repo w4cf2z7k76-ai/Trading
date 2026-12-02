@@ -2320,7 +2320,7 @@ async function lvApi(path,body,ms){if(!LIVE.url)throw new Error('Keine Server-Ad
  catch(e){throw new Error(e.name==='AbortError'?'Server antwortet nicht (Zeitüberschreitung)':'Server nicht erreichbar – Adresse prüfen')}finally{clearTimeout(to)}
  const j=await r.json().catch(()=>({error:'http',msg:'HTTP '+r.status}));
  if(r.status===401&&path!=='/login'){LVT=null;store('wdesk_lvtok',null);LVU=false;updMode()}
- if(!r.ok){const e=new Error(j.msg||('HTTP '+r.status));e.code=j.error;throw e}return j}
+ if(!r.ok){const e=new Error(j.msg||('HTTP '+r.status));e.code=j.error;e.j=j;throw e}return j}
 async function bb(method,path,params,env){const j=await lvApi('/bybit',{env:env||lvEnv(),method,path,params});if(j.retCode!==0){const e=new Error(`Bybit: ${j.retMsg||j.msg||'Fehler'}${j.retCode!=null?' ('+j.retCode+')':''}`);e.code=j.retCode;throw e}return j.result}
 async function lvLogin(pw){const j=await lvApi('/login',{password:pw});LVT={tok:j.token,exp:Date.now()+j.hours*36e5-6e4,demo:!!j.demo,live:!!j.live};store('wdesk_lvtok',LVT);return j}
 // --- Face ID (Passkey) ---
@@ -2411,7 +2411,7 @@ function lvOpen(){const el=$('#lvOut'),ok=lvTokOK(),mode=LIVE.mode;
  el.querySelectorAll('[data-xs]').forEach(b=>b.onclick=()=>{XS.src=b.dataset.xs;xsSave();Object.keys(FEED).forEach(k=>delete FEED[k]);Object.keys(KC).forEach(k=>delete KC[k]);Object.values(BGX).forEach(c=>{try{bgWS(c)}catch(_){}});loadData();lvOpen();toast('Kursquelle: '+(XS.src==='bybit'?'Bybit Perpetual':'Binance'))});
  $('#lvUrl').onchange=()=>{let u=$('#lvUrl').value.trim();if(u&&!/^https?:\/\//.test(u))u='https://'+u;LIVE.url=u.replace(/\/+$/,'');liveSave();LVT=null;store('wdesk_lvtok',null);lvOpen()};
  const li=$('#lvIn');if(li)li.onclick=async()=>{const pw=$('#lvPw').value;if(!LIVE.url){msg('Bitte zuerst die Server-Adresse eintragen','warn');return}if(!pw){msg('Passwort eingeben','warn');return}msg('Melde an …');
-  try{const p=await lvApi('/ping');if(!p||p.app!=='wellen-desk')throw new Error('Das ist nicht dein Wellen-Desk-Server');await lvLogin(pw);toast('Angemeldet ✅');lvOpen()}catch(e){msg(e.message,'bad')}};
+  try{const p=await lvApi('/ping');if(!p||p.app!=='wellen-desk')throw new Error('Das ist nicht dein Wellen-Desk-Server');await lvLogin(pw);toast('Angemeldet ✅');setTimeout(()=>bkAsk(),400);lvOpen()}catch(e){msg(e.message,'bad')}};
  const lo=$('#lvOut2');if(lo)lo.onclick=()=>{LVT=null;store('wdesk_lvtok',null);LVU=false;if(LIVE.mode!=='app'){LIVE.mode='app';liveSave()}updMode();renderPanel();lvOpen()};
  const lt=$('#lvTest');if(lt)lt.onclick=async()=>{msg('Teste …');const res=[];
   try{const s=await lvApi('/ping');res.push(`Server ✅ (Rechenzentrum ${s.colo||'?'}${s.country?', '+s.country:''})`)}catch(e){msg('Server: '+e.message,'bad');return}
@@ -2435,11 +2435,26 @@ const syKeys=()=>Object.keys(localStorage).filter(k=>k.startsWith('wdesk_')&&!SY
 function syHash(s){let h=5381;for(let i=0;i<s.length;i++)h=(h*33)^s.charCodeAt(i);return(h>>>0).toString(36)+s.length}
 function svMap(){const m={},add=k=>{const y=bgSym(k);if(y&&BIN[y])m[y]=BIN[y]};AC.bots.forEach(b=>{if(!b.replay&&b.state!=='stopped'&&b.state!=='done')add(b.key)});AC.pos.forEach(p=>{if(!p.replay&&p.bot!=null)add(p.key)});LA.forEach(e=>{if(e.src==='binance')add('binance:'+e.sym)});return m}
 function sySnap(){const d={};syKeys().forEach(k=>{let v=localStorage.getItem(k);if(k==='wdesk_acct'){try{const a=JSON.parse(v);(a.pos||[]).forEach(p=>delete p.lpx);v=JSON.stringify(a)}catch(_){}}d[k]=v});d.wdesk_srvmap=JSON.stringify(svMap());return d}
+/* 🗂 Datensicherung: Server hält den aktuellen Stand + 7 Tageskopien */
+const bkDt=t=>new Date(t).toLocaleString('de-DE',{weekday:'short',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
+async function bkAsk(){try{if(SY.on||!lvTokOK())return;const hd=await lvApi('/sync/head');const m=hd&&hd.meta;if(!m||!(m.n||m.bots))return;const loc=AC.hist.filter(t=>!t.replay).length;if(loc>=m.n&&AC.bots.length>=m.bots)return;
+ if(confirm(`🗂 Gesicherten Stand vom ${bkDt(m.t||hd.t)} laden?\n(${m.n} Trades, ${m.bots} Bots${m.bal!=null?', Konto '+money(m.bal):''})\n\nErsetzt den Stand auf diesem Gerät (${loc} Trades) und schaltet den Geräte-Abgleich ein.`)){SY.on=true;SY.v=0;syMeta();await syCheck(true)}}catch(e){}}
+async function bkOpen(){let m=$('#mBk');if(!m){m=document.createElement('div');m.className='modal';m.id='mBk';m.innerHTML='<div class="box" style="width:min(96%,460px)"><h3>🗂 Datensicherung</h3><div id="bkOut"></div><div class="row"><button data-close class="on">Fertig</button></div></div>';document.body.appendChild(m);m.addEventListener('click',e=>{if(e.target===m||e.target.hasAttribute('data-close'))m.classList.remove('open')})}
+ const el=$('#bkOut');m.classList.add('open');if(!lvTokOK()){el.innerHTML='<div class="mut">Erst unter ☰ › Börse & Live-Konto am Server anmelden.</div>';return}el.innerHTML='<div class="mut">Lade …</div>';
+ let L=[],hd=null;try{[L,hd]=await Promise.all([lvApi('/sync/bk').then(j=>j.list||[]),lvApi('/sync/head')])}catch(e){el.innerHTML=`<span class="bad">${e.code==='notfound'?'Server ist noch alt – neue worker.js wird gerade eingespielt':e.message}</span>`;return}
+ const cur=hd&&hd.meta;el.innerHTML=`<div class="mut" style="font-size:12px;margin-bottom:6px">Dein Server speichert laufend den aktuellen Stand${SY.on?'':' (Geräte-Abgleich ist aus – dann wird nichts gesichert)'} und dazu je Tag eine Kopie. Es bleiben immer nur die letzten 7 Tage – ältere werden überschrieben.</div>
+ ${cur?`<div class="card" style="padding:8px 10px;font-size:13px"><b>Aktuell auf dem Server</b> · ${bkDt(cur.t||hd.t)}<br>${cur.n} Trades · ${cur.bots} Bots${cur.bal!=null?' · Konto '+money(cur.bal):''} · ${cur.kb} KB</div>`:''}
+ ${L.length?L.map(x=>`<div class="mrow" style="cursor:default"><span>🗂</span><span style="flex:1"><b>${bkDt(x.t)}</b><br><small style="margin:0" class="mut">${x.n} Trades · ${x.bots} Bots${x.bal!=null?' · '+money(x.bal):''} · ${x.kb} KB</small></span><button data-bkl="${x.d}" style="flex:none">Laden</button></div>`).join(''):'<div class="mut" style="padding:6px 0">Noch keine Tageskopien – die erste entsteht beim nächsten Abgleich.</div>'}
+ <div class="mut" style="font-size:11px;margin-top:6px">Laden ersetzt den Stand auf diesem Gerät und danach auch den aktuellen Stand auf dem Server. Die anderen Tageskopien bleiben erhalten.</div>`;
+ el.querySelectorAll('[data-bkl]').forEach(b=>b.onclick=async()=>{const x=L.find(y=>y.d===b.dataset.bkl);if(!confirm(`Sicherung vom ${bkDt(x.t)} laden?\n(${x.n} Trades, ${x.bots} Bots)\n\nDer Stand auf diesem Gerät wird ersetzt.`))return;
+  try{const r=await lvApi('/sync/bk/'+x.d);SY.on=true;try{sessionStorage.setItem('wdesk_bkpush','1')}catch(_){}syApply({data:r.data,v:r.head?r.head.v:SY.v,head:{name:'Sicherung '+bkDt(x.t)}})}catch(e){toast(e.message)}})}
+setTimeout(()=>{try{if(sessionStorage.getItem('wdesk_bkpush')){sessionStorage.removeItem('wdesk_bkpush');SY.on=true;SY.h=null;SY.shrinkOk=true;syMeta();setTimeout(()=>syPush('force').then(()=>toast('🗂 Sicherung geladen und als aktueller Stand gespeichert')),1500)}}catch(_){}},800);
 function syApply(r){const keep=new Set(Object.keys(r.data||{}));syKeys().forEach(k=>{if(!keep.has(k))localStorage.removeItem(k)});Object.entries(r.data||{}).forEach(([k,v])=>{if(v!=null)localStorage.setItem(k,v)});
  SY.v=r.v;SY.h=syHash(JSON.stringify(r.data||{}));SY.last=Date.now();syMeta();try{sessionStorage.setItem('wdesk_synced',(r.head&&r.head.name)||'Server')}catch(_){}location.reload()}
 async function syPush(force){if(!SY.on||SY.ro||!lvTokOK()||SY.busy)return;const d=sySnap(),h=syHash(JSON.stringify(d));if(!force&&h===SY.h)return;SY.busy=true;
- try{const r=await lvApi('/sync',{base:SY.v,data:d,dev:DEVID,name:DEVN,force:force==='force'});SY.v=r.v;SY.h=h;SY.pushT=Date.now();SY.err=null;SY.lead=r.lead;syMeta()}
- catch(e){if(e.code==='conflict'){SY.busy=false;await syCheck(true);return}SY.err=e.message}finally{SY.busy=false}syBadge()}
+ try{const r=await lvApi('/sync',{base:SY.v,data:d,dev:DEVID,name:DEVN,force:force==='force',shrinkOk:!!SY.shrinkOk});SY.v=r.v;SY.h=h;SY.pushT=Date.now();SY.err=null;SY.lead=r.lead;SY.shrinkOk=false;syMeta()}
+ catch(e){if(e.code==='conflict'){SY.busy=false;await syCheck(true);return}
+  if(e.code==='shrink'){const o=(e.j&&e.j.old)||{},nw=(e.j&&e.j.now)||{};SY.busy=false;if(confirm(`🗂 Achtung: Auf deinem Server liegen ${o.n} Trades und ${o.bots} Bots, dieses Gerät hat nur ${nw.n} Trades.\n\nOK = trotzdem mit diesem (kleineren) Stand überschreiben\nAbbrechen = nichts überschreiben (Sicherung bleibt)`)){SY.shrinkOk=true;return syPush('force')}SY.err='Hochladen angehalten – Server hat einen größeren Stand (☰ › Datensicherung)';syBadge();return}SY.err=e.message}finally{SY.busy=false}syBadge()}
 async function syClaim(){const hd=await lvApi('/sync/lead',{dev:DEVID,name:DEVN});SY.lead=hd.lead;SY.ro=false;syBadge();return hd}
 // beim Öffnen/Sichtbarwerden: neuesten Stand holen und dieses Gerät aktiv machen
 async function syCheck(claim){if(!SY.on||!lvTokOK())return syBadge();try{const hd=await lvApi('/sync/head');SY.err=null;
@@ -2980,7 +2995,7 @@ function renderMenu(){const ok=ntOK()&&NT.on,lb=store('wdesk_lastbk'),days=lb?Ma
   ${FEAT.report?R('rep','📈','Wochen-Bericht',''):''}
   ${FEAT.train?R('train','🎯','Replay-Training',TR.rounds?TR.pts+' Punkte':''):''}
   ${R('bt','🧪','SK-Backtest','')}</div>
-  <div class="mgt">Konto</div><div class="mgrp">${R('la','🔴',`Live-Analysen${LA.length?' ('+LA.length+')':''}`,LA.length?LA.map(e=>e.sym.replace(/\/USDT?$/,'')+' '+e.tf).slice(0,3).join(', '):'keine aktiv')}${R('live','🔗','Börse & Live-Konto',LIVE.mode==='app'?'Demo (App)':LIVE.mode==='bdemo'?'Bybit-Demo':'BYBIT LIVE')}</div>
+  <div class="mgt">Konto</div><div class="mgrp">${R('la','🔴',`Live-Analysen${LA.length?' ('+LA.length+')':''}`,LA.length?LA.map(e=>e.sym.replace(/\/USDT?$/,'')+' '+e.tf).slice(0,3).join(', '):'keine aktiv')}${R('sbk','🗂','Datensicherung',SY.on?'7 Tage auf dem Server':'aus')}${R('live','🔗','Börse & Live-Konto',LIVE.mode==='app'?'Demo (App)':LIVE.mode==='bdemo'?'Bybit-Demo':'BYBIT LIVE')}</div>
   <div class="mgt">Funktionen</div><div class="mgrp">
   ${R('feat','🧩','Funktionen ein/aus',Object.keys(FTXT).filter(k=>FEAT[k]).length+' von '+Object.keys(FTXT).length+' an')}
   ${R('guard','🛡️','Schutz-Regeln',FEAT.guard?(guardMsg()?'gesperrt':'an'):'aus')}</div>
@@ -3001,6 +3016,7 @@ function renderMenu(){const ok=ntOK()&&NT.on,lb=store('wdesk_lastbk'),days=lb?Ma
  $('#menuOut').querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>{const m=b.dataset.m;
   if(m==='ntq'||m==='bk'){close();renderSet();$('#mSet').classList.add('open');return}
   close();
+  if(m==='sbk'){bkOpen();return}
   if(m==='ai')aiOpen();
   else if(m==='jr')acOpen();
   else if(m==='stat'){acOpen();setTimeout(()=>{const c=$('#sgC');if(c)c.scrollIntoView({block:'start'})},60)}
