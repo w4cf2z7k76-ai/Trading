@@ -12,7 +12,7 @@
 //   ANTHROPIC_API_KEY  (Secret)  für die Claude-Analyse in der App (console.anthropic.com)
 //   ALLOWED_ORIGIN     (Text)    https://w4cf2z7k76-ai.github.io
 
-const VERSION = '4.3';
+const VERSION = '4.4';
 const HOSTS = { demo: 'https://api-demo.bybit.com', live: 'https://api.bybit.com' };
 const RECV = '10000';
 
@@ -1198,7 +1198,7 @@ async function bxRun(env, opt = {}) {
         if (sz > 0) { p.filled = true; p.entry = bxNum(x.avgPrice, p.entry); }
         else { if (now - p.t0 > 3 * 60e3) { bx.pos = bx.pos.filter(q => q !== p); log(`${p.label}: Einstieg wurde bei Bybit nicht ausgeführt`); } continue; }
       }
-      if (sz <= 0) { if (await bxBook(env, bx, p, now, ev)) { try { await bxCall(env, 'POST', '/v5/order/cancel-all', { category: 'linear', symbol: p.code }); } catch (_) {} } continue; }
+      if (sz <= 0) { p.gone = p.gone || now; if (await bxBook(env, bx, p, now, ev)) { try { await bxCall(env, 'POST', '/v5/order/cancel-all', { category: 'linear', symbol: p.code }); } catch (_) {} } continue; }
       const kill = !hand && cfg.kill && cfg.kill > p.t0;
       if ((!hand && (!c || c.state !== 'run')) || kill || p.close) { await bxClose(env, p, x, p.close || (kill ? 'Not-Aus' : 'Bot gestoppt')); continue; }
       const m = await bxManage(env, p, x, now, pref);
@@ -1252,8 +1252,8 @@ async function bxRun(env, opt = {}) {
         const bt = copies.find(b => b.id === np.bot), st = bt && bt.st[np.btf], tg = st && st.last ? st.last.replace(/ eröffnet @.*/, '') : (np.label);
         np.sym = y;
         if (bpos[code] || bx.pos.some(p => p.code === code && p.mode !== 'spot' && !p.close)) { if (st) st.last = tg + ' – übersprungen (Bybit: schon eine Position auf dem Paar)'; continue; }
-        if (bx.pos.filter(p => !p.close && p.mode !== 'spot').length >= BX_POS_MAX) { if (st) st.last = tg + ` – übersprungen (max. ${BX_POS_MAX} Bybit-Positionen)`; continue; }
-        if (cfg.rmax > 0 && equity > 0) { const rk = q => { const n = q.qtyNet || q.qty0b || q.qty || 0; return q.sl > 0 && q.entry > 0 && n > 0 ? Math.max(0, q.dir * (q.entry - q.sl)) * n : 0; }, tot = bx.pos.filter(q => !q.close).reduce((a, q) => a + rk(q), 0) + rk(np), pc = tot / equity * 100;
+        if (bx.pos.filter(p => !p.close && !p.gone && p.mode !== 'spot').length >= BX_POS_MAX) { if (st) st.last = tg + ` – übersprungen (max. ${BX_POS_MAX} Bybit-Positionen)`; continue; }
+        if (cfg.rmax > 0 && equity > 0) { const rk = q => { const n = q.qtyNet || q.qty0b || q.qty || 0; return q.sl > 0 && q.entry > 0 && n > 0 ? Math.max(0, q.dir * (q.entry - q.sl)) * n : 0; }, tot = bx.pos.filter(q => !q.close && !q.gone).reduce((a, q) => a + rk(q), 0) + rk(np), pc = tot / equity * 100;
           if (pc > cfg.rmax) { if (st) st.last = tg + ` – übersprungen (Gesamtrisiko ${String(+pc.toFixed(1)).replace('.', ',')} % > ${String(cfg.rmax).replace('.', ',')} %)`; continue; } }
         try {
           const errs = await bxOpen(env, np, code, now); bx.pos.push(np); res.ent.push(y);
