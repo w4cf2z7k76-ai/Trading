@@ -1876,7 +1876,7 @@ function laInfo0(c,B,kind){const P=c.pts.map(q=>q.p),T=c.pts.map(q=>B[q.i]?B[q.i
  return o}
 function laNew(R,k,B){return{cur:R&&R.best?laInfo(R.best,B):{none:true},skc:k?laInfo(k,B,'sk'):null}}
 function laUpsert(R,k){if(S.tf==='1W'||S.tf==='1M'){toast('Live-Analyse gibt es für 15m bis 1D – Wochen-/Monatskerzen sind dafür zu träge');return false}const key=laCurKey();if(!key)return false;let e=LA.find(x=>laKeyOf(x)===key);
- if(!e){if(LA.length>=10){toast('Maximal 10 Live-Analysen – unter ☰ › Live-Analysen eine beenden');return false}e={id:Date.now().toString(36),src:S.src,sym:S.sym,tf:S.tf,created:Date.now(),hist:[]};LA.push(e)}
+ if(!e){if(LA.length>=20){toast('Maximal 20 Live-Analysen – unter ☰ › Live-Analysen eine beenden');return false}e={id:Date.now().toString(36),src:S.src,sym:S.sym,tf:S.tf,created:Date.now(),hist:[]};LA.push(e)}
  const B=S.bars,L=B.length-1;Object.assign(e,{ew:!!S.optEW,sk:!!S.optSK,devAuto:S.devAuto,dev:S.dev,lastT:B[L-1].t,chkT:B[L].t,bH:B[L].h,bL:B[L].l,ts:Date.now()},laNew(R,k,B));
  e.hist.unshift({t:Date.now(),m:'Gestartet: '+(e.cur.none?'keine Zählung':e.cur.st+' · '+e.cur.q+' %')});if(e.hist.length>30)e.hist.length=30;laSave();return true}
 function laRemove(e){const i=LA.indexOf(e);if(i>=0)LA.splice(i,1);delete LAB[e.id];laSave()}

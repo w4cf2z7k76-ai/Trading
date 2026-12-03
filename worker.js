@@ -12,7 +12,7 @@
 //   ANTHROPIC_API_KEY  (Secret)  für die Claude-Analyse in der App (console.anthropic.com)
 //   ALLOWED_ORIGIN     (Text)    https://w4cf2z7k76-ai.github.io
 
-const VERSION = '4.0';
+const VERSION = '4.1';
 const HOSTS = { demo: 'https://api-demo.bybit.com', live: 'https://api.bybit.com' };
 const RECV = '10000';
 
@@ -563,7 +563,7 @@ async function engRun(env, opt = {}) {
   const symOfK = k => k && k.startsWith('binance:') ? k.slice(8) : null;
   const actBot = b => !b.replay && b.ex !== 'bybit' && b.state !== 'stopped' && b.state !== 'done' && ['elliott', 'grid', 'channel'].includes(b.type);
   const syms = [...new Set([...(acct.bots || []).filter(actBot).map(b => symOfK(b.key)), ...(acct.pos || []).filter(p => !p.replay && p.bot != null).map(p => symOfK(p.key))].filter(y => y && map[y]))].slice(0, 12);
-  const LAs = jp(snap.data.wdesk_la) || [], laAct = LAs.filter(e => e.src === 'binance' && map[e.sym]).slice(0, 10);
+  const LAs = jp(snap.data.wdesk_la) || [], laAct = LAs.filter(e => e.src === 'binance' && map[e.sym]).slice(0, 20);
   if (!syms.length && !laAct.length) return { skip: 'nobots', w: eng.w || null };
   const data = { ...snap.data };
   // Fortschritt der Live-Analysen (welche Kerze schon gezählt ist) liegt im kleinen eng-Eintrag
