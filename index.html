@@ -2778,7 +2778,10 @@ async function bxAct(b){toast('Sende an Bybit …');try{const r=await lvApi('/bx
   (r.events||[]).forEach(e=>{const[t,...x]=e.split(' · ');notify('trade',t,x.join(' · '),{tab:S.tab})});if(r.warn&&r.warn.length)setTimeout(()=>toast('⚠️ '+r.warn.join(' · ')),2500);if(r.hist){BXS=Object.assign(BXS||{},{hist:r.hist});bxMerge()}}
  catch(e){toast('Bybit: '+e.message)}LVD.ts=0;lvRefresh(true);bxRefresh(true)}
 // Bybit-Trades (Bots + Hand) ins Trade-Tagebuch, mit 🟠 markiert
-function bxMerge(){if(!BXS||!Array.isArray(BXS.hist))return;const LV=BXS.acc==='live';let n=0;BXS.hist.forEach(h=>{const id=(LV?'bl':'bx')+h.id,ex=AC.hist.find(x=>x.id===id);if(ex){if(h.fixed&&(ex.pnl!==h.pnl||ex.exit!==h.exit)){ex.pnl=h.pnl;ex.exit=h.exit;if(h.R!=null)ex.R=h.R;n++}return}
+function bxInbMerge(){if(!BXS||!Array.isArray(BXS.inb))return;const k='wdesk_bxinb_'+(BXS.acc==='live'?'l':'d'),t0=+store(k)||0;let mx=t0,n=0;
+ BXS.inb.forEach(e=>{if(!(e.t>t0)||INB.some(x=>x.id===e.id))return;mx=Math.max(mx,e.t);n++;INB.push({id:e.id,t:e.t,kind:'bot',title:e.title,body:(e.body||'')+' · ☁️ Server',nav:{sym:e.sym||null,tab:'bots'},read:false})});
+ if(!n)return;store(k,mx);INB.sort((a,b)=>b.t-a.t);if(INB.length>150)INB.length=150;store('wdesk_inbox',INB);inbBadge();if($('#mInbox')&&$('#mInbox').classList.contains('open'))inbRender()}
+function bxMerge(){try{bxInbMerge()}catch(_){}if(!BXS||!Array.isArray(BXS.hist))return;const LV=BXS.acc==='live';let n=0;BXS.hist.forEach(h=>{const id=(LV?'bl':'bx')+h.id,ex=AC.hist.find(x=>x.id===id);if(ex){if(h.fixed&&(ex.pnl!==h.pnl||ex.exit!==h.exit)){ex.pnl=h.pnl;ex.exit=h.exit;if(h.R!=null)ex.R=h.R;n++}return}
   AC.hist.push({key:'binance:'+h.sym,label:(h.label||h.sym)+(LV?' 🔴':' 🟠'),mode:h.mode||'fut',lev:h.lev||1,dir:h.dir,entry:h.entry,exit:h.exit,pnl:h.pnl,R:h.R!=null?h.R:0,t0:h.t0,t1:h.t1,why:h.why+(LV?' · Bybit LIVE':' · Bybit Demo'),replay:false,bot:h.bot||null,wave:h.wave||null,id,tf:h.tf||null,strat:h.bot?'Elliott-Bot':(h.strat||(LV?'Bybit LIVE':'Bybit Demo')),note:'',ex:LV?'bybitL':'bybit'});n++;if(Date.now()-(h.t1||0)<2*864e5)SHQ.push({id,key:'binance:'+h.sym,t:Date.now()})});
  if(n){AC.hist.sort((a,b)=>(a.t1||0)-(b.t1||0));saveAcct();store('wdesk_shotq',SHQ);shqRun()}}
 // Bybit-Trades schließt der Server – das Chart-Bild fürs Tagebuch holt die App nach, sobald der Chart dieses Paars offen ist

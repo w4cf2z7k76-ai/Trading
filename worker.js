@@ -12,7 +12,7 @@
 //   ANTHROPIC_API_KEY  (Secret)  für die Claude-Analyse in der App (console.anthropic.com)
 //   ALLOWED_ORIGIN     (Text)    https://w4cf2z7k76-ai.github.io
 
-const VERSION = '3.8';
+const VERSION = '3.9';
 const HOSTS = { demo: 'https://api-demo.bybit.com', live: 'https://api.bybit.com' };
 const RECV = '10000';
 
@@ -728,6 +728,7 @@ async function bxLoad(KV) {
   return { bx, cfg: c };
 }
 const bxPaused = (bx, cfg, id) => { const s = bx.bots[id], c = cfg.bots[id]; return !!(s && s.paused && !(c && c.resumeT > s.pausedT)); };
+function bxInb(env, bx, ev, now) { if (!ev.length) return; const L = env.__live; bx.inb = [...ev.map((e, i) => ({ id: (now + i).toString(36) + (L ? 'bl' : 'bx'), t: now, title: L ? lvTxt(e.title) : e.title, body: L ? lvTxt(e.body || '') : (e.body || ''), sym: e.sym || null })).reverse(), ...(bx.inb || [])].slice(0, 100); }
 async function bxPush(env, title, body, sym) { if (env.__live) { title = lvTxt(title); body = lvTxt(body); } try { await pushAll(env, { title, body, tag: 'bx-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6), nav: { sym, tab: 'bots' } }, false); } catch (_) {} }
 function bxPause(bx, id, why, now) { const s = bx.bots[id] || (bx.bots[id] = {}); s.paused = why; s.pausedT = now; }
 // Position bei Bybit schließen (Orders weg, Rest per Market reduce-only)
@@ -1056,7 +1057,7 @@ async function bxHand(env, b, opt = {}) {
       else throw new Error('Unbekannte Aktion');
     }
   }
-  bx.w = now; await bxSave(KV, bx);
+  bxInb(env, bx, ev, now); bx.w = now; await bxSave(KV, bx);
   for (const e of ev.slice(0, 3)) await bxPush(env, e.title, e.body, e.sym);
   res.events = ev.map(e => e.title + ' · ' + e.body);
   return res;
@@ -1196,6 +1197,7 @@ async function bxRun(env, opt = {}) {
   // Positionen, die gerade geschlossen werden sollen (Signalwechsel), sofort schließen
   for (const p of bx.pos.filter(p => p.close && !p.closing)) { try { await bxClose(env, p, bpos[p.code], p.close); } catch (e) { log(`${p.label}: Schließen fehlgeschlagen – ${e.message}`); } }
   res.ms = Date.now() - t0run; res.events = ev.map(e => e.title + ' · ' + e.body);
+  bxInb(env, bx, ev, now);
   if (sig() !== before) { bx.w = now; await bxSave(KV, bx); }
   for (const e of ev.slice(0, 6)) await bxPush(env, e.title, e.body, e.sym);
   return res;
@@ -1504,7 +1506,7 @@ export default {
         else if (op !== 'state') return json(h, { error: 'notfound' }, 404);
         let ran = null; if (op !== 'state' && op !== 'resume' && op !== 'hand' && op !== 'lim' && op !== 'mmode') ran = await bxRun(env).catch(e => ({ err: String(e.message || e) }));
         const cfgN = ran ? ((await KV.get('bxcfg', 'json')) || cfg) : cfg;
-        const { bx } = await bxLoad(KV); { const d = await bxDead(KV); bx.pos = bx.pos.filter(q => !(q.id != null && d[q.id])); } const out = { ok: true, botDay: bx.botDay != null ? bx.botDay : null, botDayHit: bx.botDay != null, acc: env.__live ? 'live' : 'demo', lim: env.__live ? liveLim(cfgN) : null, liveOn: env.__live ? liveOn(env) : null, key: !!(env.BYBIT_DEMO_KEY && env.BYBIT_DEMO_SECRET), ran, kill: cfgN.kill || 0, bots: {}, pos: [], hist: bx.hist.slice(0, 100), err: bx.err.filter(e => !/HTTP 403/.test(e.m)).slice(0, 10), w: bx.w || null, via: BXVIA.eu, day: { eq0: bx.day && bx.day.d === bxDay(Date.now()) ? bx.day.eq0 : null, lim: bxLim(cfgN), lock: bxLocked(cfgN, Date.now()) ? cfgN.lock : null },
+        const { bx } = await bxLoad(KV); { const d = await bxDead(KV); bx.pos = bx.pos.filter(q => !(q.id != null && d[q.id])); } const out = { ok: true, inb: (bx.inb || []).slice(0, 100), botDay: bx.botDay != null ? bx.botDay : null, botDayHit: bx.botDay != null, acc: env.__live ? 'live' : 'demo', lim: env.__live ? liveLim(cfgN) : null, liveOn: env.__live ? liveOn(env) : null, key: !!(env.BYBIT_DEMO_KEY && env.BYBIT_DEMO_SECRET), ran, kill: cfgN.kill || 0, bots: {}, pos: [], hist: bx.hist.slice(0, 100), err: bx.err.filter(e => !/HTTP 403/.test(e.m)).slice(0, 10), w: bx.w || null, via: BXVIA.eu, day: { eq0: bx.day && bx.day.d === bxDay(Date.now()) ? bx.day.eq0 : null, lim: bxLim(cfgN), lock: bxLocked(cfgN, Date.now()) ? cfgN.lock : null },
           conn: { okT: bx.okT || null, failT: bx.failT || null, failMsg: bx.failMsg || null, down: !!bx.failPushed },
           hand: bx.pos.filter(p => p.kind === 'hand').map(p => ({ id: p.id, mode: p.mode, sym: p.sym, code: p.code, label: p.label, base: p.base, dir: p.dir, type: p.type, filled: !!p.filled, entry: p.entry, sl: p.sl, tps: p.tps.map(t => ({ p: t.pb || t.p, pct: t.pct, hit: !!t.hit })), hits: p.hits || 0, qty: p.qtyNet || p.qty0b || p.qtyAsk, lev: p.levB || null, be: p.be, trail: p.trail, lastPx: p.lastPx || null, t0: p.t0, lcs: p.lcs || [] })) };
         Object.keys(bx.bots).forEach(id => { out.bots[id] = { ...bx.bots[id], rs: (bx.bots[id].rs || []).slice(-300), paused: bxPaused(bx, cfg, id) ? bx.bots[id].paused : null }; });
