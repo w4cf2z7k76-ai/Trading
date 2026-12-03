@@ -12,7 +12,7 @@
 //   ANTHROPIC_API_KEY  (Secret)  für die Claude-Analyse in der App (console.anthropic.com)
 //   ALLOWED_ORIGIN     (Text)    https://w4cf2z7k76-ai.github.io
 
-const VERSION = '4.4';
+const VERSION = '4.5';
 const HOSTS = { demo: 'https://api-demo.bybit.com', live: 'https://api.bybit.com' };
 const RECV = '10000';
 
@@ -699,6 +699,8 @@ async function engRun(env, opt = {}) {
       events.forEach((e, i) => inb.unshift({ id: (now + i).toString(36) + 'srv', t: now, kind: e.kind, title: e.title, body: e.body + ' · ☁️ Server', nav: e.nav, read: false }));
       if (inb.length > 150) inb.length = 150; data.wdesk_inbox = JSON.stringify(inb);
     }
+    // hat die App inzwischen einen neueren Stand geschickt? Dann nicht überschreiben – nächste Minute mit dem neuen Stand neu rechnen
+    { const h2 = await KV.get('head', 'json'); if (h2 && h2.v !== head.v) { res.conflict = true; return res; } }
     const v = head.v + 1;
     await KV.put('snap', JSON.stringify({ v, data }));
     await KV.put('head', JSON.stringify({ v, t: now, dev: 'server', name: 'Server ☁️', lead: head.lead }));
