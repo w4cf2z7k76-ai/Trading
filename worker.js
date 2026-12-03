@@ -12,7 +12,7 @@
 //   ANTHROPIC_API_KEY  (Secret)  für die Claude-Analyse in der App (console.anthropic.com)
 //   ALLOWED_ORIGIN     (Text)    https://w4cf2z7k76-ai.github.io
 
-const VERSION = '3.7';
+const VERSION = '3.8';
 const HOSTS = { demo: 'https://api-demo.bybit.com', live: 'https://api.bybit.com' };
 const RECV = '10000';
 
@@ -683,7 +683,7 @@ async function engRun(env, opt = {}) {
 // Bybit ist maßgeblich: Stop und Ziele liegen als Orders an der Börse. Der Server eröffnet nach den Signalen
 // der Elliott-Bots (gleicher Code wie in der App), zieht den Stop nach (Einstand, Nachzieh-Stop) und bucht
 // Ergebnisse so, wie Bybit sie abrechnet. Nur das Demo-Konto – echtes Geld kommt erst in einem eigenen Schritt.
-const BX_LEV_MAX = 20, BX_POS_MAX = 3, BX_FEE = 0.00055;
+const BX_LEV_MAX = 20, BX_POS_MAX = 15, BX_FEE = 0.00055;
 const bxNum = (v, d) => { const x = parseFloat(v); return isFinite(x) ? x : d; };
 const bxDec = s => Math.max(0, (String(s).split('.')[1] || '').replace(/0+$/, '').length);
 const bxFloor = (x, s) => +(Math.floor(x / s + 1e-9) * s).toFixed(bxDec(s) + 2);
@@ -1178,6 +1178,8 @@ async function bxRun(env, opt = {}) {
         np.sym = y;
         if (bpos[code] || bx.pos.some(p => p.code === code && p.mode !== 'spot' && !p.close)) { if (st) st.last = tg + ' – übersprungen (Bybit: schon eine Position auf dem Paar)'; continue; }
         if (bx.pos.filter(p => !p.close && p.mode !== 'spot').length >= BX_POS_MAX) { if (st) st.last = tg + ` – übersprungen (max. ${BX_POS_MAX} Bybit-Positionen)`; continue; }
+        if (cfg.rmax > 0 && equity > 0) { const rk = q => { const n = q.qtyNet || q.qty0b || q.qty || 0; return q.sl > 0 && q.entry > 0 && n > 0 ? Math.max(0, q.dir * (q.entry - q.sl)) * n : 0; }, tot = bx.pos.filter(q => !q.close).reduce((a, q) => a + rk(q), 0) + rk(np), pc = tot / equity * 100;
+          if (pc > cfg.rmax) { if (st) st.last = tg + ` – übersprungen (Gesamtrisiko ${String(+pc.toFixed(1)).replace('.', ',')} % > ${String(cfg.rmax).replace('.', ',')} %)`; continue; } }
         try {
           const errs = await bxOpen(env, np, code, now); bx.pos.push(np); res.ent.push(y);
           if (st) st.last = `${tg} eröffnet @ ${deNum(np.entry)} (Bybit)`;
@@ -1480,7 +1482,7 @@ export default {
         if (op === 'cfg') { // App meldet ihre Bybit-Bots (ohne Rechenstand)
           const nb = {}; (b.bots || []).forEach(x => { if (x && x.id != null && x.ex === 'bybit') { const o = cfg.bots[x.id] || {}; nb[x.id] = { id: x.id, type: x.type, key: x.key, label: x.label, ex: 'bybit', state: x.state, tfs: x.tfs, waves: x.waves, dir: x.dir, risk: x.risk, riskUsd: x.riskUsd || 0, kelly: !!x.kelly, sf: !!x.sf, kc: x.kelly && x.kc ? { auto: !!x.kc.auto, bt: x.kc.bt || null, budget: +x.kc.budget || 0, warm: +x.kc.warm || .5, min: +x.kc.min || .25, max: +x.kc.max || 2, stop: +x.kc.stop || 50, pnl0: +x.kc.pnl0 || 0, wd: +x.kc.wd || 0 } : null, lev: x.lev, tp: x.tp, htf: x.htf, dev: x.dev || 0, skipFirst: x.skipFirst, trades: 0, pnl: 0, inv: 0, cyc: 0, t0: x.t0, resumeT: o.resumeT || 0 }; } });
           Object.values(cfg.bots).forEach(o => { if (!nb[o.id]) nb[o.id] = { ...o, state: 'stopped' }; });
-          cfg.bots = nb; Object.assign(cfg.map, b.map || {}); if (b.dlb != null) cfg.dlb = +b.dlb || 0; await saveCfg();
+          cfg.bots = nb; Object.assign(cfg.map, b.map || {}); if (b.dlb != null) cfg.dlb = +b.dlb || 0; if (b.rmax != null) cfg.rmax = +b.rmax || 0; await saveCfg();
         } else if (op === 'stop') { const o = cfg.bots[b.id]; if (o) { o.state = 'stopped'; await saveCfg(); } }
         else if (op === 'resume') { const o = cfg.bots[b.id]; if (o) { o.resumeT = Date.now(); await saveCfg(); } }
         else if (op === 'kill') { cfg.kill = Date.now(); await saveCfg(); }

@@ -2129,7 +2129,7 @@ setTimeout(()=>calLoad().then(()=>{calTick();renderCal()}),3000);setInterval(()=
 /* ===================== Zusatz-Funktionen (einzeln ein/aus) ===================== */
 const FEAT=Object.assign({alarm:true,div:true,guard:true,check:true,fng:true,report:true,train:true},store('wdesk_feat')||{});
 const featSave=()=>store('wdesk_feat',FEAT);
-const GD=Object.assign({max:3,maxN:0,ls:3,lh:2,sl:true,bmax:0},store('wdesk_guard')||{});
+const GD=Object.assign({max:3,maxN:0,ls:3,lh:2,sl:true,bmax:0,rmax:0},store('wdesk_guard')||{});
 setTimeout(()=>{try{gdbSync()}catch(_){}},2500);
 
 /* ---- 1. Preis-Alarme ---- */
@@ -2196,11 +2196,13 @@ function guardOpen(){const d=dayStats();$('#gdOut').innerHTML=`<div class="card"
  <label class="row" style="font-size:13px"><input type="checkbox" id="gdSl" ${GD.sl?'checked':''}> Stop-Pflicht (Futures-Order ohne Stop geht nicht)</label>
  <div style="border-top:1px solid var(--line);margin-top:8px;padding-top:6px;font-size:13px"><b>🤖 Bots</b>${botDayHit()?` <span class="warn">· Tageslimit erreicht (${ff(botDayHit().pc.toFixed(1))} %)</span>`:''}</div>
  <label class="row" style="font-size:13px">Max. Verlust pro Tag (Bots) <input class="inp" id="gdBm" inputmode="decimal" value="${GD.bmax>0?ff(String(GD.bmax)):''}" placeholder="aus" style="width:70px;flex:none;margin-left:auto"> %</label>
- <div class="mut" style="font-size:11px">Zählt nur Bot-Verluste (App-Demo und Bybit-Demo getrennt). Ist die Grenze erreicht, eröffnen Elliott-Bots bis Mitternacht keine neuen Trades; laufende Positionen behalten Stop und Ziele.</div></div>
+ <div class="mut" style="font-size:11px">Zählt nur Bot-Verluste (App-Demo und Bybit-Demo getrennt). Ist die Grenze erreicht, eröffnen Elliott-Bots bis Mitternacht keine neuen Trades; laufende Positionen behalten Stop und Ziele.</div>
+ <label class="row" style="font-size:13px">Gesamtrisiko Bybit-Bots max. <input class="inp" id="gdRm" inputmode="decimal" value="${GD.rmax>0?ff(String(GD.rmax)):''}" placeholder="aus" style="width:70px;flex:none;margin-left:auto"> %</label>
+ <div class="mut" style="font-size:11px">Vor jedem neuen Bot-Trade zählt der Server zusammen, was alle offenen Bybit-Stops plus der neue Stop kosten würden. Liegt die Summe über der Grenze, wird der Trade übersprungen. Bis zu 15 Bot-Positionen gleichzeitig, pro Coin eine.</div></div>
  <label class="row" style="font-size:14px;margin-top:8px"><input type="checkbox" id="gdChk" ${FEAT.check?'checked':''}> Checkliste vor jedem Trade</label>
  <div class="mut" style="font-size:11px">Leeres Feld = Regel aus. Alle Regeln zählen und sperren nur deine eigenen Trades – Bot-Verluste zählen nicht mit, Bots handeln weiter. Gilt für App-Demo, Bybit-Demo und Live. Laufende Positionen und Bots arbeiten weiter. Replay ist ausgenommen.</div>`;
- const sv=()=>{FEAT.guard=$('#gdOn').checked;FEAT.check=$('#gdChk').checked;const m=num($('#gdMax').value);GD.max=m>0&&m<100?m:0;const n=parseInt($('#gdN').value,10);GD.maxN=n>0?n:0;const ls=parseInt($('#gdLs').value,10);GD.ls=ls>0?ls:0;const lh=num($('#gdLh').value);if(lh>0&&lh<=48)GD.lh=lh;GD.sl=$('#gdSl').checked;const bm=num($('#gdBm').value);GD.bmax=bm>0&&bm<100?bm:0;featSave();store('wdesk_guard',GD);gdbSync(true);guardOpen()};
- ['#gdOn','#gdChk','#gdMax','#gdN','#gdLs','#gdLh','#gdSl','#gdBm'].forEach(s=>$(s).onchange=sv);$('#mGuard').classList.add('open')}
+ const sv=()=>{FEAT.guard=$('#gdOn').checked;FEAT.check=$('#gdChk').checked;const m=num($('#gdMax').value);GD.max=m>0&&m<100?m:0;const n=parseInt($('#gdN').value,10);GD.maxN=n>0?n:0;const ls=parseInt($('#gdLs').value,10);GD.ls=ls>0?ls:0;const lh=num($('#gdLh').value);if(lh>0&&lh<=48)GD.lh=lh;GD.sl=$('#gdSl').checked;const bm=num($('#gdBm').value);GD.bmax=bm>0&&bm<100?bm:0;const rm=num($('#gdRm').value),rm0=GD.rmax;GD.rmax=rm>0&&rm<100?rm:0;featSave();store('wdesk_guard',GD);gdbSync(true);if(rm0!==GD.rmax&&AC.bots.some(b=>b.ex==='bybit'))bxCfg();guardOpen()};
+ ['#gdOn','#gdChk','#gdMax','#gdN','#gdLs','#gdLh','#gdSl','#gdBm','#gdRm'].forEach(s=>$(s).onchange=sv);$('#mGuard').classList.add('open')}
 let CK=null;
 function ckOpen(o,go){CK={o,go};const L=o.dir>0,ev=typeof CAL!=='undefined'&&CAL.ev?CAL.ev.find(e=>e.s===3&&!e.hol&&e.t>Date.now()-15*6e4&&e.t<Date.now()+60*6e4):null;
  const risk=o.mode==='fut'?o.riskPct:null,hasSL=o.sl>0;
@@ -2790,7 +2792,7 @@ const BX={levMax:20,posMax:3};let BXS=null;
 function bxCan(){return !!(lvTokOK()&&LVT&&LVT.demo&&S.src==='binance'&&!S.custom&&!isRp()&&BIN[S.sym])}
 function bxWhy(){return !lvTokOK()?'erst im Live-Konto am Server anmelden':!(LVT&&LVT.demo)?'auf dem Server ist noch kein Bybit-Demo-Schlüssel eingetragen':S.custom||S.src!=='binance'||!BIN[S.sym]?'dieses Paar gibt es nicht bei Bybit':isRp()?'nicht im Replay':'nicht verfügbar'}
 function bxCfg(){if(!lvTokOK())return Promise.resolve();const L=AC.bots.filter(b=>b.ex==='bybit'),map={};L.forEach(b=>{const y=bgSym(b.key);if(y&&BIN[y])map[y]=BIN[y]});
- return lvApi('/bx/cfg',{bots:L.map(b=>{const{st,...r}=b;return r}),map,dlb:FEAT.guard&&GD.bmax>0?GD.bmax:0}).then(r=>{if(!isLvT()){BXS=r;BXS.t=Date.now()}if(S.tab==='bots')renderBots()}).catch(e=>toast('Bybit: '+(e.code==='notfound'?'Server ist noch alt – worker.js (v1.7) einspielen':e.message)))}
+ return lvApi('/bx/cfg',{bots:L.map(b=>{const{st,...r}=b;return r}),map,dlb:FEAT.guard&&GD.bmax>0?GD.bmax:0,rmax:FEAT.guard&&GD.rmax>0?GD.rmax:0}).then(r=>{if(!isLvT()){BXS=r;BXS.t=Date.now()}if(S.tab==='bots')renderBots()}).catch(e=>toast('Bybit: '+(e.code==='notfound'?'Server ist noch alt – worker.js (v1.7) einspielen':e.message)))}
 let bxBusy=false;
 async function bxRefresh(force){if(bxBusy&&force){BX.again=true;return}if(bxBusy||!lvTokOK()||!(AC.bots.some(b=>b.ex==='bybit')||BYm()))return;if(!force&&BXS&&Date.now()-BXS.t<20000)return;bxBusy=true;
  try{const r0=await lvApi('/bx/state',{});if((r0.acc==='live')!==isLvT())return;BXS=r0;BXS.t=Date.now();bxMerge();if(S.tab==='bots'&&!document.hidden)renderBots();if(S.tab==='spot'||S.tab==='fut')renderPanel();try{if($('#mAcct').classList.contains('open'))renderAcct();tkChips()}catch(_){}if($('#mLive').classList.contains('open')){const o=$('#bxOut');if(o)o.innerHTML=bxOutHTML()}}catch(_){}finally{bxBusy=false;if(BX.again){BX.again=false;setTimeout(()=>bxRefresh(true),50)}}}
