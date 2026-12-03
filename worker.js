@@ -12,7 +12,7 @@
 //   ANTHROPIC_API_KEY  (Secret)  für die Claude-Analyse in der App (console.anthropic.com)
 //   ALLOWED_ORIGIN     (Text)    https://w4cf2z7k76-ai.github.io
 
-const VERSION = '4.2';
+const VERSION = '4.3';
 const HOSTS = { demo: 'https://api-demo.bybit.com', live: 'https://api.bybit.com' };
 const RECV = '10000';
 
@@ -780,20 +780,50 @@ async function bxClose(env, p, x, why) {
   const sz = bxNum(x && x.size, 0); if (sz <= 0) return;
   await bxCall(env, 'POST', '/v5/order/create', { category: 'linear', symbol: p.code, side: p.dir > 0 ? 'Sell' : 'Buy', orderType: 'Market', qty: String(x.size), reduceOnly: true, positionIdx: 0 });
 }
+// Abrechnung gehört zu dieser Position (gleicher Einstiegspreis) – nicht zur vorigen beim Signalwechsel
+const bxSameEntry = (x, e) => { const a = bxNum(x.avgEntryPrice, 0); return !(a > 0) || !(e > 0) || Math.abs(a - e) / e < 0.002; };
+const bxEst = (dir, e, x, q) => (dir * (x - e) - BX_FEE * (e + x)) * (q || 0);
+// geschätzte Buchungen nachkorrigieren, sobald Bybit die Abrechnung liefert (24 Std. lang, je Eintrag alle 10 Min., max. 2 pro Lauf)
+async function bxEstFix(env, bx, cfg, now, log) {
+  let n = 0;
+  for (const h of bx.hist) {
+    if (n >= 2) break;
+    // Altfälle: mit $0 gebucht, obwohl sich der Kurs bewegt hat → erst schätzen, dann nachfragen
+    if (!h.est && !h.estChk && h.mode === 'fut' && h.pnl === 0 && h.entry > 0 && h.exit > 0 && h.exit !== h.entry && now - (h.t1 || 0) < 2 * 864e5) { h.estChk = 1; h.est = true; const v = bxEst(h.dir, h.entry, h.exit, h.qty); bxEstSet(bx, h, v, h.exit); h.why = String(h.why || '').replace(/ \(geschätzt\)$/, '') + ' (geschätzt)'; log(`${h.label}: $0-Buchung → geschätzt ${bxMoney(v)}`); }
+    if (!h.est || now - (h.t1 || 0) > 864e5 || now - (h.estT || 0) < 10 * 60e3) continue;
+    n++; h.estT = now;
+    const code = h.code || (cfg.map && cfg.map[h.sym]) || String(h.sym || '').replace('/', ''); if (!code) continue;
+    try {
+      const r = await bxCall(env, 'GET', '/v5/position/closed-pnl', { category: 'linear', symbol: code, startTime: String((h.t0 || h.t1) - 60e3), limit: '50' }); const done = new Set(bx.booked || []);
+      const L = (r.list || []).filter(x => +x.createdTime >= (h.t0 || h.t1) - 60e3 && +x.createdTime <= h.t1 + 30 * 60e3 && !done.has(x.orderId + ':' + x.createdTime) && bxSameEntry(x, h.entry)); if (!L.length) continue;
+      const q = L.reduce((s, x) => s + bxNum(x.closedSize, 0), 0), v = L.reduce((s, x) => s + bxNum(x.closedPnl, 0), 0), ex = q > 0 ? L.reduce((s, x) => s + bxNum(x.avgExitPrice, 0) * bxNum(x.closedSize, 0), 0) / q : h.exit;
+      const old = h.pnl; bxEstSet(bx, h, v, ex); h.est = undefined; h.why = String(h.why || '').replace(/ \(geschätzt\)$/, ''); h.fixed = true;
+      bx.booked = [...L.map(x => x.orderId + ':' + x.createdTime), ...(bx.booked || [])].slice(0, 200);
+      log(`${h.label}: Buchung von Bybit nachgeholt ${bxMoney(old)} → ${bxMoney(v)}`);
+    } catch (_) {}
+  }
+}
+function bxEstSet(bx, h, v, ex) {
+  const old = h.pnl || 0, R = h.r$ ? v / h.r$ : h.R != null && old ? h.R * v / old : h.R; h.pnl = v; h.exit = ex;
+  if (h.bot != null) { const s = bx.bots[h.bot]; if (s) { s.pnl = (s.pnl || 0) + v - old; const e = (s.rs || []).find(x => x.t1 === h.t1); if (e && R != null && isFinite(R)) e.R = R; } }
+  if (R != null && isFinite(R)) h.R = R;
+}
 // geschlossene Position so buchen, wie Bybit abgerechnet hat
 async function bxBook(env, bx, p, now, ev) {
   let L = [];
-  try { const r = await bxCall(env, 'GET', '/v5/position/closed-pnl', { category: 'linear', symbol: p.code, startTime: String(p.t0 - 60e3), limit: '50' }); const done = new Set(bx.booked || []); L = (r.list || []).filter(x => +x.createdTime >= p.t0 - 60e3 && !done.has(x.orderId + ':' + x.createdTime)); } catch (_) {}
+  try { const r = await bxCall(env, 'GET', '/v5/position/closed-pnl', { category: 'linear', symbol: p.code, startTime: String(p.t0 - 60e3), limit: '50' }); const done = new Set(bx.booked || []); L = (r.list || []).filter(x => +x.createdTime >= p.t0 - 60e3 && !done.has(x.orderId + ':' + x.createdTime) && bxSameEntry(x, p.entry)); } catch (_) {}
   p.bookTry = (p.bookTry || 0) + 1;
-  if (!L.length && p.bookTry < 5) return false; // Abrechnung noch nicht da → nächste Minute
-  const q = L.reduce((s, x) => s + bxNum(x.closedSize, 0), 0), pnl = L.reduce((s, x) => s + bxNum(x.closedPnl, 0), 0);
+  if (!L.length && p.bookTry < 30) return false; // Abrechnung noch nicht da → bis zu 30 Min. weiter fragen
+  const q = L.reduce((s, x) => s + bxNum(x.closedSize, 0), 0), est = !L.length;
   const exit = q > 0 ? L.reduce((s, x) => s + bxNum(x.avgExitPrice, 0) * bxNum(x.closedSize, 0), 0) / q : (p.lastPx || p.entry);
+  // keine Abrechnung von Bybit: Gewinn aus Kursen schätzen (statt $0), später nachkorrigieren
+  const pnl = est ? bxEst(p.dir, p.entry, exit, p.qty0b) : L.reduce((s, x) => s + bxNum(x.closedPnl, 0), 0);
   // Grund aus den Ausführungen: Ausstieg auf einem Ziel-Preis = Ziel, sonst Stop
   const tpP = p.tps.filter(t => !t.skip && !t.small).map(t => t.pb || t.p), onTP = x => tpP.some(tp => Math.abs(bxNum(x.avgExitPrice, 0) - tp) <= Math.max(p.tick || 0, tp * 4e-4));
   const nT = L.filter(onTP).length, rest = L.length - nT, beSL = p.sl != null && p.dir * (p.sl - p.entry) >= -1.5 * (p.tick || 0);
   const stopWhy = p.slMoved ? 'Nachzieh-Stop' : beSL ? 'Einstand' : 'Stop';
-  const why = p.closing || (L.length && !rest ? (nT >= tpP.length && tpP.length > 1 ? 'Ziele erreicht' : 'Ziel erreicht') : nT || (p.hits || 0) ? 'Ziel 1 + ' + stopWhy : stopWhy);
-  const h = { id: p.id, bot: p.kind === 'hand' ? null : p.bot, hand: p.kind === 'hand', mode: 'fut', label: p.label, sym: p.sym, dir: p.dir, entry: p.entry, exit, qty: p.qty0b, pnl, R: p.risk$ ? pnl / p.risk$ : null, why, tf: p.btf || null, wave: p.wave || null, strat: p.strat || null, t0: p.t0, t1: now, ex: 'bybit', lev: p.levB };
+  const why = (p.closing || (L.length && !rest ? (nT >= tpP.length && tpP.length > 1 ? 'Ziele erreicht' : 'Ziel erreicht') : nT || (p.hits || 0) ? 'Ziel 1 + ' + stopWhy : stopWhy)) + (est ? ' (geschätzt)' : '');
+  const h = { est: est || undefined, code: p.code, r$: p.risk$ || null, id: p.id, bot: p.kind === 'hand' ? null : p.bot, hand: p.kind === 'hand', mode: 'fut', label: p.label, sym: p.sym, dir: p.dir, entry: p.entry, exit, qty: p.qty0b, pnl, R: p.risk$ ? pnl / p.risk$ : null, why, tf: p.btf || null, wave: p.wave || null, strat: p.strat || null, t0: p.t0, t1: now, ex: 'bybit', lev: p.levB };
   bx.hist.unshift(h); if (bx.hist.length > 100) bx.hist.length = 100;
   bx.booked = [...L.map(x => x.orderId + ':' + x.createdTime), ...(bx.booked || [])].slice(0, 200); // nie doppelt buchen
   if (p.kind !== 'hand') { const s = bx.bots[p.bot] || (bx.bots[p.bot] = {}); s.trades = (s.trades || 0) + 1; s.pnl = (s.pnl || 0) + pnl; if (h.R != null && isFinite(h.R)) s.rs = [...(s.rs || []), { R: h.R, t1: now, tf: p.btf || null, wave: p.wave || null }].slice(-300); }
@@ -1151,6 +1181,7 @@ async function bxRun(env, opt = {}) {
   { let nfix = 0; for (const e of bx.hist) { if (nfix >= 2) break; if (e.mode !== 'spot' || e.fix || !(e.entry > 0) || !(e.qty > 0) || !(e.pnl < -0.5 * e.entry * e.qty) || now - (e.t1 || 0) > 6 * 864e5) continue;
       nfix++; e.fix = 1; try { const code = (cfg.map && cfg.map[e.sym]) || String(e.sym || '').replace('/', ''), f = await bxSpotFills(env, { id: e.id, code, t0: e.t0, base: String(e.sym || '').split('/')[0] });
         if (f.sq > 0) { const old = e.pnl, np = f.sv - f.sfee - e.entry * (f.bq || e.qty); e.pnl = np; e.exit = f.sv / f.sq; if (e.R != null && old) e.R = e.R * np / old; e.fixed = true; log(`Spot-Buchung ${e.sym} korrigiert: ${bxMoney(old)} → ${bxMoney(np)}`); } } catch (_) {} } }
+  try { await bxEstFix(env, bx, cfg, now, log); } catch (_) {}
   const bpos = {}; (pl.list || []).forEach(x => { if (bxNum(x.size, 0) > 0) bpos[x.symbol] = x; });
   const pref = 'bybit';
   // 1) laufende Positionen: ausgeführt? geschlossen? Stop nachziehen? Bot gestoppt / Not-Aus?
