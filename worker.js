@@ -12,7 +12,7 @@
 //   ANTHROPIC_API_KEY  (Secret)  für die Claude-Analyse in der App (console.anthropic.com)
 //   ALLOWED_ORIGIN     (Text)    https://w4cf2z7k76-ai.github.io
 
-const VERSION = '4.1';
+const VERSION = '4.2';
 const HOSTS = { demo: 'https://api-demo.bybit.com', live: 'https://api.bybit.com' };
 const RECV = '10000';
 
@@ -443,6 +443,7 @@ function makeEngine(ctx) {
    const tg=`${tfName(tf)}: ${WNAME[m.wave]} ${m.side>0?'Long':'Short'}`;
    if((bt.tfOff||[]).includes(tf)){st.last=tg+' – ⏸ Zeiteinheit aus';return}
    if(bt.htf&&htfTrend(B,tf==='5m'?12:4)!==m.side){st.last=tg+' – gefiltert (Trend höhere ZE)';return}
+   if(bt.ud){const u=(S.ud||{})[tf];if(u&&u.d&&u.d===m.side){st.last=tg+` – gefiltert (USDT.D ${u.d>0?'steigt → kein Long':'fällt → kein Short'})`;return}}
    if(st.sh&&st.sh.d!==m.side)shEnd(st,st.sh.d*(lastP()-st.sh.e)/st.sh.r,B[B.length-1].t);
    AC.pos.filter(p=>p.bot===bt.id&&p.btf===tf&&p.dir!==m.side).forEach(p=>closePart(p,lastP(),p.qty,'Signalwechsel'));
    if(AC.pos.some(p=>p.bot===bt.id&&p.btf===tf)){st.last=tg+' – Position läuft bereits';return}
@@ -471,6 +472,17 @@ function makeEngine(ctx) {
   function laConf(o,c,B){if(o.inv==null)return o;const k=c.pts.map(q=>q.p).lastIndexOf(o.inv);if(k<0)return o;const i=c.pts[k].i,dv=c.dev>0?c.dev:.01;let ok=false;
  for(let j=i+1;j<B.length;j++){if(o.invUp?B[j].l<=o.inv*(1-dv):B[j].h>=o.inv*(1+dv)){ok=true;break}}
  if(!ok){o.inv=null;o.invWait=true}return o}
+  const UDC=['BTCUSDT','ETHUSDT','XRPUSDT','BNBUSDT','SOLUSDT','DOGEUSDT','TRXUSDT','ADAUSDT','LINKUSDT','AVAXUSDT'];
+  const UD0={s:[19.95e6,120.7e6,60e9,139e6,540e6,150e9,94.7e9,36.5e9,680e6,422e6],usdt:185e9,stab:260e9,total:0,k:1.15};
+  function udBuild(sup,L){sup=sup&&sup.s&&sup.s.length===L.length?sup:UD0;const m=new Map();L.forEach((B,j)=>(B||[]).forEach(b=>{let r=m.get(b.t);if(!r)m.set(b.t,r=[]);r[j]=b}));
+ const ts=[...m.keys()].sort((a,b)=>a-b).filter(t=>{const r=m.get(t);return L.every((_,j)=>r[j])});if(!ts.length)return[];
+ const cap=(r,f)=>r.reduce((a,b,j)=>a+sup.s[j]*b[f],0);let k=sup.total>0?(sup.total-sup.stab)/cap(m.get(ts[ts.length-1]),'c'):0;if(!(k>.8&&k<3))k=sup.k||1.15;
+ const D=x=>sup.usdt/(k*x+sup.stab)*100;return ts.map(t=>{const r=m.get(t);return{t,o:D(cap(r,'o')),h:D(cap(r,'l')),l:D(cap(r,'h')),c:D(cap(r,'c')),v:0}})}
+  function udDir(B,tf){if(!B||B.length<80)return{d:0,why:'zu wenig Daten'};B=B.slice(-400);
+ const res=laCtx({sym:'USDT.D',tf,src:'calc',devAuto:true,dev:null},B,()=>autoCompute(B,{ew:true,sk:true}));
+ const c=res.R&&res.R.best?laInfo(res.R.best,B):null,k=res.k?laInfo(res.k,B,'sk'):null;
+ const d1=c&&!c.dead&&c.q>=35&&c.tgt!=null?(c.tgtUp?1:-1):0,d2=k&&!k.dead&&k.q>=50&&k.tgt!=null?(k.tgtUp?1:-1):0,d=d1&&d2?(d1===d2?d1:0):(d1||d2);
+ const w=v=>v>0?'steigt':'fällt';return{d,why:[d1?`Welle (${c.st}) ${w(d1)}`:'',d2?`SK ${w(d2)}`:''].filter(Boolean).join(' · ')||'keine klare Zählung',t:B[B.length-1].t}}
   function laInfo(c,B,kind){return laConf(laInfo0(c,B,kind),c,B)}
   function laInfo0(c,B,kind){const P=c.pts.map(q=>q.p),T=c.pts.map(q=>B[q.i]?B[q.i].t:null),n=P.length,o={type:kind==='sk'?'sk':c.type,st:kind==='sk'?'SK-Setup':c.status,q:c.score,t0:T[0],n,inv:null,invUp:false,tgt:null,tgtUp:false,tl:''};
  if(kind==='sk'){const d=Math.sign(P[1]-P[0]);o.inv=P[0];o.invUp=d<0;o.tgt=P[2]+(P[1]-P[0]);o.tgtUp=d>0;o.tl='SK-Ziel';return o}
@@ -522,7 +534,7 @@ function makeEngine(ctx) {
   function shTick(st,B){const h=st.sh;if(!h||!B||!B.length)return;for(const b of B){if(b.t<=h.tc)continue;h.tc=b.t;const sl=h.d>0?b.l<=h.sl:b.h>=h.sl,tp=h.tp&&(h.d>0?b.h>=h.tp:b.l<=h.tp);if(sl){shEnd(st,-1,b.t);return}if(tp){shEnd(st,.5*Math.abs(h.tp-h.e)/h.r,b.t);return}}
  const L=B[B.length-1],step=B.length>1?B[1].t-B[0].t:0;if(step&&L.t-h.t>200*step)shEnd(st,h.d*(L.c-h.e)/h.r,L.t)}
   // ---- Ende Code aus der App ----
-  return { S, AC, onPrice, eBotTick, TFMS, laProc, kbCalc };
+  return { S, AC, onPrice, eBotTick, TFMS, laProc, kbCalc, udBuild, udDir };
 }
 const jp = v => { try { return typeof v === 'string' ? JSON.parse(v) : (v || null); } catch (_) { return null; } };
 const ITV = { '1m': ['1', '1m', '1m'], '5m': ['5', '5m', '5m'], '15m': ['15', '15m', '15m'], '1h': ['60', '1h', '1H'], '4h': ['240', '4h', '4H'], '1D': ['D', '1d', '1Dutc'] };
@@ -545,6 +557,33 @@ async function klines(sym, tf, limit, pref) {
 }
 const ENG_WRITE = 15 * 60e3; // Zwischenstände spätestens alle 15 Min. speichern (KV-Schreiblimit schonen)
 // opt: { now, dry, force }
+// ---- 📊 USDT.D nachgebaut (wie in der App): Coin-Mengen 1×/Tag von CoinGecko, Richtung je Zeiteinheit 1× pro Kerze ----
+const UD_TF = { '5m': 3e5, '15m': 9e5, '1h': 36e5, '4h': 144e5, '1D': 864e5 };
+async function udSup(KV) {
+  const c = await KV.get('udsup', 'json'); if (c && Date.now() - c.t < 864e5) return c;
+  try {
+    const G = 'bitcoin,ethereum,ripple,binancecoin,solana,dogecoin,tron,cardano,chainlink,avalanche-2', hd = { headers: { 'Accept': 'application/json', 'User-Agent': 'wellen-desk' } };
+    const [mk, gl] = await Promise.all([fetch(`https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&ids=${G},tether,usd-coin`, hd).then(r => r.json()), fetch('https://api.coingecko.com/api/v3/global', hd).then(r => r.json())]);
+    const by = {}; (mk || []).forEach(x => by[x.id] = x); const s = G.split(',').map(id => by[id] ? +by[id].circulating_supply : 0); if (s.some(v => !(v > 0))) throw 0;
+    const usdt = +(by.tether || {}).market_cap, stab = usdt + (+(by['usd-coin'] || {}).market_cap || 0), total = +(((gl || {}).data || {}).total_market_cap || {}).usd; if (!(usdt > 0 && total > 0)) throw 0;
+    const o = { t: Date.now(), s, usdt, stab, total }; await KV.put('udsup', JSON.stringify(o)); return o;
+  } catch (_) { if (c) { c.t = Date.now() - 864e5 + 36e5; await KV.put('udsup', JSON.stringify(c)); } return c || null; } // Fehler: in 1 Std. erneut
+}
+async function udFor(env, tfs, now, pref) {
+  const KV = env.WDESK, out = {}; if (!KV || !tfs.size) return out;
+  for (const tf of tfs) {
+    const ms = UD_TF[tf]; if (!ms) continue; const per = Math.floor(now / ms) * ms, key = 'ud:' + tf;
+    let c = await KV.get(key, 'json'); if (c && c.per === per) { out[tf] = c; continue; }
+    try {
+      const E = makeEngine({ acct: { bal: 0 }, data: {}, notify: () => {} });
+      const sup = await udSup(KV), L = await Promise.all(['BTCUSDT', 'ETHUSDT', 'XRPUSDT', 'BNBUSDT', 'SOLUSDT', 'DOGEUSDT', 'TRXUSDT', 'ADAUSDT', 'LINKUSDT', 'AVAXUSDT'].map(x => klines(x, tf, 1000, pref)));
+      if (L.some(r => r.err)) throw new Error('Kurse');
+      const B = E.udBuild(sup, L.map(r => r.bars)).filter(b => b.t + ms <= now), r = E.udDir(B, tf);
+      c = { per, d: r.d, why: r.why, t: now }; await KV.put(key, JSON.stringify(c)); out[tf] = c;
+    } catch (e) { if (c) out[tf] = c; }
+  }
+  return out;
+}
 async function engRun(env, opt = {}) {
   const KV = env.WDESK; if (!KV) return { skip: 'nokv' };
   const now = opt.now || Date.now(), t0run = Date.now();
@@ -609,6 +648,7 @@ async function engRun(env, opt = {}) {
         E.S.tfData[tf] = { bars: r.bars, ts: now, sym: y };
         if (r.bars[r.bars.length - 1].t >= per) sn[tf] = per; // fertige Kerze ist da
       }
+      { const uT = new Set(); ebots.filter(b => b.ud).forEach(b => (b.tfs || []).forEach(t => uT.add(t))); if (uT.size) E.S.ud = await udFor(env, uT, now, pref); }
       if (Object.keys(E.S.tfData).length) E.eBotTick(false);
       if (nb.length) nprog[y] = nb[nb.length - 1].t;
     } catch (e) { info.err = String(e && e.message || e); }
@@ -1168,6 +1208,7 @@ async function bxRun(env, opt = {}) {
       const acct = { bal: equity, fee: BX_FEE, pos: [...bx.pos], ord: [], hist: [], bots: copies };
       const sfEv = []; const E = makeEngine({ acct, data: {}, notify: (k, t, bd) => { if (/^🧹/.test(t || '')) sfEv.push({ title: '🟠 Bybit Demo: ' + t, body: bd || '', sym: y }); } });
       E.S.sym = y; E.S.tf = '1m'; E.S.bars = [{ ...lb }]; E.S.tfData = tfData;
+      { const uT = new Set(); copies.filter(b => b.ud).forEach(b => (b.tfs || []).forEach(t => { if (need.has(t)) uT.add(t); })); if (uT.size) E.S.ud = await udFor(env, uT, now, pref); }
       const ids = new Set(acct.pos.map(p => p.id));
       E.eBotTick(false);
       copies.forEach(b => { const s = bx.bots[b.id] || (bx.bots[b.id] = {}); s.st = b.st; }); ev.push(...sfEv);
@@ -1391,8 +1432,8 @@ export default {
       // ---- Marktdaten-Weiterleitung (nur öffentliche Daten, feste Liste von Adressen) – Börsen blockieren solche Abrufe direkt aus der Web-App ----
       if (url.pathname === '/px' && req.method === 'GET') {
         let u; try { u = new URL(url.searchParams.get('u') || ''); } catch (_) { return json(h, { error: 'bad', msg: 'Adresse fehlt' }, 400); }
-        const okHost = ['www.okx.com', 'api.gateio.ws', 'fx-api.gateio.ws'];
-        if (u.protocol !== 'https:' || !okHost.includes(u.hostname) || !/^\/api\/v[45]\//.test(u.pathname)) return json(h, { error: 'bad', msg: 'Adresse nicht erlaubt' }, 400);
+        const okHost = ['www.okx.com', 'api.gateio.ws', 'fx-api.gateio.ws', 'api.coingecko.com'];
+        if (u.protocol !== 'https:' || !okHost.includes(u.hostname) || !(u.hostname === 'api.coingecko.com' ? /^\/api\/v3\/(coins\/markets|global)$/.test(u.pathname) : /^\/api\/v[45]\//.test(u.pathname))) return json(h, { error: 'bad', msg: 'Adresse nicht erlaubt' }, 400);
         const r = await fetch(u.toString(), { headers: { 'Accept': 'application/json', 'User-Agent': 'wellen-desk' }, cf: { cacheTtl: 30 } });
         const t = await r.text();
         return new Response(t, { status: r.ok ? 200 : 502, headers: { ...h, 'Content-Type': 'application/json' } });
@@ -1484,7 +1525,7 @@ export default {
         const cfg = (await KV.get('bxcfg', 'json')) || { bots: {}, map: {} }; cfg.bots = cfg.bots || {}; cfg.map = cfg.map || {};
         const saveCfg = () => KV.put('bxcfg', JSON.stringify(cfg));
         if (op === 'cfg') { // App meldet ihre Bybit-Bots (ohne Rechenstand)
-          const nb = {}; (b.bots || []).forEach(x => { if (x && x.id != null && x.ex === 'bybit') { const o = cfg.bots[x.id] || {}; nb[x.id] = { id: x.id, type: x.type, key: x.key, label: x.label, ex: 'bybit', state: x.state, tfs: x.tfs, waves: x.waves, dir: x.dir, risk: x.risk, riskUsd: x.riskUsd || 0, kelly: !!x.kelly, sf: !!x.sf, kc: x.kelly && x.kc ? { auto: !!x.kc.auto, bt: x.kc.bt || null, budget: +x.kc.budget || 0, warm: +x.kc.warm || .5, min: +x.kc.min || .25, max: +x.kc.max || 2, stop: +x.kc.stop || 50, pnl0: +x.kc.pnl0 || 0, wd: +x.kc.wd || 0 } : null, lev: x.lev, tp: x.tp, tp1r: x.tp1r !== false, tfOff: Array.isArray(x.tfOff) ? x.tfOff.filter(t => (x.tfs || []).includes(t)) : [], htf: x.htf, dev: x.dev || 0, skipFirst: x.skipFirst, trades: 0, pnl: 0, inv: 0, cyc: 0, t0: x.t0, resumeT: o.resumeT || 0 }; } });
+          const nb = {}; (b.bots || []).forEach(x => { if (x && x.id != null && x.ex === 'bybit') { const o = cfg.bots[x.id] || {}; nb[x.id] = { id: x.id, type: x.type, key: x.key, label: x.label, ex: 'bybit', state: x.state, tfs: x.tfs, waves: x.waves, dir: x.dir, risk: x.risk, riskUsd: x.riskUsd || 0, kelly: !!x.kelly, sf: !!x.sf, kc: x.kelly && x.kc ? { auto: !!x.kc.auto, bt: x.kc.bt || null, budget: +x.kc.budget || 0, warm: +x.kc.warm || .5, min: +x.kc.min || .25, max: +x.kc.max || 2, stop: +x.kc.stop || 50, pnl0: +x.kc.pnl0 || 0, wd: +x.kc.wd || 0 } : null, lev: x.lev, tp: x.tp, ud: !!x.ud, tp1r: x.tp1r !== false, tfOff: Array.isArray(x.tfOff) ? x.tfOff.filter(t => (x.tfs || []).includes(t)) : [], htf: x.htf, dev: x.dev || 0, skipFirst: x.skipFirst, trades: 0, pnl: 0, inv: 0, cyc: 0, t0: x.t0, resumeT: o.resumeT || 0 }; } });
           Object.values(cfg.bots).forEach(o => { if (!nb[o.id]) nb[o.id] = { ...o, state: 'stopped' }; });
           cfg.bots = nb; Object.assign(cfg.map, b.map || {}); if (b.dlb != null) cfg.dlb = +b.dlb || 0; if (b.rmax != null) cfg.rmax = +b.rmax || 0; await saveCfg();
         } else if (op === 'stop') { const o = cfg.bots[b.id]; if (o) { o.state = 'stopped'; await saveCfg(); } }
