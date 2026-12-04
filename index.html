@@ -267,6 +267,8 @@ html[data-theme=bybit] input[type=range]{accent-color:var(--acc)}html[data-theme
         <div class="mut" id="eTfNote" style="font-size:11px"></div>
         <div class="row" style="flex-wrap:wrap">Wellen-Größe <span class="chips" id="eDev" style="margin:0"></span></div>
         <div class="row">Handeln <span class="chips" id="eWaves" style="margin:0"></span></div>
+         <label class="row" style="margin:2px 0"><input type="checkbox" id="eWtfOn"> Wellen je Zeiteinheit getrennt</label><div id="eWtf"></div>
+         <label class="row" style="margin:2px 0"><input type="checkbox" id="eFine"> 🎯 Feiner Einstieg: erst bei Bestätigung auf der kleineren Zeiteinheit (1h→15m, 4h→1h)</label>
         <div class="row">Richtung <span class="chips" id="eDir" style="margin:0"></span></div>
         <div class="row">Risiko-Art <span class="chips" id="eRMode" style="margin:0"></span></div>
         <div id="eKel" style="display:none;border:1px solid var(--line);border-radius:8px;padding:6px 8px;margin:4px 0">
@@ -1734,13 +1736,13 @@ function renderBots(){try{renderBA()}catch(e){console.error(e)}const usd=num($('
  list.slice(0,30).forEach(bt=>{const bc=!mine(bt)&&bgOf(bt),m=mine(bt)||!!bc,act=bt.state!=='stopped'&&bt.state!=='done',u=m&&act?(bc?inCtx(bc,()=>botUnreal(bt)):botUnreal(bt)):0;const bgN=(bc?' <span class="mut" style="font-size:11px">· läuft im Hintergrund</span>':'')+(act&&!bt.replay&&bgSym(bt.key)&&svAct()?' <span class="mut" style="font-size:11px">· ☁️ auch bei geschlossener App</span>':'');
   const st={wait:'wartet auf Kauf',hold:'hält Position',run:'läuft',stopped:'beendet',done:'fertig'}[bt.state];
   if(bt.type==='elliott'&&bt.ex==='bybit'){h+=bxBotCard(bt,act,st);return}
-  if(bt.type==='elliott'){eMig(bt);const pn=eBotPnl(bt),w=Object.keys(bt.waves).filter(k=>bt.waves[k]).join(',');
+  if(bt.type==='elliott'){eMig(bt);const pn=eBotPnl(bt),w=bt.wtf?bt.tfs.map(t=>tfName(t)+': '+Object.keys((bt.wtf[t]||bt.waves)).filter(k=>(bt.wtf[t]||bt.waves)[k]).join(',')).join(' · '):Object.keys(bt.waves).filter(k=>bt.waves[k]).join(',');
    h+=`<div class="pos" data-bid="${bt.id}"><b>🌊 Elliott-Bot</b> ${bt.label} · ${bt.tfs.map(tfName).join(' + ')}${bt.replay?' <span class="mut">(Replay)</span>':''} · <span class="${act?'ok':'mut'}">${st}</span>${bgN}<br>
-   <span class="mut">Wellen ${w} · ${({both:'Long+Short',long:'nur Long',short:'nur Short'})[bt.dir]} · Größe ${bt.dev?ff(bt.dev*100)+' %':'auto'} · Risiko ${bt.kelly?(bt.kc&&bt.kc.auto?'🤖 Auto':'🎲 Kelly'):bt.riskUsd>0?money(bt.riskUsd):ff(bt.risk)+' %'}${bt.htf?' · Trend-Filter':''}</span><br>
+   <span class="mut">Wellen ${w}${bt.fine?' · 🎯 feiner Einstieg':''} · ${({both:'Long+Short',long:'nur Long',short:'nur Short'})[bt.dir]} · Größe ${bt.dev?ff(bt.dev*100)+' %':'auto'} · Risiko ${bt.kelly?(bt.kc&&bt.kc.auto?'🤖 Auto':'🎲 Kelly'):bt.riskUsd>0?money(bt.riskUsd):ff(bt.risk)+' %'}${bt.htf?' · Trend-Filter':''}</span><br>
    ${bt.tfs.map(tf=>`<span style="font-size:12px">${act?`<button data-btf="${bt.id}|${tf}" style="font-size:11px;padding:1px 6px;margin:1px 4px 1px 0">${(bt.tfOff||[]).includes(tf)?'▶':'⏸'}</button>`:''}<b style="${(bt.tfOff||[]).includes(tf)?'opacity:.5;text-decoration:line-through':''}">${tfName(tf)}</b>: ${(bt.st[tf]&&bt.st[tf].last)?bt.st[tf].last.replace(tfName(tf)+': ',''):(mine(bt)&&!tfAvail(tf)?'<span class="warn">keine Daten in dieser Ansicht</span>':'wartet auf Wellenpunkt')}</span>`).join('<br>')}<br>
    Ergebnis: <b class="${pn>=0?'ok':'bad'}">${money(pn)}</b> · ${bt.trades} Trades${act&&m?` · offen <span class="${u>=0?'ok':'bad'}">${money(u)}</span>`:''}
    ${bt.kelly?kbHTML(bt,kbOf(bt)):''}${bt.sf?sfHTML(bt,bt.st):''}
-   <div class="row" style="margin-top:4px;flex-wrap:wrap"><button data-bcl="${bt.id}" style="font-size:12px">⧉ Variante anlegen</button>${bt.tp?`<button data-btp1="${bt.id}" style="font-size:12px" class="${bt.tp1r!==false?'on':''}">${bt.tp1r!==false?'✓':'✗'} Ziel 1 ≥ 1:1</button>`:''}${bt.key&&bt.key.startsWith('binance:')&&!TFG[bt.key.slice(8)]?`<button data-bud="${bt.id}" style="font-size:12px" class="${bt.ud?'on':''}">${bt.ud?'✓':'✗'} 📊 USDT.D</button>`:''}</div>
+   <div class="row" style="margin-top:4px;flex-wrap:wrap"><button data-bcl="${bt.id}" style="font-size:12px">⧉ Variante anlegen</button>${act&&bt.tfs.some(t=>ELT[t])?`<button data-bfine="${bt.id}" style="font-size:12px" class="${bt.fine?'on':''}">${bt.fine?'✓':'✗'} 🎯 Feiner Einstieg</button>`:''}${bt.tp?`<button data-btp1="${bt.id}" style="font-size:12px" class="${bt.tp1r!==false?'on':''}">${bt.tp1r!==false?'✓':'✗'} Ziel 1 ≥ 1:1</button>`:''}${bt.key&&bt.key.startsWith('binance:')&&!TFG[bt.key.slice(8)]?`<button data-bud="${bt.id}" style="font-size:12px" class="${bt.ud?'on':''}">${bt.ud?'✓':'✗'} 📊 USDT.D</button>`:''}</div>
    ${act?(m?`<div class="row"><button data-bs="${bt.id}" class="danger">Bot stoppen</button><button data-bv="${bt.id}">👁 ${bt.vis===false?'aus':'an'}</button></div>`:'<div class="mut" style="font-size:11px">'+(bt.replay?'Läuft nur im Replay':'Startet im Hintergrund … (braucht Live-Kurse)')+'</div>'):`<div class="row"><button data-bdel="${bt.id}" style="font-size:12px">🗑 Entfernen</button></div>`}</div>`;return}
   h+=`<div class="pos" data-bid="${bt.id}"><b>${bt.type==='channel'?'Channel':'Grid'}-Bot</b> ${bt.label}${bt.replay?' <span class="mut">(Replay)</span>':''} · <span class="${act?'ok':'mut'}">${st}</span>${bgN}<br>
   <span class="mut">${fmt(bt.low)} – ${fmt(bt.high)}${bt.stop?' · Stop '+fmt(bt.stop):''}${bt.type==='grid'?` · ${bt.slots.length} Stufen · ${bt.slots.filter(s=>s.held).length} gekauft`:''} · ${money(bt.inv)}</span><br>
@@ -1749,6 +1751,7 @@ function renderBots(){try{renderBA()}catch(e){console.error(e)}const usd=num($('
  h+='</div>';$('#bList').innerHTML=h;{const a=$('#svSet');if(a)a.onclick=e=>{e.preventDefault();lvOpen()}}$('#bList').querySelectorAll('.pos[data-bid]').forEach(d=>d.addEventListener('click',e=>{if(e.target.closest('button'))return;const id='b'+d.dataset.bid,now=Date.now();if(posTap.id===id&&now-posTap.t<400){posTap={id:null,t:0};posOpenChart(AC.bots.find(x=>'b'+x.id===id))}else posTap={id,t:now}}));$('#bList').querySelectorAll('[data-lv]').forEach(b=>b.onclick=()=>{LV.bots=b.dataset.lv;renderBots()});{const c=$('#bClr');if(c)c.onclick=()=>{if(Date.now()-(LV.clr||0)<2500){AC.bots=AC.bots.filter(isAct);saveAcct();LV.clr=0;renderBots();bxCfg();syNudge();toast('Beendete Bots entfernt – ihre Trades bleiben im Tagebuch')}else{LV.clr=Date.now();toast('Nochmal tippen zum Leeren')}}}$('#bList').querySelectorAll('[data-bdel]').forEach(b=>b.onclick=()=>{if(syRO())return;const id=b.dataset.bdel;if(LV.del&&LV.del.id===id&&Date.now()-LV.del.t<3000){LV.del=null;AC.bots=AC.bots.filter(x=>String(x.id)!==id);saveAcct();renderBots();bxCfg();syNudge();toast('Bot entfernt – seine Trades bleiben im Tagebuch')}else{LV.del={id,t:Date.now()};toast('Nochmal tippen zum Entfernen')}});
  $('#bList').querySelectorAll('[data-btf]').forEach(b=>b.onclick=()=>{const[id,tf]=b.dataset.btf.split('|'),bt=AC.bots.find(x=>x.id==id);if(!bt)return;const off=new Set(bt.tfOff||[]);if(off.has(tf))off.delete(tf);else{if(bt.tfs.filter(t=>!off.has(t)).length<=1){toast('Mindestens eine Zeiteinheit bleibt an – sonst „Bot stoppen“');return}off.add(tf)}bt.tfOff=[...off];saveAcct();if(bt.ex==='bybit')bxCfg();renderBots();toast(off.has(tf)?`⏸ ${tfName(tf)} aus – keine neuen Trades, offene Position läuft weiter`:`▶ ${tfName(tf)} wieder an`)});
  $('#bList').querySelectorAll('[data-bud]').forEach(b=>b.onclick=()=>{const bt=AC.bots.find(x=>x.id==b.dataset.bud);if(!bt)return;bt.ud=!bt.ud;saveAcct();if(bt.ex==='bybit')bxCfg();renderBots();toast(bt.ud?'📊 USDT.D-Filter an – steigt USDT.D: nur Short, fällt: nur Long':'📊 USDT.D-Filter aus')});
+ $('#bList').querySelectorAll('[data-bfine]').forEach(b=>b.onclick=()=>{const bt=AC.bots.find(x=>x.id==b.dataset.bfine);if(!bt)return;bt.fine=!bt.fine;if(!bt.fine)Object.values(bt.st||{}).forEach(x=>{if(x)x.pend=null});saveAcct();if(bt.ex==='bybit')bxCfg();renderBots();toast(bt.fine?'🎯 Feiner Einstieg an – Signale warten auf Bestätigung der kleineren Zeiteinheit':'🎯 Feiner Einstieg aus – Einstieg wieder sofort')});
  $('#bList').querySelectorAll('[data-btp1]').forEach(b=>b.onclick=()=>{const bt=AC.bots.find(x=>x.id==b.dataset.btp1);if(!bt)return;bt.tp1r=bt.tp1r===false;saveAcct();if(bt.ex==='bybit')bxCfg();renderBots();toast(bt.tp1r?'Ziel 1 mindestens 1:1 – an':'Ziel 1 wieder direkt am Wellenziel')});
  $('#bList').querySelectorAll('[data-bv]').forEach(b=>b.onclick=()=>{const bt=AC.bots.find(x=>x.id==b.dataset.bv);if(!bt)return;bt.vis=bt.vis===false;saveAcct();renderBots();req();toast(bt.vis===false?'Bot im Chart ausgeblendet':'Bot im Chart eingeblendet')});$('#bList').querySelectorAll('[data-bxr]').forEach(b=>b.onclick=async()=>{try{BXS=await lvApi('/bx/resume',{id:+b.dataset.bxr});BXS.t=Date.now();toast('▶ Bot läuft wieder');renderBots()}catch(e){toast('Bybit: '+e.message)}});bxAuto();{const rb=$('#bRank');if(rb)rb.onclick=rankOpen}[['kw',kbWithdraw],['kb',kbBudget],['ki',kbInfo],['bcl',botClone]].forEach(([k,f])=>$('#bList').querySelectorAll('[data-'+k+']').forEach(b=>b.onclick=()=>{const bt=AC.bots.find(x=>x.id==b.dataset[k]);if(bt)f(bt)}));$('#bList').querySelectorAll('[data-bs]').forEach(b=>b.onclick=()=>{const bt=AC.bots.find(x=>x.id==b.dataset.bs);if(!bt)return;const bc=!mine(bt)&&bgOf(bt);if(bc){inCtx(bc,()=>botStop(bt));after()}else botStop(bt)})}
 
@@ -1784,17 +1787,47 @@ function tfBars(tf){if(tf===curTf())return S.bars;
 function tfAvail(tf){if(tf===curTf())return true;if(S.src==='binance'&&!S.full)return tf!=='csv';if(tf==='csv')return false;const m=TFMS[tf];return m>=S.tfms&&m%S.tfms===0}
 const devOf=B=>{const n=Math.min(150,B.length);let s=0;for(let i=B.length-n;i<B.length;i++)s+=(B[i].h-B[i].l)/B[i].c;return nearestDev(s/n*4)};
 function eMig(bt){if(!bt.tfs){bt.tfs=[bt.tf||curTf()];bt.st={}}bt.st=bt.st||{}}
+// kleinere Zeiteinheit für den feinen Einstieg
+const ELT={'15m':'5m','1h':'15m','4h':'1h','1D':'4h'};
+// Wellen je Zeiteinheit (falls eingestellt), sonst die allgemeinen Wellen
+function eTfCfg(c,tf){return c&&c.wtf&&c.wtf[tf]?{...c,waves:c.wtf[tf]}:c}
+// Bot-Position eröffnen (gemeinsam für sofortigen und feinen Einstieg)
+function eOpenBot(bt,tf,st,m,px,sl,dev,kr,tg){if(m.side*(px-sl)<=0){st.last=tg+' – verworfen (Kurs schon hinter Stop)';return}
+ const dist=Math.abs(px-sl)/px,lev=Math.max(1,Math.min(bt.lev,Math.floor(.9/(dist+.006))));
+ const tps=bt.tp&&m.side*(m.tp-px)>0?[{p:m.tp,pct:50},{p:px+m.side*Math.abs(m.tp-px)*6,pct:50}]:[];
+ if(tps.length&&bt.tp1r!==false){const r1=Math.abs(px-sl);if(Math.abs(tps[0].p-px)<r1){tps[0].p=px+m.side*r1;if(Math.abs(tps[1].p-px)<2*r1)tps[1].p=px+m.side*2*r1}}
+ if(kr&&kr.paused){st.last=tg+' – ⏸ Pause nach 5 Verlusten';return}
+ {const dh=bt.dlb?{pc:bt.dlb}:botDayHit();if(dh){st.last=tg+' – ⏸ Tageslimit Bots erreicht';if(!bt.dlb&&AC.gdbN!==dh.d){AC.gdbN=dh.d;notify('bot','🛑 Bots: Tagesverlust '+ff(dh.pc.toFixed(1))+' %',`Grenze ${ff(dh.mx)} % erreicht – keine neuen Bot-Trades bis Mitternacht. Laufende Positionen behalten Stop und Ziele.`)}return}}
+ const p=openPos({key:pkey(),label:(S.custom||S.sym)+' 🤖'+tfName(tf),mode:'fut',dir:m.side,sl,tps,be:true,trail:dev*100,ttp:0,csl:false,riskPct:kr?kr.pct:bt.riskUsd>0&&AC.bal>0?bt.riskUsd/AC.bal*100:bt.risk,base:kr?kr.base:undefined,lev,replay:isRp()},px);
+ if(p){p.bot=bt.id;p.btf=tf;p.wave=m.wave;bt.trades++;st.last=`${tg} eröffnet @ ${fmt(px)}`;toast('🤖 '+st.last);notify('bot','🤖 '+(S.custom||S.sym)+' Elliott-Bot',st.last)}else st.last=tg+' – abgelehnt (Margin)'}
+// Feiner Einstieg (live): Setup wartet, bis die kleinere Zeiteinheit nach einem Rücksetzer über/unter die letzten 5 Kerzen ausbricht
+function eFineLive(bt,tf,st,kr){const pd=st.pend,L0=ELT[tf];if(!pd||!L0)return false;const now=nowT(),px=lastP(),d=pd.side,drop=w=>{st.pend=null;st.last=pd.tg+' – verworfen ('+w+')';return true};
+ if(d>0?px<=pd.stop:px>=pd.stop)return drop('Setup ungültig vor Bestätigung');
+ const LB=tfBars(L0);if(!LB||!LB.length){if(now>pd.end)return drop('keine Bestätigung auf '+tfName(L0));return false}
+ const ms=TFMS[L0];let ch=false;
+ for(const x of LB){if(x.t<pd.t0||x.t+ms>now||(pd.lt!=null&&x.t<=pd.lt))continue;pd.lt=x.t;pd.n=(pd.n||0)+1;ch=true;
+  if(d>0?x.l<=pd.stop:x.h>=pd.stop)return drop('Setup ungültig vor Bestätigung');
+  if(pd.pl==null||(d>0?x.l<pd.pl:x.h>pd.pl)){pd.pl=d>0?x.l:x.h;pd.plN=pd.n}
+  const H=pd.h||(pd.h=[]);
+  if(pd.n>=3&&pd.n-pd.plN>=1&&H.length){const hh=d>0?Math.max(...H.slice(-5)):Math.min(...H.slice(-5));
+   if(d>0?x.c>hh:x.c<hh){let a=0,k=0;for(let i=Math.max(1,LB.length-15);i<LB.length;i++){const b=LB[i],q=LB[i-1];a+=Math.max(b.h-b.l,Math.abs(b.h-q.c),Math.abs(b.l-q.c));k++}const aL=k?a/k:0;
+    let sl=pd.pl-d*px*.0015;if(aL&&Math.abs(px-sl)<.5*aL)sl=px-d*.5*aL;
+    st.pend=null;eOpenBot(bt,tf,st,{side:d,wave:pd.wave,tp:pd.tp},px,sl,pd.dev,kr,pd.tg+' ✓ '+tfName(L0)+'-Bestätigung,');return true}}
+  H.push(d>0?x.h:x.l);if(H.length>6)H.shift()}
+ if(now>pd.end)return drop('keine Bestätigung auf '+tfName(L0)+' in 3 Kerzen');
+ if(ch)st.last=pd.tg+` – wartet auf Bestätigung (${tfName(L0)}) · ${pd.n||0}/${Math.round(3*TFMS[tf]/ms)} Kerzen`;return ch}
 function eBotTick(onClose){let ch=false;
  AC.bots.filter(bt=>bt.type==='elliott'&&bt.state==='run'&&mine(bt)&&!svHold(bt)).forEach(bt=>{eMig(bt);
   const kr=bt.kelly?(bt.kr||kbCalc(bt,botRs(bt),eBotPnl(bt),nowT())):null;
   if(kr&&kr.stop){bt.state='stopped';bt.kStop=kr.why;ch=true;notify('bot','🛑 '+bt.label+' Elliott-Bot gestoppt',bt.kStop);return}
   if(kr&&kr.paused&&bt.kPs!==kr.pauseUntil){bt.kPs=kr.pauseUntil;ch=true;notify('bot','⏸ '+bt.label+': 5 Verluste in Folge',`Der Bot macht 24 Std. Pause – bis ${new Date(kr.pauseUntil).toLocaleString('de-DE',{weekday:'short',hour:'2-digit',minute:'2-digit'})}`)}
   if(kr){if(kr.neg&&!bt.kNeg){bt.kNeg=1;ch=true;notify('bot','🎲 '+bt.label+': Kelly ≤ 0',`Der Bot bringt im Schnitt Verlust – er handelt jetzt nur noch mit dem Minimum ${ff(kr.mn)} %. Einstellungen prüfen.`)}else if(!kr.neg&&bt.kNeg){bt.kNeg=0;ch=true}}
-  bt.tfs.forEach(tf=>{const live=S.src==='binance'&&!S.full&&tf!==curTf();if(!onClose&&!live)return;
-   const B=tfBars(tf);if(!B||B.length<30)return;const st=bt.st[tf]||(bt.st[tf]={});if(st.sh){const k0=(st.shs||[]).length;shTick(st,B);if((st.shs||[]).length!==k0)ch=true}const dev=bt.dev||st.dev||(st.dev=devOf(B));
+  bt.tfs.forEach(tf=>{const st=bt.st[tf]||(bt.st[tf]={});if(st.pend&&(!bt.fine||!ELT[tf]||(bt.tfOff||[]).includes(tf)))st.pend=null;if(st.pend&&eFineLive(bt,tf,st,kr))ch=true;
+   const live=S.src==='binance'&&!S.full&&tf!==curTf();if(!onClose&&!live)return;
+   const B=tfBars(tf);if(!B||B.length<30)return;if(st.sh){const k0=(st.shs||[]).length;shTick(st,B);if((st.shs||[]).length!==k0)ch=true}const dev=bt.dev||st.dev||(st.dev=devOf(B));
    const z=zigzag(B,dev).filter(p=>!p.prov);if(z.length<3)return;const lp=z[z.length-1],lt=B[lp.i].t;if(st.lastT===lt)return;const first=st.lastT==null;st.lastT=lt;ch=true;
    if(first&&bt.skipFirst)return;
-   const m=eMatch(z,bt);if(!m)return;st.match={pts:z.slice(-m.len).map(q=>({t:B[q.i].t,p:q.p})),names:m.names,wave:m.wave,side:m.side};
+   const m=eMatch(z,eTfCfg(bt,tf));if(!m)return;st.match={pts:z.slice(-m.len).map(q=>({t:B[q.i].t,p:q.p})),names:m.names,wave:m.wave,side:m.side};
    const tg=`${tfName(tf)}: ${WNAME[m.wave]} ${m.side>0?'Long':'Short'}`;
    if((bt.tfOff||[]).includes(tf)){st.last=tg+' – ⏸ Zeiteinheit aus';return}
    if(bt.htf&&htfTrend(B,tf==='5m'?12:4)!==m.side){st.last=tg+' – gefiltert (Trend höhere ZE)';return}
@@ -1802,18 +1835,17 @@ function eBotTick(onClose){let ch=false;
    if(st.sh&&st.sh.d!==m.side)shEnd(st,st.sh.d*(lastP()-st.sh.e)/st.sh.r,B[B.length-1].t);
    AC.pos.filter(p=>p.bot===bt.id&&p.btf===tf&&p.dir!==m.side).forEach(p=>closePart(p,lastP(),p.qty,'Signalwechsel'));
    if(AC.pos.some(p=>p.bot===bt.id&&p.btf===tf)){st.last=tg+' – Position läuft bereits';return}
+   if(st.pend){st.pend=null}
    const px=lastP(),sl=m.stop*(1-m.side*.0015);if(m.side*(px-sl)<=0){st.last=tg+' – verworfen (Kurs schon hinter Stop)';return}
    const dist=Math.abs(px-sl)/px,lev=Math.max(1,Math.min(bt.lev,Math.floor(.9/(dist+.006))));
    const tps=bt.tp&&m.side*(m.tp-px)>0?[{p:m.tp,pct:50},{p:px+m.side*Math.abs(m.tp-px)*6,pct:50}]:[];
     if(tps.length&&bt.tp1r!==false){const r1=Math.abs(px-sl);if(Math.abs(tps[0].p-px)<r1){tps[0].p=px+m.side*r1;if(Math.abs(tps[1].p-px)<2*r1)tps[1].p=px+m.side*2*r1}}
    if(bt.sf){const w=String(m.wave),sp=st.sp||(st.sp={}),f=sfStat(bt,tf,st,w),nm=`${WNAME[w]} auf ${tfName(tf)}`;
-    if(!sp[w]&&f.n>=30&&f.avg<-.1){const act=bt.tfs.reduce((c,t)=>c+Object.keys(bt.waves).filter(k=>bt.waves[k]&&!((bt.st[t]||{}).sp||{})[k]).length,0);if(act>1){sp[w]={t:B[B.length-1].t,n:f.n,avg:+f.avg.toFixed(2)};notify('bot','🧹 '+bt.label+': '+nm+' pausiert',`${f.n} Trades, Ø ${fR(f.avg)} – das Signal wird nur noch beobachtet`)}}
+    if(!sp[w]&&f.n>=30&&f.avg<-.1){const act=bt.tfs.reduce((c,t)=>{const W=(bt.wtf&&bt.wtf[t])||bt.waves;return c+Object.keys(W).filter(k=>W[k]&&!((bt.st[t]||{}).sp||{})[k]).length},0);if(act>1){sp[w]={t:B[B.length-1].t,n:f.n,avg:+f.avg.toFixed(2)};notify('bot','🧹 '+bt.label+': '+nm+' pausiert',`${f.n} Trades, Ø ${fR(f.avg)} – das Signal wird nur noch beobachtet`)}}
     else if(sp[w]&&f.sh>=5&&f.avg>0){delete sp[w];notify('bot','🧹 '+bt.label+': '+nm+' wieder aktiv',`Beobachtet zuletzt Ø ${fR(f.avg)} – der Bot handelt das Signal wieder`)}
     if(sp[w]){if(!st.sh)st.sh={w,d:m.side,e:px,sl,r:Math.abs(px-sl),tp:tps.length?tps[0].p:null,t:B[B.length-1].t,tc:B[B.length-1].t};st.last=tg+' – 🧹 pausiert (nur beobachtet)';return}}
-   if(kr&&kr.paused){st.last=tg+' – ⏸ Pause nach 5 Verlusten';return}
-   {const dh=bt.dlb?{pc:bt.dlb}:botDayHit();if(dh){st.last=tg+' – ⏸ Tageslimit Bots erreicht';if(!bt.dlb&&AC.gdbN!==dh.d){AC.gdbN=dh.d;ch=true;notify('bot','🛑 Bots: Tagesverlust '+ff(dh.pc.toFixed(1))+' %',`Grenze ${ff(dh.mx)} % erreicht – keine neuen Bot-Trades bis Mitternacht. Laufende Positionen behalten Stop und Ziele.`)}return}}
-   const p=openPos({key:pkey(),label:(S.custom||S.sym)+' 🤖'+tfName(tf),mode:'fut',dir:m.side,sl,tps,be:true,trail:dev*100,ttp:0,csl:false,riskPct:kr?kr.pct:bt.riskUsd>0&&AC.bal>0?bt.riskUsd/AC.bal*100:bt.risk,base:kr?kr.base:undefined,lev,replay:isRp()},px);
-   if(p){p.bot=bt.id;p.btf=tf;p.wave=m.wave;bt.trades++;st.last=`${tg} eröffnet @ ${fmt(px)}`;toast('🤖 '+st.last);notify('bot','🤖 '+(S.custom||S.sym)+' Elliott-Bot',st.last)}else st.last=tg+' – abgelehnt (Margin)'})});
+   if(bt.fine&&ELT[tf]){const t0=Math.min(B[B.length-1].t+TFMS[tf],nowT());st.pend={side:m.side,stop:m.stop,tp:m.tp,wave:m.wave,dev,tg,t0,end:t0+3*TFMS[tf]};st.last=tg+` – wartet auf Bestätigung (${tfName(ELT[tf])})`;return}
+   eOpenBot(bt,tf,st,m,px,sl,dev,kr,tg)})});
  return ch}
 /* USDT.D im Browser: Coin-Mengen 1×/Tag von CoinGecko, Kerzen von Bybit */
 async function udSup(){const c=store('wdesk_udsup');if(c&&Date.now()-c.t<864e5)return c;
@@ -1830,7 +1862,7 @@ function udOpen(){$('#mSym').classList.remove('open');if(S.full)rpExit(true);if(
 async function refreshTfData(force){if(S.src!=='binance'||S.full)return;const need=new Set(force||[]);
  {const uT=new Set();AC.bots.forEach(bt=>{if(bt.type==='elliott'&&bt.state==='run'&&mine(bt)&&bt.ud)bt.tfs.forEach(t=>{if(TFMS[t])uT.add(t)})});
   for(const tf of uT){const U=S.ud||(S.ud={}),per=Math.floor(Date.now()/TFMS[tf])*TFMS[tf];if(U[tf]&&U[tf].per===per)continue;try{U[tf]={per,...udDir(udClosed(await udBars(tf),tf),tf)}}catch(_){}}}
- AC.bots.forEach(bt=>{if(bt.type==='elliott'&&bt.state==='run'&&mine(bt)){eMig(bt);bt.tfs.forEach(tf=>{if(tf!==S.tf&&tf!=='csv')need.add(tf)})}});
+ AC.bots.forEach(bt=>{if(bt.type==='elliott'&&bt.state==='run'&&mine(bt)){eMig(bt);bt.tfs.forEach(tf=>{if(tf!==S.tf&&tf!=='csv')need.add(tf);const L=bt.fine&&ELT[tf];if(L&&L!==S.tf)need.add(L)})}});
  for(const tf of need){const c=S.tfData[tf];if(c&&c.sym===S.sym&&Date.now()-c.ts<Math.min(60000,TFMS[tf]/4))continue;
   try{S.tfData[tf]={bars:await fetchBinance(S.sym,tf),ts:Date.now(),sym:S.sym}}catch(e){}}
  if(!force&&eBotTick(false)){saveAcct();renderAcct();renderPanel();req()}}
@@ -1857,7 +1889,7 @@ async function bgSync(){const need=bgNeeded();
  for(const y of need){let c=BGX[y];if(!c)c=BGX[y]={sym:y,bars:null,tfData:{},ws:null};
   try{if(!c.bars||!c.ws){c.bars=await fetchBinance(y,'15m');c.px=c.bars[c.bars.length-1].c}}catch(e){continue}
   if(BGX[y]!==c)continue;if(!c.ws)bgWS(c);
-  const tfs=new Set();AC.bots.forEach(b=>{if(b.type==='elliott'&&b.state==='run'&&!b.replay&&bgSym(b.key)===y){eMig(b);b.tfs.forEach(t=>{if(t!=='15m'&&t!=='csv')tfs.add(t)})}});
+  const tfs=new Set();AC.bots.forEach(b=>{if(b.type==='elliott'&&b.state==='run'&&!b.replay&&bgSym(b.key)===y){eMig(b);b.tfs.forEach(t=>{if(t!=='15m'&&t!=='csv')tfs.add(t);const L=b.fine&&ELT[t];if(L&&L!=='15m')tfs.add(L)})}});
   for(const tf of tfs){const d=c.tfData[tf];if(d&&Date.now()-d.ts<Math.min(60000,TFMS[tf]/4))continue;try{c.tfData[tf]={bars:await fetchBinance(y,tf),ts:Date.now(),sym:y}}catch(e){}}
   if(tfs.size&&BGX[y]===c&&inCtx(c,()=>eBotTick(false)))bgAfter()}}
 setInterval(()=>bgSync(),20000);
@@ -2496,7 +2528,7 @@ setTimeout(()=>{try{if(sessionStorage.getItem('wdesk_bkpush')){sessionStorage.re
 /* Abgleich: lokale Änderungen seit dem letzten Abgleich nicht vom Server-Stand überschreiben lassen */
 const syKHget=()=>{try{return JSON.parse(localStorage.getItem('wdx_sykh'))}catch(_){return null}};
 function syKH(d){try{const I=JSON.parse((d&&d.wdesk_inbox)||'[]')||[];localStorage.setItem('wdx_syinb',JSON.stringify(I.map(x=>x.id)))}catch(_){}const o={};Object.keys(d||{}).forEach(k=>{if(d[k]!=null)o[k]=syHash(String(d[k]))});try{localStorage.setItem('wdx_sykh',JSON.stringify(o))}catch(_){}syBaseSet(d&&d.wdesk_acct)}
-const BOTF=['state','tfOff','ud','tp1r','kelly','kc','risk','riskUsd','lev','dir','waves','tp','htf','sf','kStop','label'];
+const BOTF=['state','tfOff','ud','tp1r','kelly','kc','risk','riskUsd','lev','dir','waves','tp','htf','sf','kStop','label','fine','wtf'];
 function syBaseSet(j){try{const a=JSON.parse(j);if(!a)return;const bots={};(a.bots||[]).forEach(x=>{const o={};BOTF.forEach(f=>{if(x[f]!==undefined)o[f]=x[f]});bots[x.id]=o});
  const pk=(L,F)=>{const o={};(L||[]).forEach(x=>{const r={};F.forEach(f=>{if(x[f]!==undefined)r[f]=x[f]});o[x.id]=r});return o};
  localStorage.setItem('wdx_syacct',JSON.stringify({bal:a.bal,pos:pk(a.pos,POSF),ord:pk(a.ord,ORDF),hist:pk(a.hist,HISTF),bots}))}catch(_){}}
@@ -2914,15 +2946,15 @@ function kbInfo(bt){const r=kbOf(bt);kellyInfo(null);const row=(a,b,c)=>`<tr><td
  ${row('Grenzen',ff(r.mn)+' – '+ff(+r.mx.toFixed(2))+' %'+(r.auto?' (wächst mit Trades)':''))}${r.auto?row('Bremse',r.brake<1?'× '+r.brake+' (−'+Math.round(r.dd*100)+' %)':'keine',r.brake<1?'warn':'')+row('Verluste in Folge',r.streak+' / 5',r.streak>=5?'bad':'')+(bt.kc.bt?row('Start-Test',bt.kc.bt.n+' Trades · '+fR(bt.kc.bt.sum)):''):''}${row('→ Nächstes Risiko',ff(r.pct.toFixed(2))+' % = '+money(r.usd),'ok')}${row('Not-Stopp unter',money(r.bud*r.stp/100),'bad')}</table>
  <div class="mut" style="font-size:11px;margin-top:6px">${r.warmup?`Anlauf: die ersten 20 Trades mit festen ${ff(r.warm)} % – danach rechnet Kelly. `:''}${r.neg?'Kelly ist ≤ 0: Der Bot bringt im Schnitt Verlust und handelt nur mit dem Minimum. ':''}Gewinne erhöhen das Risiko nicht – mit „💰 Gewinn entnehmen“ buchst du sie aus. Bei Verlust rechnet der Bot mit dem kleineren Stand.</div>`;
  $('#mKI h3').textContent='🎲 Kelly – '+bt.label}
-function bxBotCard(bt,act,st){const bs=(BXS&&BXS.bots&&BXS.bots[bt.id])||{},ps=((BXS&&BXS.pos)||[]).filter(p=>p.bot==bt.id),w=Object.keys(bt.waves).filter(k=>bt.waves[k]).join(','),bst=bs.st||{};
+function bxBotCard(bt,act,st){const bs=(BXS&&BXS.bots&&BXS.bots[bt.id])||{},ps=((BXS&&BXS.pos)||[]).filter(p=>p.bot==bt.id),w=bt.wtf?bt.tfs.map(t=>tfName(t)+': '+Object.keys((bt.wtf[t]||bt.waves)).filter(k=>(bt.wtf[t]||bt.waves)[k]).join(',')).join(' · '):Object.keys(bt.waves).filter(k=>bt.waves[k]).join(','),bst=bs.st||{};
  const posH=ps.map(p=>`<div style="font-size:12px;margin:3px 0">${p.dir>0?'<b class="ok">Long</b>':'<b class="bad">Short</b>'} ${ff(p.size)} @ ${fmt(p.entry)} · ${p.lev}× · Stop ${p.sl?fmt(p.sl):'–'}${p.tps.length?' · Ziel '+p.tps.map(fmt).join(' / '):''}${p.hits?' · '+p.hits+' Ziel(e) erreicht':''} · <span class="${p.upnl>=0?'ok':'bad'}">${money(p.upnl)}</span></div>`).join('');
  return `<div class="pos" data-bid="${bt.id}"><b>🌊 Elliott-Bot</b> ${bt.label} · ${bt.tfs.map(tfName).join(' + ')} · <b style="color:#f7a600">🟠 Bybit Demo</b> · <span class="${act?'ok':'mut'}">${st}</span>${act?' <span class="mut" style="font-size:11px">· ☁️ Server handelt</span>':''}<br>
- <span class="mut">Wellen ${w} · ${({both:'Long+Short',long:'nur Long',short:'nur Short'})[bt.dir]} · Größe ${bt.dev?ff(bt.dev*100)+' %':'auto'} · Risiko ${bt.kelly?(bt.kc&&bt.kc.auto?'🤖 Auto':'🎲 Kelly')+' vom Bot-Budget':(bt.riskUsd>0?money(bt.riskUsd):ff(bt.risk)+' %')+' vom Bybit-Guthaben'}${bt.htf?' · Trend-Filter':''}</span><br>
+ <span class="mut">Wellen ${w}${bt.fine?' · 🎯 feiner Einstieg':''} · ${({both:'Long+Short',long:'nur Long',short:'nur Short'})[bt.dir]} · Größe ${bt.dev?ff(bt.dev*100)+' %':'auto'} · Risiko ${bt.kelly?(bt.kc&&bt.kc.auto?'🤖 Auto':'🎲 Kelly')+' vom Bot-Budget':(bt.riskUsd>0?money(bt.riskUsd):ff(bt.risk)+' %')+' vom Bybit-Guthaben'}${bt.htf?' · Trend-Filter':''}</span><br>
  ${bt.tfs.map(tf=>`<span style="font-size:12px">${act?`<button data-btf="${bt.id}|${tf}" style="font-size:11px;padding:1px 6px;margin:1px 4px 1px 0">${(bt.tfOff||[]).includes(tf)?'▶':'⏸'}</button>`:''}<b style="${(bt.tfOff||[]).includes(tf)?'opacity:.5;text-decoration:line-through':''}">${tfName(tf)}</b>: ${bst[tf]&&bst[tf].last?bst[tf].last.replace(tfName(tf)+': ',''):'wartet auf Wellenpunkt'}</span>`).join('<br>')}
  ${posH}<br>Ergebnis bei Bybit: <b class="${(bs.pnl||0)>=0?'ok':'bad'}">${money(bs.pnl||0)}</b> · ${bs.trades||0} Trades${!BXS?' <span class="mut">· lädt …</span>':''}
  ${bt.kelly?kbHTML(bt,kbOf(bt)):''}${bt.sf?sfHTML(bt,bst):''}
  ${bs.paused&&act?`<div class="row" style="font-size:12px"><span class="warn">⏸ Pausiert: ${bs.paused}</span><button data-bxr="${bt.id}">▶ Weiter</button></div>`:''}
- <div class="row" style="margin-top:4px;flex-wrap:wrap"><button data-bcl="${bt.id}" style="font-size:12px">⧉ Variante anlegen</button>${bt.tp?`<button data-btp1="${bt.id}" style="font-size:12px" class="${bt.tp1r!==false?'on':''}">${bt.tp1r!==false?'✓':'✗'} Ziel 1 ≥ 1:1</button>`:''}${bt.key&&bt.key.startsWith('binance:')&&!TFG[bt.key.slice(8)]?`<button data-bud="${bt.id}" style="font-size:12px" class="${bt.ud?'on':''}">${bt.ud?'✓':'✗'} 📊 USDT.D</button>`:''}</div>
+ <div class="row" style="margin-top:4px;flex-wrap:wrap"><button data-bcl="${bt.id}" style="font-size:12px">⧉ Variante anlegen</button>${act&&bt.tfs.some(t=>ELT[t])?`<button data-bfine="${bt.id}" style="font-size:12px" class="${bt.fine?'on':''}">${bt.fine?'✓':'✗'} 🎯 Feiner Einstieg</button>`:''}${bt.tp?`<button data-btp1="${bt.id}" style="font-size:12px" class="${bt.tp1r!==false?'on':''}">${bt.tp1r!==false?'✓':'✗'} Ziel 1 ≥ 1:1</button>`:''}${bt.key&&bt.key.startsWith('binance:')&&!TFG[bt.key.slice(8)]?`<button data-bud="${bt.id}" style="font-size:12px" class="${bt.ud?'on':''}">${bt.ud?'✓':'✗'} 📊 USDT.D</button>`:''}</div>
  ${act?`<div class="row"><button data-bs="${bt.id}" class="danger">Bot stoppen</button></div>`:`<div class="row"><button data-bdel="${bt.id}" style="font-size:12px">🗑 Entfernen</button></div>`}</div>`}
 function bxOutHTML(){if(!BXS)return '<span class="mut">Noch nicht geladen</span>';if(!BXS.key)return '<span class="warn">Auf dem Server ist kein Bybit-Demo-Schlüssel eingetragen (BYBIT_DEMO_KEY / BYBIT_DEMO_SECRET).</span>';
  const L=[];if(BXS.bybitErr)L.push(`<span class="bad">❌ Bybit: ${BXS.bybitErr}</span>`);
@@ -3377,9 +3409,9 @@ function statHTML(){const m={};AC.hist.filter(t=>!t.ex).forEach(t=>{const k=stat
   rows.map(r=>`<tr><td><b>${r.k}</b></td><td style="text-align:right">${r.n}</td><td style="text-align:right">${pct(r.wr)}</td><td style="text-align:right" class="${r.aR>=0?'ok':'bad'}">${fR(r.aR)}</td><td style="text-align:right" class="${r.sP>=0?'ok':'bad'}">${fR(r.sR)}<br><small>${money(r.sP)}</small></td></tr>`).join('')+'</table>';
  const best=rows.filter(r=>r.n>=5)[0];h+=`<div class="mut" style="font-size:11px;margin-top:4px">${best?`Am besten bisher: <b>${best.k}</b> (${best.n} Trades, ${fR(best.aR)} je Trade).`:'Ab 5 Trades pro Gruppe wird es aussagekräftig.'} Manuelle Trades bekommen ihre Strategie im Order-Fenster oder im Tagebuch (Trade antippen).</div></div>`;return h}
 const eDev=()=>EB.dev||nearestDev(defaultDev());
-function eCfg(){return{dev:EB.dev,tfs:(EB.tfs||[curTf()]).filter(t=>EB.ex==='bybit'?t!=='csv':tfAvail(t)),waves:{...EB.waves},dir:EB.dir,risk:EB.risk,riskUsd:EB.riskUsd||0,lev:EB.lev,tp:EB.tp,tp1r:EB.tp1r!==false,htf:EB.htf,ud:!!EB.ud&&!TFG[S.sym]&&!S.custom,ex:EB.ex==='bybit'&&bxCan()?'bybit':'app',sf:EB.sf!==false,kelly:!!EB.kelly,kc:EB.kelly?{auto:EB.kmode==='auto',budget:+EB.kc.budget,warm:clamp(+EB.kc.warm,.05,5),min:clamp(+EB.kc.min,.05,5),max:clamp(+EB.kc.max,.1,5),stop:clamp(+EB.kc.stop,5,95),pnl0:0,wd:0}:null}}
+function eCfg(){return{dev:EB.dev,tfs:(EB.tfs||[curTf()]).filter(t=>EB.ex==='bybit'?t!=='csv':tfAvail(t)),waves:{...EB.waves},dir:EB.dir,risk:EB.risk,riskUsd:EB.riskUsd||0,lev:EB.lev,tp:EB.tp,tp1r:EB.tp1r!==false,htf:EB.htf,fine:!!EB.fine,wtf:EB.wtfOn&&EB.wtf?Object.fromEntries((EB.tfs||[]).filter(t=>EB.wtf[t]).map(t=>[t,{...EB.wtf[t]}])):null,ud:!!EB.ud&&!TFG[S.sym]&&!S.custom,ex:EB.ex==='bybit'&&bxCan()?'bybit':'app',sf:EB.sf!==false,kelly:!!EB.kelly,kc:EB.kelly?{auto:EB.kmode==='auto',budget:+EB.kc.budget,warm:clamp(+EB.kc.warm,.05,5),min:clamp(+EB.kc.min,.05,5),max:clamp(+EB.kc.max,.1,5),stop:clamp(+EB.kc.stop,5,95),pnl0:0,wd:0}:null}}
 async function kbBacktest(c){if(S.src==='binance'&&!S.full)await refreshTfData(c.tfs.filter(t=>t!==S.tf));let all=[];
- for(const tf of c.tfs){const B=tf===curTf()?S.bars:tfBars(tf);if(!B||B.length<60)continue;all=all.concat(eSim({...c,dev:c.dev||devOf(B)},B))}
+ for(const tf of c.tfs){const B=tf===curTf()?S.bars:tfBars(tf);if(!B||B.length<60)continue;all=all.concat(eSim({...eTfCfg(c,tf),dev:c.dev||devOf(B)},B))}
  const n=all.length,sum=all.reduce((x,t)=>x+t.R,0);if(n<10)return{n,sum,warm:.25,few:true};if(sum<=0)return{n,sum,bad:true};const K=kAdj(all.map((t,i)=>({R:t.R,t1:i})));return{n,sum,warm:Math.min(1,Math.max(.25,(K.adj||0)/2))}}
 async function eStart(){const c=eCfg();if(!c.tfs.length){toast('Mindestens eine verfügbare Zeiteinheit wählen');return}if(!Object.values(c.waves).some(Boolean)){toast('Mindestens eine Welle auswählen');return}
  if(c.kelly){if(!(c.kc.budget>0)){toast('Kelly: Budget für den Bot eingeben');return}if(!c.kc.auto&&c.kc.min>c.kc.max){toast('Kelly: Mindest-Risiko ist größer als Höchst-Risiko');return}}
@@ -3464,7 +3496,7 @@ async function eTest(){eTest.u=[];const c=eCfg();if(!c.tfs.length){$('#eRes').in
  const cls=v=>v>0?'ok':v<0?'bad':'';let rows='',all=[];
  for(const tf of c.tfs){const B=tf===curTf()?S.bars:tfBars(tf);if(!B||B.length<60){rows+=`<tr><td>${tfName(tf)}</td><td class="mut">zu wenig Kerzen</td></tr>`;continue}
   let uf=null;if(c.ud&&S.src==='binance'){try{uf=await udFun(tf)}catch(_){}}
-  const cc={...c,dev:c.dev||devOf(B)},tr=eSim({...cc,udF:uf},B),st=btStats(tr.map(t=>({R:t.R,res:'x'})));all=all.concat(tr);if(uf){const s0=btStats(eSim(cc,B).map(t=>({R:t.R,res:'x'})));(eTest.u||(eTest.u=[])).push(s0)}
+  const cc={...eTfCfg(c,tf),dev:c.dev||devOf(B)},tr=eSim({...cc,udF:uf},B),st=btStats(tr.map(t=>({R:t.R,res:'x'})));all=all.concat(tr);if(uf){const s0=btStats(eSim(cc,B).map(t=>({R:t.R,res:'x'})));(eTest.u||(eTest.u=[])).push(s0)}
   const by={};tr.forEach(t=>{by[t.wave]=(by[t.wave]||0)+t.R});
   rows+=`<tr><td><b>${tfName(tf)}</b> <span class="mut">(${B.length} Kerzen · Größe ${ff(cc.dev*100)} %)</span><br><span class="mut" style="font-size:11px">${Object.keys(WNAME).filter(k=>k in by).map(k=>k+': '+fR(by[k])).join(' · ')||'keine Trades'}</span></td>
   <td class="${cls(st.sum)}"><b>${fR(st.sum)}</b><br><small>${st.n} Tr. · ${Math.round(st.wr*100)} %</small></td></tr>`}
@@ -3497,10 +3529,10 @@ async function vcLowerOld(x,L,fromT){const code=x.code||(BIN[x.y]||String(x.y||'
 async function vcRun(items,el,apply,set){if(vcRun.busy)return;vcRun.busy=1;let done=0;const R=[],UF={},NEU=set==='neu',TFS=set==='tfs',V=NEU?VCN:TFS?VCT:VCV;
  const prog=()=>{el.innerHTML=`<div class="card"><h4><span>🔬 Varianten-Vergleich</span></h4><div class="mut">Lade Kurse und rechne … ${done}/${items.length}</div></div>`};prog();
  try{const tfsAll=new Set();items.forEach(x=>x.c.tfs.forEach(t=>tfsAll.add(t)));if(items.some(x=>x.k))for(const tf of tfsAll){try{UF[tf]=await udFun(tf)}catch(_){}}
-  const one=async x=>{const BB={},LB={},row={n:x.n,v:[]};for(const tf of x.c.tfs){try{const B=await vcGet(x,tf);if(B&&B.length>=60){BB[tf]=B;if(NEU&&VCLT[tf]){try{LB[tf]=await vcLower(x,VCLT[tf],B[0].t)}catch(_){}}}}catch(_){}}
+  const one=async x=>{const BB={},LB={},row={n:x.n,v:[]};for(const tf of x.c.tfs){try{const B=await vcGet(x,tf);if(B&&B.length>=60){BB[tf]=B;if((NEU||x.c.fine)&&VCLT[tf]){try{LB[tf]=await vcLower(x,VCLT[tf],B[0].t)}catch(_){}}}}catch(_){}}
    if(!Object.keys(BB).length)row.err='keine Kurse';
    else V.forEach(([nm,f])=>{const base=NEU||TFS?{...x.c,ud:!!(x.c.ud&&x.k)}:{...x.c,ud:false,tp1r:false},c=f(base,x.k);if(!c){row.v.push(null);return}let tr=[];
-    c.tfs.forEach(tf=>{const B=BB[tf];if(!B)return;tr=tr.concat(eSim({...c,dev:c.dev||devOf(B),udF:c.ud?UF[tf]:null,fineL:c.fine?LB[tf]:null},B))});row.v.push(btStats(tr.map(t=>({R:t.R,res:'x'}))))});
+    c.tfs.forEach(tf=>{const B=BB[tf];if(!B)return;tr=tr.concat(eSim({...eTfCfg(c,tf),dev:c.dev||devOf(B),udF:c.ud?UF[tf]:null,fineL:c.fine?LB[tf]:null},B))});row.v.push(btStats(tr.map(t=>({R:t.R,res:'x'}))))});
    R.push(row);done++;prog()};
   const q=items.slice();await Promise.all([0,1,2,3].map(async()=>{while(q.length)await one(q.shift())}));
  }finally{vcRun.busy=0}
@@ -3554,7 +3586,7 @@ async function eMulti(g){g=g||'krypto';if(eMulti.busy)return;const c={...eCfg(),
  const res=[];let done=0;const GN={krypto:'🪙 Krypto',aktien:'📈 Aktien',rohstoffe:'🛢 Rohstoffe'};
  const show=()=>{el.innerHTML=`<div class="card"><h4><span>🔍 ${c.tfs.map(tfName).join(' + ')} · ${todo.length} Märkte</span></h4><div class="mut">Lade Kurse und teste … ${done}/${todo.length}</div></div>`};show();
  const UF={};if(c.ud){for(const tf of c.tfs){try{UF[tf]=await udFun(tf)}catch(_){}}}
- const one=async x=>{let tr=[],t0=[],err=null;for(const tf of c.tfs){try{const B=x.code?await fetchByCode(x.code,tf,1000):await fetchK(x.y,tf,1000);if(!B||B.length<60)continue;const cc={...c,dev:c.dev||devOf(B)},uf=x.grp==='krypto'?UF[tf]:null;tr=tr.concat(eSim({...cc,udF:uf},B));if(uf)t0=t0.concat(eSim(cc,B))}catch(e){err=e.message}}
+ const one=async x=>{let tr=[],t0=[],err=null;for(const tf of c.tfs){try{const B=x.code?await fetchByCode(x.code,tf,1000):await fetchK(x.y,tf,1000);if(!B||B.length<60)continue;const cc={...eTfCfg(c,tf),dev:c.dev||devOf(B)},uf=x.grp==='krypto'?UF[tf]:null;tr=tr.concat(eSim({...cc,udF:uf},B));if(uf)t0=t0.concat(eSim(cc,B))}catch(e){err=e.message}}
   res.push({...x,st:btStats(tr.map(t=>({R:t.R,res:'x'}))),s0:c.ud&&x.grp==='krypto'&&c.tfs.some(t=>UF[t])?btStats(t0.map(t=>({R:t.R,res:'x'}))):null,err});done++;show()};
  try{const q=todo.slice();await Promise.all([0,1,2].map(async()=>{while(q.length)await one(q.shift())}))}finally{eMulti.busy=0}
  const cls=v=>v>0?'ok':v<0?'bad':'';const grps=['krypto','aktien','rohstoffe'].filter(k=>L.some(x=>x.grp===k));
@@ -3573,6 +3605,13 @@ function eForm(){const chip=(id,vals,cur,lab,set)=>{$(id).innerHTML=vals.map(v=>
  const blocked=opts.filter(t=>!tfAvail(t));$('#eTfNote').textContent=blocked.length?`Ausgegraut: kleiner als die Chart-Zeiteinheit (${tfName(curTf())}). Mit Live-Kursen gehen alle; sonst Chart auf eine kleinere Zeiteinheit stellen.`:'';
  chip('#eDev',[0,.01,.02,.03,.05,.08],EB.dev,v=>+v?ff(v*100)+' %':'Auto (je Zeiteinheit)',v=>EB.dev=+v);
  $('#eWaves').innerHTML=Object.keys(WNAME).map(k=>`<button data-w="${k}" class="${EB.waves[k]?'on':''}">${k}</button>`).join('');$('#eWaves').querySelectorAll('button').forEach(b=>b.onclick=()=>{EB.waves[b.dataset.w]=!EB.waves[b.dataset.w];eForm()});
+ {const on=!!EB.wtfOn,el=$('#eWtf');$('#eWtfOn').checked=on;$('#eWaves').style.opacity=on?.4:1;$('#eFine').checked=!!EB.fine;
+  if(on){EB.wtf=EB.wtf||{};const tfs=(EB.tfs||[]).filter(t=>TFMS[t]);tfs.forEach(t=>{if(!EB.wtf[t])EB.wtf[t]={...EB.waves}});
+   el.innerHTML=tfs.map(t=>`<div class="row" style="margin:2px 0 2px 12px">${tfName(t)} <span class="chips" style="margin:0">${Object.keys(WNAME).map(k=>`<button data-wt="${t}|${k}" class="${EB.wtf[t][k]?'on':''}">${k}</button>`).join('')}</span></div>`).join('')+`<div class="row" style="margin:2px 0 6px 12px"><button id="eWtfRec" style="font-size:12px">✨ Empfohlen (Test 6 Monate): 1h → 1·5·A · 4h → 3·5</button></div>`;
+   el.querySelectorAll('[data-wt]').forEach(b=>b.onclick=()=>{const[t,k]=b.dataset.wt.split('|');EB.wtf[t][k]=!EB.wtf[t][k];eForm()});
+   $('#eWtfRec').onclick=()=>{const R={'1h':{'1':true,'3':false,'5':true,A:true,C:false},'4h':{'1':false,'3':true,'5':true,A:false,C:false}};Object.keys(R).forEach(t=>EB.wtf[t]={...R[t]});['1h','4h'].forEach(t=>{if(!EB.tfs.includes(t))EB.tfs.push(t)});eForm();toast('Empfehlung eingestellt: 1h → 1, 5, A · 4h → 3, 5')}}
+  else el.innerHTML='';
+  $('#eWtfOn').onchange=e=>{EB.wtfOn=e.target.checked;eForm()};$('#eFine').onchange=e=>{EB.fine=e.target.checked}}
  chip('#eDir',['both','long','short'],EB.dir,v=>({both:'Beide',long:'Nur Long',short:'Nur Short'})[v],v=>EB.dir=v);
  EB.kmode=EB.kmode||(EB.kelly?'kelly':'fix');chip('#eRMode',['fix','kelly','auto'],EB.kmode,v=>({fix:'Fest',kelly:'🎲 Kelly',auto:'🤖 Auto'})[v],v=>{EB.kmode=v;EB.kelly=v!=='fix'});
  {const sf=$('#eSF');sf.checked=EB.sf!==false;sf.onchange=()=>EB.sf=sf.checked}

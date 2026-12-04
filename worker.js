@@ -12,7 +12,8 @@
 //   ANTHROPIC_API_KEY  (Secret)  für die Claude-Analyse in der App (console.anthropic.com)
 //   ALLOWED_ORIGIN     (Text)    https://w4cf2z7k76-ai.github.io
 
-const VERSION = '4.7';
+const VERSION = '4.8';
+const LTF = { '15m': '5m', '1h': '15m', '4h': '1h', '1D': '4h' }; // feiner Einstieg: kleinere Zeiteinheit
 const HOSTS = { demo: 'https://api-demo.bybit.com', live: 'https://api.bybit.com' };
 const RECV = '10000';
 
@@ -429,17 +430,43 @@ function makeEngine(ctx) {
  return tf==='csv'?null:aggBars(S.bars,S.tfms,TFMS[tf])}
   const devOf=B=>{const n=Math.min(150,B.length);let s=0;for(let i=B.length-n;i<B.length;i++)s+=(B[i].h-B[i].l)/B[i].c;return nearestDev(s/n*4)};
   function eMig(bt){if(!bt.tfs){bt.tfs=[bt.tf||curTf()];bt.st={}}bt.st=bt.st||{}}
+  const ELT={'15m':'5m','1h':'15m','4h':'1h','1D':'4h'};
+  function eTfCfg(c,tf){return c&&c.wtf&&c.wtf[tf]?{...c,waves:c.wtf[tf]}:c}
+  function eOpenBot(bt,tf,st,m,px,sl,dev,kr,tg){if(m.side*(px-sl)<=0){st.last=tg+' – verworfen (Kurs schon hinter Stop)';return}
+ const dist=Math.abs(px-sl)/px,lev=Math.max(1,Math.min(bt.lev,Math.floor(.9/(dist+.006))));
+ const tps=bt.tp&&m.side*(m.tp-px)>0?[{p:m.tp,pct:50},{p:px+m.side*Math.abs(m.tp-px)*6,pct:50}]:[];
+ if(tps.length&&bt.tp1r!==false){const r1=Math.abs(px-sl);if(Math.abs(tps[0].p-px)<r1){tps[0].p=px+m.side*r1;if(Math.abs(tps[1].p-px)<2*r1)tps[1].p=px+m.side*2*r1}}
+ if(kr&&kr.paused){st.last=tg+' – ⏸ Pause nach 5 Verlusten';return}
+ {const dh=bt.dlb?{pc:bt.dlb}:botDayHit();if(dh){st.last=tg+' – ⏸ Tageslimit Bots erreicht';if(!bt.dlb&&AC.gdbN!==dh.d){AC.gdbN=dh.d;notify('bot','🛑 Bots: Tagesverlust '+ff(dh.pc.toFixed(1))+' %',`Grenze ${ff(dh.mx)} % erreicht – keine neuen Bot-Trades bis Mitternacht. Laufende Positionen behalten Stop und Ziele.`)}return}}
+ const p=openPos({key:pkey(),label:(S.custom||S.sym)+' 🤖'+tfName(tf),mode:'fut',dir:m.side,sl,tps,be:true,trail:dev*100,ttp:0,csl:false,riskPct:kr?kr.pct:bt.riskUsd>0&&AC.bal>0?bt.riskUsd/AC.bal*100:bt.risk,base:kr?kr.base:undefined,lev,replay:isRp()},px);
+ if(p){p.bot=bt.id;p.btf=tf;p.wave=m.wave;bt.trades++;st.last=`${tg} eröffnet @ ${fmt(px)}`;toast('🤖 '+st.last);notify('bot','🤖 '+(S.custom||S.sym)+' Elliott-Bot',st.last)}else st.last=tg+' – abgelehnt (Margin)'}
+  function eFineLive(bt,tf,st,kr){const pd=st.pend,L0=ELT[tf];if(!pd||!L0)return false;const now=nowT(),px=lastP(),d=pd.side,drop=w=>{st.pend=null;st.last=pd.tg+' – verworfen ('+w+')';return true};
+ if(d>0?px<=pd.stop:px>=pd.stop)return drop('Setup ungültig vor Bestätigung');
+ const LB=tfBars(L0);if(!LB||!LB.length){if(now>pd.end)return drop('keine Bestätigung auf '+tfName(L0));return false}
+ const ms=TFMS[L0];let ch=false;
+ for(const x of LB){if(x.t<pd.t0||x.t+ms>now||(pd.lt!=null&&x.t<=pd.lt))continue;pd.lt=x.t;pd.n=(pd.n||0)+1;ch=true;
+  if(d>0?x.l<=pd.stop:x.h>=pd.stop)return drop('Setup ungültig vor Bestätigung');
+  if(pd.pl==null||(d>0?x.l<pd.pl:x.h>pd.pl)){pd.pl=d>0?x.l:x.h;pd.plN=pd.n}
+  const H=pd.h||(pd.h=[]);
+  if(pd.n>=3&&pd.n-pd.plN>=1&&H.length){const hh=d>0?Math.max(...H.slice(-5)):Math.min(...H.slice(-5));
+   if(d>0?x.c>hh:x.c<hh){let a=0,k=0;for(let i=Math.max(1,LB.length-15);i<LB.length;i++){const b=LB[i],q=LB[i-1];a+=Math.max(b.h-b.l,Math.abs(b.h-q.c),Math.abs(b.l-q.c));k++}const aL=k?a/k:0;
+    let sl=pd.pl-d*px*.0015;if(aL&&Math.abs(px-sl)<.5*aL)sl=px-d*.5*aL;
+    st.pend=null;eOpenBot(bt,tf,st,{side:d,wave:pd.wave,tp:pd.tp},px,sl,pd.dev,kr,pd.tg+' ✓ '+tfName(L0)+'-Bestätigung,');return true}}
+  H.push(d>0?x.h:x.l);if(H.length>6)H.shift()}
+ if(now>pd.end)return drop('keine Bestätigung auf '+tfName(L0)+' in 3 Kerzen');
+ if(ch)st.last=pd.tg+` – wartet auf Bestätigung (${tfName(L0)}) · ${pd.n||0}/${Math.round(3*TFMS[tf]/ms)} Kerzen`;return ch}
   function eBotTick(onClose){let ch=false;
  AC.bots.filter(bt=>bt.type==='elliott'&&bt.state==='run'&&mine(bt)&&!svHold(bt)).forEach(bt=>{eMig(bt);
   const kr=bt.kelly?(bt.kr||kbCalc(bt,botRs(bt),eBotPnl(bt),nowT())):null;
   if(kr&&kr.stop){bt.state='stopped';bt.kStop=kr.why;ch=true;notify('bot','🛑 '+bt.label+' Elliott-Bot gestoppt',bt.kStop);return}
   if(kr&&kr.paused&&bt.kPs!==kr.pauseUntil){bt.kPs=kr.pauseUntil;ch=true;notify('bot','⏸ '+bt.label+': 5 Verluste in Folge',`Der Bot macht 24 Std. Pause – bis ${new Date(kr.pauseUntil).toLocaleString('de-DE',{weekday:'short',hour:'2-digit',minute:'2-digit'})}`)}
   if(kr){if(kr.neg&&!bt.kNeg){bt.kNeg=1;ch=true;notify('bot','🎲 '+bt.label+': Kelly ≤ 0',`Der Bot bringt im Schnitt Verlust – er handelt jetzt nur noch mit dem Minimum ${ff(kr.mn)} %. Einstellungen prüfen.`)}else if(!kr.neg&&bt.kNeg){bt.kNeg=0;ch=true}}
-  bt.tfs.forEach(tf=>{const live=S.src==='binance'&&!S.full&&tf!==curTf();if(!onClose&&!live)return;
-   const B=tfBars(tf);if(!B||B.length<30)return;const st=bt.st[tf]||(bt.st[tf]={});if(st.sh){const k0=(st.shs||[]).length;shTick(st,B);if((st.shs||[]).length!==k0)ch=true}const dev=bt.dev||st.dev||(st.dev=devOf(B));
+  bt.tfs.forEach(tf=>{const st=bt.st[tf]||(bt.st[tf]={});if(st.pend&&(!bt.fine||!ELT[tf]||(bt.tfOff||[]).includes(tf)))st.pend=null;if(st.pend&&eFineLive(bt,tf,st,kr))ch=true;
+   const live=S.src==='binance'&&!S.full&&tf!==curTf();if(!onClose&&!live)return;
+   const B=tfBars(tf);if(!B||B.length<30)return;if(st.sh){const k0=(st.shs||[]).length;shTick(st,B);if((st.shs||[]).length!==k0)ch=true}const dev=bt.dev||st.dev||(st.dev=devOf(B));
    const z=zigzag(B,dev).filter(p=>!p.prov);if(z.length<3)return;const lp=z[z.length-1],lt=B[lp.i].t;if(st.lastT===lt)return;const first=st.lastT==null;st.lastT=lt;ch=true;
    if(first&&bt.skipFirst)return;
-   const m=eMatch(z,bt);if(!m)return;st.match={pts:z.slice(-m.len).map(q=>({t:B[q.i].t,p:q.p})),names:m.names,wave:m.wave,side:m.side};
+   const m=eMatch(z,eTfCfg(bt,tf));if(!m)return;st.match={pts:z.slice(-m.len).map(q=>({t:B[q.i].t,p:q.p})),names:m.names,wave:m.wave,side:m.side};
    const tg=`${tfName(tf)}: ${WNAME[m.wave]} ${m.side>0?'Long':'Short'}`;
    if((bt.tfOff||[]).includes(tf)){st.last=tg+' – ⏸ Zeiteinheit aus';return}
    if(bt.htf&&htfTrend(B,tf==='5m'?12:4)!==m.side){st.last=tg+' – gefiltert (Trend höhere ZE)';return}
@@ -447,18 +474,17 @@ function makeEngine(ctx) {
    if(st.sh&&st.sh.d!==m.side)shEnd(st,st.sh.d*(lastP()-st.sh.e)/st.sh.r,B[B.length-1].t);
    AC.pos.filter(p=>p.bot===bt.id&&p.btf===tf&&p.dir!==m.side).forEach(p=>closePart(p,lastP(),p.qty,'Signalwechsel'));
    if(AC.pos.some(p=>p.bot===bt.id&&p.btf===tf)){st.last=tg+' – Position läuft bereits';return}
+   if(st.pend){st.pend=null}
    const px=lastP(),sl=m.stop*(1-m.side*.0015);if(m.side*(px-sl)<=0){st.last=tg+' – verworfen (Kurs schon hinter Stop)';return}
    const dist=Math.abs(px-sl)/px,lev=Math.max(1,Math.min(bt.lev,Math.floor(.9/(dist+.006))));
    const tps=bt.tp&&m.side*(m.tp-px)>0?[{p:m.tp,pct:50},{p:px+m.side*Math.abs(m.tp-px)*6,pct:50}]:[];
     if(tps.length&&bt.tp1r!==false){const r1=Math.abs(px-sl);if(Math.abs(tps[0].p-px)<r1){tps[0].p=px+m.side*r1;if(Math.abs(tps[1].p-px)<2*r1)tps[1].p=px+m.side*2*r1}}
    if(bt.sf){const w=String(m.wave),sp=st.sp||(st.sp={}),f=sfStat(bt,tf,st,w),nm=`${WNAME[w]} auf ${tfName(tf)}`;
-    if(!sp[w]&&f.n>=30&&f.avg<-.1){const act=bt.tfs.reduce((c,t)=>c+Object.keys(bt.waves).filter(k=>bt.waves[k]&&!((bt.st[t]||{}).sp||{})[k]).length,0);if(act>1){sp[w]={t:B[B.length-1].t,n:f.n,avg:+f.avg.toFixed(2)};notify('bot','🧹 '+bt.label+': '+nm+' pausiert',`${f.n} Trades, Ø ${fR(f.avg)} – das Signal wird nur noch beobachtet`)}}
+    if(!sp[w]&&f.n>=30&&f.avg<-.1){const act=bt.tfs.reduce((c,t)=>{const W=(bt.wtf&&bt.wtf[t])||bt.waves;return c+Object.keys(W).filter(k=>W[k]&&!((bt.st[t]||{}).sp||{})[k]).length},0);if(act>1){sp[w]={t:B[B.length-1].t,n:f.n,avg:+f.avg.toFixed(2)};notify('bot','🧹 '+bt.label+': '+nm+' pausiert',`${f.n} Trades, Ø ${fR(f.avg)} – das Signal wird nur noch beobachtet`)}}
     else if(sp[w]&&f.sh>=5&&f.avg>0){delete sp[w];notify('bot','🧹 '+bt.label+': '+nm+' wieder aktiv',`Beobachtet zuletzt Ø ${fR(f.avg)} – der Bot handelt das Signal wieder`)}
     if(sp[w]){if(!st.sh)st.sh={w,d:m.side,e:px,sl,r:Math.abs(px-sl),tp:tps.length?tps[0].p:null,t:B[B.length-1].t,tc:B[B.length-1].t};st.last=tg+' – 🧹 pausiert (nur beobachtet)';return}}
-   if(kr&&kr.paused){st.last=tg+' – ⏸ Pause nach 5 Verlusten';return}
-   {const dh=bt.dlb?{pc:bt.dlb}:botDayHit();if(dh){st.last=tg+' – ⏸ Tageslimit Bots erreicht';if(!bt.dlb&&AC.gdbN!==dh.d){AC.gdbN=dh.d;ch=true;notify('bot','🛑 Bots: Tagesverlust '+ff(dh.pc.toFixed(1))+' %',`Grenze ${ff(dh.mx)} % erreicht – keine neuen Bot-Trades bis Mitternacht. Laufende Positionen behalten Stop und Ziele.`)}return}}
-   const p=openPos({key:pkey(),label:(S.custom||S.sym)+' 🤖'+tfName(tf),mode:'fut',dir:m.side,sl,tps,be:true,trail:dev*100,ttp:0,csl:false,riskPct:kr?kr.pct:bt.riskUsd>0&&AC.bal>0?bt.riskUsd/AC.bal*100:bt.risk,base:kr?kr.base:undefined,lev,replay:isRp()},px);
-   if(p){p.bot=bt.id;p.btf=tf;p.wave=m.wave;bt.trades++;st.last=`${tg} eröffnet @ ${fmt(px)}`;toast('🤖 '+st.last);notify('bot','🤖 '+(S.custom||S.sym)+' Elliott-Bot',st.last)}else st.last=tg+' – abgelehnt (Margin)'})});
+   if(bt.fine&&ELT[tf]){const t0=Math.min(B[B.length-1].t+TFMS[tf],nowT());st.pend={side:m.side,stop:m.stop,tp:m.tp,wave:m.wave,dev,tg,t0,end:t0+3*TFMS[tf]};st.last=tg+` – wartet auf Bestätigung (${tfName(ELT[tf])})`;return}
+   eOpenBot(bt,tf,st,m,px,sl,dev,kr,tg)})});
  return ch}
   const BGF=['sym','tf','bars','tfms','tfData','custom','src','full'];
   function laCtx(e,B,fn){const sv={};const F=[...BGF,'devAuto','dev','bg'];F.forEach(k=>sv[k]=S[k]);
@@ -626,7 +652,7 @@ async function engRun(env, opt = {}) {
       const nb = m1.bars.filter(b => b.t > from && b.t + 60e3 <= now); info.src = m1.src;
       const last = m1.bars.filter(b => b.t + 60e3 <= now).pop(); info.px = last ? last.c : m1.bars[m1.bars.length - 1].c;
       const ebots = acct.bots.filter(b => actBot(b) && b.type === 'elliott' && symOfK(b.key) === y);
-      const tfs = new Set(); ebots.forEach(b => (b.tfs || [b.tf]).forEach(t => { if (t && t !== 'csv') tfs.add(t); }));
+      const tfs = new Set(); ebots.forEach(b => (b.tfs || [b.tf]).forEach(t => { if (t && t !== 'csv') { tfs.add(t); if (b.fine && LTF[t]) tfs.add(LTF[t]); } }));
       // 15m-Kerzen: Kontext der App im Hintergrund (Zeiteinheit 15m)
       let b15 = null;
       if (tfs.has('15m') && nb.some(b => (b.t + 60e3) % 9e5 === 0)) { const r = await klines(code, '15m', 1000, pref); if (!r.err) b15 = r.bars; }
@@ -1235,7 +1261,9 @@ async function bxRun(env, opt = {}) {
     if (!bots.length) continue;
     const TFM = { '5m': 3e5, '15m': 9e5, '1h': 36e5, '4h': 144e5, '1D': 864e5 }, need = new Set();
     // Prüffenster nach Kerzenschluss: ganze 15m-Kerze bzw. 30 Min. – fällt ein Lauf aus (403), klappt es im nächsten (st.lastT verhindert Doppel-Einstiege)
-    bots.forEach(b => (b.tfs || []).forEach(tf => { const ms = TFM[tf]; if (!ms) return; const st = (bx.bots[b.id] || {}).st || {}; if (!st[tf] || !st[tf].lastT || now - Math.floor(now / ms) * ms < Math.min(ms, 30 * 60e3)) need.add(tf); }));
+    bots.forEach(b => (b.tfs || []).forEach(tf => { const ms = TFM[tf]; if (!ms) return; const st = (bx.bots[b.id] || {}).st || {}; if (!st[tf] || !st[tf].lastT || now - Math.floor(now / ms) * ms < Math.min(ms, 30 * 60e3)) need.add(tf);
+      // feiner Einstieg: kleinere Zeiteinheit mitlesen, solange ein Signal auf Bestätigung wartet
+      const L = b.fine && LTF[tf], lm = L && TFM[L]; if (lm && st[tf] && st[tf].pend && now - Math.floor(now / lm) * lm < Math.min(lm, 30 * 60e3)) need.add(L); }));
     if (!need.size) continue;
     try {
       const m1 = await klines(code, '1m', 3, pref); if (m1.err) throw new Error(m1.err);
@@ -1562,7 +1590,7 @@ export default {
         const cfg = (await KV.get('bxcfg', 'json')) || { bots: {}, map: {} }; cfg.bots = cfg.bots || {}; cfg.map = cfg.map || {};
         const saveCfg = () => KV.put('bxcfg', JSON.stringify(cfg));
         if (op === 'cfg') { // App meldet ihre Bybit-Bots (ohne Rechenstand)
-          const nb = {}; (b.bots || []).forEach(x => { if (x && x.id != null && x.ex === 'bybit') { const o = cfg.bots[x.id] || {}; nb[x.id] = { id: x.id, type: x.type, key: x.key, label: x.label, ex: 'bybit', state: o.uStop ? 'stopped' : x.state, uStop: o.uStop || undefined, tfs: x.tfs, waves: x.waves, dir: x.dir, risk: x.risk, riskUsd: x.riskUsd || 0, kelly: !!x.kelly, sf: !!x.sf, kc: x.kelly && x.kc ? { auto: !!x.kc.auto, bt: x.kc.bt || null, budget: +x.kc.budget || 0, warm: +x.kc.warm || .5, min: +x.kc.min || .25, max: +x.kc.max || 2, stop: +x.kc.stop || 50, pnl0: +x.kc.pnl0 || 0, wd: +x.kc.wd || 0 } : null, lev: x.lev, tp: x.tp, ud: !!x.ud, tp1r: x.tp1r !== false, tfOff: Array.isArray(x.tfOff) ? x.tfOff.filter(t => (x.tfs || []).includes(t)) : [], htf: x.htf, dev: x.dev || 0, skipFirst: x.skipFirst, trades: 0, pnl: 0, inv: 0, cyc: 0, t0: x.t0, resumeT: o.resumeT || 0 }; } });
+          const nb = {}; (b.bots || []).forEach(x => { if (x && x.id != null && x.ex === 'bybit') { const o = cfg.bots[x.id] || {}; nb[x.id] = { id: x.id, type: x.type, key: x.key, label: x.label, ex: 'bybit', state: o.uStop ? 'stopped' : x.state, uStop: o.uStop || undefined, tfs: x.tfs, waves: x.waves, dir: x.dir, risk: x.risk, riskUsd: x.riskUsd || 0, kelly: !!x.kelly, sf: !!x.sf, kc: x.kelly && x.kc ? { auto: !!x.kc.auto, bt: x.kc.bt || null, budget: +x.kc.budget || 0, warm: +x.kc.warm || .5, min: +x.kc.min || .25, max: +x.kc.max || 2, stop: +x.kc.stop || 50, pnl0: +x.kc.pnl0 || 0, wd: +x.kc.wd || 0 } : null, lev: x.lev, tp: x.tp, ud: !!x.ud, tp1r: x.tp1r !== false, fine: !!x.fine, wtf: x.wtf && typeof x.wtf === 'object' ? Object.fromEntries(Object.entries(x.wtf).filter(([t, w]) => (x.tfs || []).includes(t) && w && typeof w === 'object').map(([t, w]) => [t, Object.fromEntries(Object.entries(w).map(([k, v]) => [k, !!v]))])) : null, tfOff: Array.isArray(x.tfOff) ? x.tfOff.filter(t => (x.tfs || []).includes(t)) : [], htf: x.htf, dev: x.dev || 0, skipFirst: x.skipFirst, trades: 0, pnl: 0, inv: 0, cyc: 0, t0: x.t0, resumeT: o.resumeT || 0 }; } });
           Object.values(cfg.bots).forEach(o => { if (!nb[o.id]) nb[o.id] = { ...o, state: 'stopped' }; });
           cfg.bots = nb; Object.assign(cfg.map, b.map || {}); if (b.dlb != null) cfg.dlb = +b.dlb || 0; if (b.rmax != null) cfg.rmax = +b.rmax || 0; await saveCfg();
         } else if (op === 'stop') { const o = cfg.bots[b.id]; if (o) { o.state = 'stopped'; o.uStop = true; await saveCfg(); } } // von dir gestoppt → bleibt gestoppt, auch wenn ein alter App-Stand ihn noch als laufend meldet
