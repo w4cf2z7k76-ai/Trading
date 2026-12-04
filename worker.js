@@ -12,7 +12,7 @@
 //   ANTHROPIC_API_KEY  (Secret)  für die Claude-Analyse in der App (console.anthropic.com)
 //   ALLOWED_ORIGIN     (Text)    https://w4cf2z7k76-ai.github.io
 
-const VERSION = '4.6';
+const VERSION = '4.7';
 const HOSTS = { demo: 'https://api-demo.bybit.com', live: 'https://api.bybit.com' };
 const RECV = '10000';
 
@@ -788,6 +788,9 @@ const bxEst = (dir, e, x, q) => (dir * (x - e) - BX_FEE * (e + x)) * (q || 0);
 // geschätzte Buchungen nachkorrigieren, sobald Bybit die Abrechnung liefert (24 Std. lang, je Eintrag alle 10 Min., max. 2 pro Lauf)
 async function bxEstFix(env, bx, cfg, now, log) {
   let n = 0;
+  for (const h of bx.hist) { // schon nachkorrigierte alte $0-Trades: R war fälschlich 0 → unbekannt
+    if ((h.fixed || h.est) && !h.r$ && h.R === 0 && h.pnl) { h.R = null; if (h.bot != null) { const s = bx.bots[h.bot]; if (s && s.rs) s.rs = s.rs.filter(x => x.t1 !== h.t1); } }
+  }
   for (const h of bx.hist) {
     if (n >= 2) break;
     // Altfälle: mit $0 gebucht, obwohl sich der Kurs bewegt hat → erst schätzen, dann nachfragen
@@ -806,9 +809,10 @@ async function bxEstFix(env, bx, cfg, now, log) {
   }
 }
 function bxEstSet(bx, h, v, ex) {
-  const old = h.pnl || 0, R = h.r$ ? v / h.r$ : h.R != null && old ? h.R * v / old : h.R; h.pnl = v; h.exit = ex;
-  if (h.bot != null) { const s = bx.bots[h.bot]; if (s) { s.pnl = (s.pnl || 0) + v - old; const e = (s.rs || []).find(x => x.t1 === h.t1); if (e && R != null && isFinite(R)) e.R = R; } }
-  if (R != null && isFinite(R)) h.R = R;
+  // R nur, wenn das Risiko bekannt ist (bei alten $0-Buchungen nicht) – sonst „unbekannt“ statt falsch 0
+  const old = h.pnl || 0, R = h.r$ ? v / h.r$ : h.R != null && old ? h.R * v / old : null; h.pnl = v; h.exit = ex;
+  if (h.bot != null) { const s = bx.bots[h.bot]; if (s) { s.pnl = (s.pnl || 0) + v - old; const e = (s.rs || []).find(x => x.t1 === h.t1); if (e) { if (R != null && isFinite(R)) e.R = R; else s.rs = s.rs.filter(x => x !== e); } } }
+  h.R = R != null && isFinite(R) ? R : null;
 }
 // geschlossene Position so buchen, wie Bybit abgerechnet hat
 async function bxBook(env, bx, p, now, ev) {
