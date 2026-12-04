@@ -3413,7 +3413,35 @@ function sfStat(bt,tf,st,w){const real=botRs(bt).filter(t=>t.tf===tf&&String(t.w
 function shEnd(st,R,t){(st.shs=st.shs||[]).push({w:st.sh.w,R:+R.toFixed(3),t1:t});if(st.shs.length>60)st.shs.splice(0,st.shs.length-60);st.sh=null}
 function shTick(st,B){const h=st.sh;if(!h||!B||!B.length)return;for(const b of B){if(b.t<=h.tc)continue;h.tc=b.t;const sl=h.d>0?b.l<=h.sl:b.h>=h.sl,tp=h.tp&&(h.d>0?b.h>=h.tp:b.l<=h.tp);if(sl){shEnd(st,-1,b.t);return}if(tp){shEnd(st,.5*Math.abs(h.tp-h.e)/h.r,b.t);return}}
  const L=B[B.length-1],step=B.length>1?B[1].t-B[0].t:0;if(step&&L.t-h.t>200*step)shEnd(st,h.d*(L.c-h.e)/h.r,L.t)}
-function eSim(c,B){const N=B.length,tr=[];let pos=null,lastPiv=-1;
+/* Test-Bausteine (nur Varianten-Vergleich): ATR, RSI, Volumen-Schnitt – je Kerzenreihe einmal gerechnet */
+function eInd(B){if(B._ind)return B._ind;const N=B.length,atr=Array(N).fill(null),rsi=Array(N).fill(null),vs=Array(N).fill(null),ap=Array(N).fill(null);let a=0,g=0,l=0,sv=0;const hv=B.some(b=>b.v>0);
+ for(let i=1;i<N;i++){const b=B[i],p=B[i-1],t=Math.max(b.h-b.l,Math.abs(b.h-p.c),Math.abs(b.l-p.c)),ch=b.c-p.c;
+  if(i<=14){a+=t;g+=Math.max(ch,0);l+=Math.max(-ch,0);if(i===14){a/=14;g/=14;l/=14;atr[i]=a;rsi[i]=l?100-100/(1+g/l):100}}
+  else{a=(a*13+t)/14;g=(g*13+Math.max(ch,0))/14;l=(l*13+Math.max(-ch,0))/14;atr[i]=a;rsi[i]=l?100-100/(1+g/l):100}
+  if(hv){sv+=b.v||0;if(i>=21)sv-=B[i-20].v||0;if(i>=20)vs[i]=sv/20}
+  if(atr[i]!=null&&i>=60){let n=0,k=0;for(let j=Math.max(15,i-99);j<=i;j++){if(atr[j]!=null){n++;if(atr[j]<=atr[i])k++}}ap[i]=k/n}}
+ return B._ind={atr,rsi,vs,ap,hv}}
+// Punkte: Goldene Zone · RSI-Divergenz · Volumen (mind. 2 erfüllt)
+function eScore(z,m,B,i,I){const p2=z[z.length-1],p1=z[z.length-2],p0=z[z.length-3];if(!p0)return{ok:false,n:0};const d=m.side;let n=0,av=2;
+ const r=Math.abs(p2.p-p1.p)/Math.max(1e-12,Math.abs(p1.p-p0.p));if(r>=.45&&r<=.82)n++;
+ const r2=I.rsi[p2.i],r0=I.rsi[p0.i];if(r2!=null&&r0!=null&&((d>0&&((p2.p<p0.p&&r2>r0)||(p2.p>p0.p&&r2<r0)))||(d<0&&((p2.p>p0.p&&r2<r0)||(p2.p<p0.p&&r2>r0)))))n++;
+ if(I.hv&&I.vs[p2.i]){av=3;let s=0,k=0;for(let j=p2.i+1;j<=i;j++){s+=B[j].v||0;k++}if(k&&s/k>1.1*I.vs[p2.i])n++}
+ return{ok:n>=2,n,av}}
+// Feiner Einstieg: Setup von der großen Zeiteinheit, Einstieg erst bei Bestätigung auf der kleinen (Rücksetzer + Ausbruch über die letzten 5 Kerzen)
+function eFine(c,m,b,tfms,L,stopB){if(!L||!L.length)return null;const t0=b.t+tfms;let lo=0,hi=L.length-1,j=-1;while(lo<=hi){const q=(lo+hi)>>1;if(L[q].t>=t0){j=q;hi=q-1}else lo=q+1}
+ const lms=L.length>1?L[1].t-L[0].t:0;if(j<0||L[j].t>t0+lms*2)return null;const d=m.side,end=t0+tfms*3;let pl=d>0?Infinity:-Infinity,plI=-1;
+ for(let k=j;k<L.length&&L[k].t<end;k++){const x=L[k];if(d>0?x.l<=stopB:x.h>=stopB)return{skip:1};
+  if(d>0?x.l<pl:x.h>pl){pl=d>0?x.l:x.h;plI=k}
+  if(plI>=0&&k-plI>=1&&k-j>=2){let hh=d>0?-Infinity:Infinity;for(let q=Math.max(j,k-5);q<k;q++)hh=d>0?Math.max(hh,L[q].h):Math.min(hh,L[q].l);
+   if(d>0?x.c>hh:x.c<hh){const IL=eInd(L),aL=IL.atr[k];let sl=pl-d*(c.as&&aL?.3*aL:x.c*.0015);if(aL&&Math.abs(x.c-sl)<.5*aL)sl=x.c-d*.5*aL; // Stop nie enger als ½ ATR (sonst frisst Schlupf alles)
+   if(d*(x.c-sl)<=0)return{skip:1};
+    const e=x.c,risk=Math.abs(e-sl);let s2=sl,real=0,q2=1,tp=c.tp&&d*(m.tp-e)>0?(c.tp1r!==false&&Math.abs(m.tp-e)<risk?e+d*risk:m.tp):null,hit=false,ext=e;
+    for(let u=k+1;u<L.length;u++){const y=L[u];if(d>0?y.l<=s2:y.h>=s2)return{R:(real+q2*(s2-e)*d-e*AC.fee*2)/risk,t:y.t,wave:m.wave,d};
+     if(tp&&!hit&&(d>0?y.h>=tp:y.l<=tp)){hit=true;real+=.5*(tp-e)*d;q2=.5;s2=d>0?Math.max(s2,e):Math.min(s2,e)}
+     ext=d>0?Math.max(ext,y.h):Math.min(ext,y.l);const ns=ext*(1-d*c.dev);if(d*(ns-s2)>0)s2=ns}
+    const lx=L[L.length-1].c;return{R:(real+q2*(lx-e)*d-e*AC.fee*2)/risk,t:Infinity,wave:m.wave,d}}}}
+ return{skip:1}}
+function eSim(c,B){const N=B.length,tr=[];let pos=null,lastPiv=-1,busy=0;const I=c.sc||c.vp||c.as||c.fine?eInd(B):null,tfms=B.length>1?B[1].t-B[0].t:0;
  const close=px=>{const R=(pos.real+pos.q*(px-pos.e)*pos.d-pos.e*AC.fee*2)/pos.risk;tr.push({R,wave:pos.wave,d:pos.d});pos=null};
  for(let i=30;i<N;i++){const b=B[i];
   if(pos){const d=pos.d;if(d>0?b.l<=pos.sl:b.h>=pos.sl)close(pos.sl);
@@ -3421,8 +3449,12 @@ function eSim(c,B){const N=B.length,tr=[];let pos=null,lastPiv=-1;
     pos.ext=d>0?Math.max(pos.ext,b.h):Math.min(pos.ext,b.l);const ns=pos.ext*(1-d*c.dev);if(d*(ns-pos.sl)>0)pos.sl=ns}}
   const sub=B.slice(0,i+1),z=zigzag(sub,c.dev).filter(p=>!p.prov);if(z.length<3)continue;const lp=z[z.length-1];if(lp.i===lastPiv)continue;lastPiv=lp.i;
   const m=eMatch(z,c);if(!m)continue;if(c.htf&&htfTrend(sub,4)!==m.side)continue;if(c.udF&&c.udF(b.t)===m.side)continue;
+  if(b.t<busy)continue;
+  if(c.sc&&!eScore(z,m,B,i,I).ok)continue;
+  if(c.vp&&I.ap[i]!=null&&(I.ap[i]<.2||I.ap[i]>.9))continue;
   if(pos&&pos.d!==m.side)close(b.c);
-  if(!pos){const sl=m.stop*(1-m.side*.0015);if(m.side*(b.c-sl)<=0)continue;pos={d:m.side,e:b.c,sl,risk:Math.abs(b.c-sl),tp:c.tp&&m.side*(m.tp-b.c)>0?(c.tp1r!==false&&Math.abs(m.tp-b.c)<Math.abs(b.c-sl)?b.c+m.side*Math.abs(b.c-sl):m.tp):null,q:1,real:0,ext:b.c,wave:m.wave}}}
+  if(!pos&&c.fine&&c.fineL){const f=eFine(c,m,b,tfms,c.fineL,m.stop);if(f){if(f.skip)continue;tr.push({R:f.R,wave:f.wave,d:f.d});busy=f.t;continue}}
+  if(!pos){const sl=c.as&&I.atr[i]?m.stop-m.side*.3*I.atr[i]:m.stop*(1-m.side*.0015);if(m.side*(b.c-sl)<=0)continue;pos={d:m.side,e:b.c,sl,risk:Math.abs(b.c-sl),tp:c.tp&&m.side*(m.tp-b.c)>0?(c.tp1r!==false&&Math.abs(m.tp-b.c)<Math.abs(b.c-sl)?b.c+m.side*Math.abs(b.c-sl):m.tp):null,q:1,real:0,ext:b.c,wave:m.wave}}}
  if(pos)close(B[N-1].c);return tr}
 // Filter-Funktion für Tests: Richtung von USDT.D zu einem Zeitpunkt (nur Daten bis dahin)
 async function udFun(tf){const B=await udBars(tf),T=B.map(b=>b.t),C={};return t=>{let lo=0,hi=T.length-1,i=-1;while(lo<=hi){const m=(lo+hi)>>1;if(T[m]<=t){i=m;lo=m+1}else hi=m-1}if(i<80)return 0;if(!(i in C))C[i]=udDir(B.slice(0,i+1),tf).d;return C[i]}}
@@ -3445,29 +3477,37 @@ const MCOINS=['BTC','ETH','SOL','XRP','BNB','DOGE','ADA','TRX','AVAX','LINK','DO
 const MSTK=['AAPL','TSLA','NVDA','MSFT','AMZN','GOOGL','META','AMD','NFLX','COIN','MSTR','PLTR'],MCOM=[['XAU','Gold'],['XAG','Silber'],['CL','WTI-Öl'],['BZ','Brent-Öl'],['NG','Erdgas'],['HG','Kupfer'],['XPT','Platin'],['XPD','Palladium']];
 /* 🔬 Varianten-Vergleich: gleiche echte Kurse, 5 Einstellungen nebeneinander (Ergebnis in R) */
 const VCV=[['Original',c=>c],['ohne 5m/15m',c=>{const t=c.tfs.filter(x=>x!=='5m'&&x!=='15m');return t.length&&t.length<c.tfs.length?{...c,tfs:t}:null}],['USDT.D',(c,k)=>k?{...c,ud:true}:null],['Ziel 1:1',c=>c.tp?{...c,tp1r:true}:null],['Alles',(c,k)=>{const t=c.tfs.filter(x=>x!=='5m'&&x!=='15m');return{...c,tfs:t.length?t:c.tfs,ud:!!k,tp1r:true}}]];
-async function vcRun(items,el,apply){if(vcRun.busy)return;vcRun.busy=1;let done=0;const R=[],UF={};
+const VCN=[['Original',c=>c],['Punkte',c=>({...c,sc:1})],['Pause',c=>({...c,vp:1})],['ATR-Stop',c=>({...c,as:1})],['Feiner Einstieg',c=>c.tfs.some(t=>VCLT[t])?{...c,fine:1}:null],['Alles',c=>({...c,sc:1,vp:1,as:1,fine:1})]];
+const VCLT={'15m':'5m','1h':'15m','4h':'1h','1D':'4h'};
+// kleinere Zeiteinheit über denselben Zeitraum holen (Bybit, mehrere Seiten à 1.000 Kerzen)
+async function vcLower(x,L,fromT){const code=x.code||(BIN[x.y]||String(x.y||'').replace('/',''));let out=[],end=null;
+ for(let pg=0;pg<6;pg++){const r=await fetch(`https://api.bybit.com/v5/market/kline?category=linear&symbol=${code}&interval=${BYTF[L]}&limit=1000${end?'&end='+end:''}`);if(!r.ok)break;const j=await r.json(),A=j&&j.result&&j.result.list;if(!A||!A.length)break;
+  const bs=A.map(k=>({t:+k[0],o:+k[1],h:+k[2],l:+k[3],c:+k[4],v:+k[5]}));out=bs.concat(out);const mn=Math.min(...bs.map(b=>b.t));if(mn<=fromT||bs.length<1000)break;end=mn-1}
+ const m=new Map();out.forEach(b=>m.set(b.t,b));return[...m.values()].sort((a,b)=>a.t-b.t)}
+async function vcRun(items,el,apply,set){if(vcRun.busy)return;vcRun.busy=1;let done=0;const R=[],UF={},NEU=set==='neu',V=NEU?VCN:VCV;
  const prog=()=>{el.innerHTML=`<div class="card"><h4><span>🔬 Varianten-Vergleich</span></h4><div class="mut">Lade Kurse und rechne … ${done}/${items.length}</div></div>`};prog();
  try{const tfsAll=new Set();items.forEach(x=>x.c.tfs.forEach(t=>tfsAll.add(t)));if(items.some(x=>x.k))for(const tf of tfsAll){try{UF[tf]=await udFun(tf)}catch(_){}}
-  const one=async x=>{const BB={},row={n:x.n,v:[]};for(const tf of x.c.tfs){try{const B=x.code?await fetchByCode(x.code,tf,1000):await fetchK(x.y,tf,1000);if(B&&B.length>=60)BB[tf]=B}catch(_){}}
+  const one=async x=>{const BB={},LB={},row={n:x.n,v:[]};for(const tf of x.c.tfs){try{const B=x.code?await fetchByCode(x.code,tf,1000):await fetchK(x.y,tf,1000);if(B&&B.length>=60){BB[tf]=B;if(NEU&&VCLT[tf]){try{LB[tf]=await vcLower(x,VCLT[tf],B[0].t)}catch(_){}}}}catch(_){}}
    if(!Object.keys(BB).length)row.err='keine Kurse';
-   else VCV.forEach(([nm,f])=>{const base={...x.c,ud:false,tp1r:false},c=f(base,x.k);if(!c){row.v.push(null);return}let tr=[];
-    c.tfs.forEach(tf=>{const B=BB[tf];if(!B)return;tr=tr.concat(eSim({...c,dev:c.dev||devOf(B),udF:c.ud?UF[tf]:null},B))});row.v.push(btStats(tr.map(t=>({R:t.R,res:'x'}))))});
+   else V.forEach(([nm,f])=>{const base=NEU?{...x.c,ud:!!(x.c.ud&&x.k)}:{...x.c,ud:false,tp1r:false},c=f(base,x.k);if(!c){row.v.push(null);return}let tr=[];
+    c.tfs.forEach(tf=>{const B=BB[tf];if(!B)return;tr=tr.concat(eSim({...c,dev:c.dev||devOf(B),udF:c.ud?UF[tf]:null,fineL:c.fine?LB[tf]:null},B))});row.v.push(btStats(tr.map(t=>({R:t.R,res:'x'}))))});
    R.push(row);done++;prog()};
   const q=items.slice();await Promise.all([0,1,2,3].map(async()=>{while(q.length)await one(q.shift())}));
  }finally{vcRun.busy=0}
- const T=VCV.map((_,i)=>{const L=R.filter(r=>r.v[i]);return L.length?{sum:L.reduce((a,r)=>a+r.v[i].sum,0),n:L.reduce((a,r)=>a+r.v[i].n,0),w:L.reduce((a,r)=>a+r.v[i].w,0),plus:L.filter(r=>r.v[i].n&&r.v[i].sum>0).length,m:L.length}:null});
+ const T=V.map((_,i)=>{const L=R.filter(r=>r.v[i]);return L.length?{sum:L.reduce((a,r)=>a+r.v[i].sum,0),n:L.reduce((a,r)=>a+r.v[i].n,0),w:L.reduce((a,r)=>a+r.v[i].w,0),plus:L.filter(r=>r.v[i].n&&r.v[i].sum>0).length,m:L.length}:null});
  const bi=T.reduce((b,t,i)=>t&&(b<0||t.sum>T[b].sum)?i:b,-1),cl=v=>v>=0?'ok':'bad',th='style="text-align:right;padding:2px 4px"';
- let h=`<div class="card"><h4><span>🔬 Varianten-Vergleich · ${R.length} ${apply?'Coins':'Bots'}</span></h4><div class="mut" style="font-size:11px;margin-bottom:6px">Gleiche echte Kurse (je Zeiteinheit die letzten 1.000 Kerzen), Ergebnis in R, Gebühren abgezogen. „Original“ = ohne USDT.D-Filter und ohne Ziel 1:1.</div>`;
- h+=T.map((t,i)=>t?`<div style="font-size:13px;padding:3px 0;${i===bi?'font-weight:700':''}">${i===bi?'🏆 ':''}${VCV[i][0]}: <b class="${cl(t.sum)}">${fR(t.sum)}</b> · ${t.n} Tr. · ${t.n?ff((t.w/t.n*100).toFixed(0)):0} % Treffer · ${t.plus}/${t.m} im Plus</div>`:`<div class="mut" style="font-size:13px">${VCV[i][0]}: nicht anwendbar</div>`).join('');
- if(apply&&bi>0)h+=`<div class="row" style="margin:6px 0"><button id="vcApply" class="on">„${VCV[bi][0]}“ ins Formular übernehmen</button></div>`;
- h+=`<div style="overflow-x:auto;margin-top:6px"><table style="font-size:12px;width:100%"><tr><th style="text-align:left">${apply?'Coin':'Bot'}</th>${VCV.map(v=>`<th ${th}>${v[0]}</th>`).join('')}</tr>`+R.map(r=>{if(r.err)return `<tr><td>${r.n}</td><td colspan="5" class="mut">${r.err}</td></tr>`;const b=r.v.reduce((bb,v,i)=>v&&v.n&&(bb<0||v.sum>r.v[bb].sum)?i:bb,-1);
+ let h=`<div class="card"><h4><span>🔬 Varianten-Vergleich · ${R.length} ${apply?'Coins':'Bots'}</span></h4><div class="mut" style="font-size:11px;margin-bottom:6px">Gleiche echte Kurse (je Zeiteinheit die letzten 1.000 Kerzen), Ergebnis in R, Gebühren abgezogen. ${NEU?'Neue Ideen zum Testen – deine Bots ändern sich dadurch nicht. „Original“ = deine Einstellung wie eingestellt. Feiner Einstieg lädt zusätzlich die kleinere Zeiteinheit.':'„Original“ = ohne USDT.D-Filter und ohne Ziel 1:1.'}</div>`;
+ h+=T.map((t,i)=>t?`<div style="font-size:13px;padding:3px 0;${i===bi?'font-weight:700':''}">${i===bi?'🏆 ':''}${V[i][0]}: <b class="${cl(t.sum)}">${fR(t.sum)}</b> · ${t.n} Tr. · ${t.n?ff((t.w/t.n*100).toFixed(0)):0} % Treffer · ${t.plus}/${t.m} im Plus</div>`:`<div class="mut" style="font-size:13px">${V[i][0]}: nicht anwendbar</div>`).join('');
+ if(apply&&!NEU&&bi>0)h+=`<div class="row" style="margin:6px 0"><button id="vcApply" class="on">„${V[bi][0]}“ ins Formular übernehmen</button></div>`;
+ h+=`<div style="overflow-x:auto;margin-top:6px"><table style="font-size:12px;width:100%"><tr><th style="text-align:left">${apply?'Coin':'Bot'}</th>${V.map(v=>`<th ${th}>${v[0]}</th>`).join('')}</tr>`+R.map(r=>{if(r.err)return `<tr><td>${r.n}</td><td colspan="6" class="mut">${r.err}</td></tr>`;const b=r.v.reduce((bb,v,i)=>v&&v.n&&(bb<0||v.sum>r.v[bb].sum)?i:bb,-1);
   return `<tr><td>${r.n}</td>${r.v.map((v,i)=>`<td ${th} class="${v&&v.n?cl(v.sum):'mut'}">${!v?'–':v.n?(i===b?'<b>':'')+fR(v.sum).replace(' R','')+(i===b?'</b>':''):'0 Tr.'}</td>`).join('')}</tr>`}).join('')+'</table></div></div>';
- el.innerHTML=h;const ab=$('#vcApply');if(ab)ab.onclick=()=>{apply(bi);toast('Übernommen: '+VCV[bi][0])}}
-function vcForm(){const c={...eCfg(),tfs:EB.tfs.filter(t=>TFMS[t])};if(!c.tfs.length){$('#eRes').innerHTML='<span class="warn">Keine Zeiteinheit gewählt</span>';return}
+ el.innerHTML=h;const ab=$('#vcApply');if(ab)ab.onclick=()=>{apply(bi);toast('Übernommen: '+V[bi][0])}}
+function vcPick(el,go){el.innerHTML=`<div class="card"><h4><span>🔬 Varianten vergleichen</span></h4><div class="row" style="flex-wrap:wrap"><button data-vs="neu" class="on">💡 Neue Ideen (Punkte · Pause · ATR-Stop · Feiner Einstieg)</button><button data-vs="alt">Bisherige Filter (5m/15m · USDT.D · Ziel 1:1)</button></div></div>`;el.querySelectorAll('[data-vs]').forEach(b=>b.onclick=()=>go(b.dataset.vs))}
+function vcForm(set){if(!set)return vcPick($('#eRes'),vcForm);const c={...eCfg(),tfs:EB.tfs.filter(t=>TFMS[t])};if(!c.tfs.length){$('#eRes').innerHTML='<span class="warn">Keine Zeiteinheit gewählt</span>';return}
  const it=eMultiList('krypto').filter(x=>!x.na).map(x=>({n:x.n,y:x.y,k:true,c}));
- vcRun(it,$('#eRes'),i=>{if(i===1||i===4){const t=EB.tfs.filter(x=>x!=='5m'&&x!=='15m');if(t.length)EB.tfs=t}EB.ud=i===2||i===4;EB.tp1r=i===3||i===4;eForm()})}
-function vcBots(){const L=AC.bots.filter(b=>b.type==='elliott'&&!b.replay&&b.key&&b.key.startsWith('binance:')).slice(-20);const el=$('#rkVc');if(!L.length){el.innerHTML='<div class="mut">Keine Elliott-Bots vorhanden.</div>';return}
- vcRun(L.map(b=>{const y=b.key.slice(8);return{n:y.replace('/USDT','')+' '+b.tfs.map(tfName).join('+')+(b.state==='run'?'':' (beendet)'),y,k:!TFG[y],c:{dev:b.dev,tfs:b.tfs.filter(t=>TFMS[t]),waves:{...b.waves},dir:b.dir,risk:b.risk,lev:b.lev,tp:b.tp,htf:b.htf,sf:b.sf}}}).filter(x=>x.c.tfs.length),el,null)}
+ vcRun(it,$('#eRes'),i=>{if(i===1||i===4){const t=EB.tfs.filter(x=>x!=='5m'&&x!=='15m');if(t.length)EB.tfs=t}EB.ud=i===2||i===4;EB.tp1r=i===3||i===4;eForm()},set)}
+function vcBots(set){if(!set)return vcPick($('#rkVc'),vcBots);const L=AC.bots.filter(b=>b.type==='elliott'&&!b.replay&&b.key&&b.key.startsWith('binance:')).slice(-20);const el=$('#rkVc');if(!L.length){el.innerHTML='<div class="mut">Keine Elliott-Bots vorhanden.</div>';return}
+ vcRun(L.map(b=>{const y=b.key.slice(8);return{n:y.replace('/USDT','')+' '+b.tfs.map(tfName).join('+')+(b.state==='run'?'':' (beendet)'),y,k:!TFG[y],c:{dev:b.dev,tfs:b.tfs.filter(t=>TFMS[t]),waves:{...b.waves},dir:b.dir,risk:b.risk,lev:b.lev,tp:b.tp,htf:b.htf,sf:b.sf,tp1r:b.tp1r,ud:b.ud}}}).filter(x=>x.c.tfs.length),el,null,set)}
 function eMultiPick(){const el=$('#eRes');el.innerHTML=`<div class="card"><h4><span>🔍 Viele Märkte testen</span></h4><div class="mut" style="font-size:12px;margin-bottom:6px">Gleiche Bot-Einstellung auf vielen Märkten durchrechnen (Kerze für Kerze, Ergebnis in R, Gebühren abgezogen).</div>
  <div class="row" style="flex-wrap:wrap">${[['krypto','🪙 Krypto (20)'],['aktien','📈 Aktien'],['rohstoffe','🛢 Rohstoffe'],['alles','Alles']].map(([k,l])=>`<button data-mg="${k}">${l}</button>`).join('')}</div>
  <div class="mut" style="font-size:11px">Aktien handeln nur zu Börsenzeiten – auf 5m/15m wenig aussagekräftig, besser 1h/4h.</div></div>`;el.querySelectorAll('[data-mg]').forEach(b=>b.onclick=()=>eMulti(b.dataset.mg))}
