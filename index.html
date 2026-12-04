@@ -291,7 +291,7 @@ html[data-theme=bybit] input[type=range]{accent-color:var(--acc)}html[data-theme
         <div id="eRes"></div>
       </div>
       <div class="card" id="bPrev"></div>
-      <div class="row"><button id="bStart" class="on">Bot starten</button><button id="bSug">Kanal vorschlagen</button><button id="eTestB">📊 Test auf Kursdaten</button><button id="eMultiB">🔍 Viele Märkte</button><button id="eVcB">🔬 Varianten vergleichen</button></div>
+      <div class="row" style="flex-wrap:wrap"><button id="bStart" class="on">Bot starten</button><button id="bSug">Kanal vorschlagen</button><button id="eTestB">📊 Test auf Kursdaten</button><button id="eMultiB">🔍 Viele Märkte</button><button id="eVcB">🔬 Varianten vergleichen</button></div>
       <div id="bList"></div>
     </div>
     <div id="pSmart" class="psec"><h3>🐋 Smart Money <small class="mut">(Hyperliquid)</small></h3><div id="smOut"></div></div>
@@ -1739,7 +1739,7 @@ function renderBots(){try{renderBA()}catch(e){console.error(e)}const usd=num($('
    ${bt.tfs.map(tf=>`<span style="font-size:12px">${act?`<button data-btf="${bt.id}|${tf}" style="font-size:11px;padding:1px 6px;margin:1px 4px 1px 0">${(bt.tfOff||[]).includes(tf)?'▶':'⏸'}</button>`:''}<b style="${(bt.tfOff||[]).includes(tf)?'opacity:.5;text-decoration:line-through':''}">${tfName(tf)}</b>: ${(bt.st[tf]&&bt.st[tf].last)?bt.st[tf].last.replace(tfName(tf)+': ',''):(mine(bt)&&!tfAvail(tf)?'<span class="warn">keine Daten in dieser Ansicht</span>':'wartet auf Wellenpunkt')}</span>`).join('<br>')}<br>
    Ergebnis: <b class="${pn>=0?'ok':'bad'}">${money(pn)}</b> · ${bt.trades} Trades${act&&m?` · offen <span class="${u>=0?'ok':'bad'}">${money(u)}</span>`:''}
    ${bt.kelly?kbHTML(bt,kbOf(bt)):''}${bt.sf?sfHTML(bt,bt.st):''}
-   <div class="row" style="margin-top:4px"><button data-bcl="${bt.id}" style="font-size:12px">⧉ Variante anlegen</button>${bt.tp?`<button data-btp1="${bt.id}" style="font-size:12px" class="${bt.tp1r!==false?'on':''}">${bt.tp1r!==false?'✓':'✗'} Ziel 1 ≥ 1:1</button>`:''}${bt.key&&bt.key.startsWith('binance:')&&!TFG[bt.key.slice(8)]?`<button data-bud="${bt.id}" style="font-size:12px" class="${bt.ud?'on':''}">${bt.ud?'✓':'✗'} 📊 USDT.D</button>`:''}</div>
+   <div class="row" style="margin-top:4px;flex-wrap:wrap"><button data-bcl="${bt.id}" style="font-size:12px">⧉ Variante anlegen</button>${bt.tp?`<button data-btp1="${bt.id}" style="font-size:12px" class="${bt.tp1r!==false?'on':''}">${bt.tp1r!==false?'✓':'✗'} Ziel 1 ≥ 1:1</button>`:''}${bt.key&&bt.key.startsWith('binance:')&&!TFG[bt.key.slice(8)]?`<button data-bud="${bt.id}" style="font-size:12px" class="${bt.ud?'on':''}">${bt.ud?'✓':'✗'} 📊 USDT.D</button>`:''}</div>
    ${act?(m?`<div class="row"><button data-bs="${bt.id}" class="danger">Bot stoppen</button><button data-bv="${bt.id}">👁 ${bt.vis===false?'aus':'an'}</button></div>`:'<div class="mut" style="font-size:11px">'+(bt.replay?'Läuft nur im Replay':'Startet im Hintergrund … (braucht Live-Kurse)')+'</div>'):''}</div>`;return}
   h+=`<div class="pos" data-bid="${bt.id}"><b>${bt.type==='channel'?'Channel':'Grid'}-Bot</b> ${bt.label}${bt.replay?' <span class="mut">(Replay)</span>':''} · <span class="${act?'ok':'mut'}">${st}</span>${bgN}<br>
   <span class="mut">${fmt(bt.low)} – ${fmt(bt.high)}${bt.stop?' · Stop '+fmt(bt.stop):''}${bt.type==='grid'?` · ${bt.slots.length} Stufen · ${bt.slots.filter(s=>s.held).length} gekauft`:''} · ${money(bt.inv)}</span><br>
@@ -2920,7 +2920,7 @@ function bxBotCard(bt,act,st){const bs=(BXS&&BXS.bots&&BXS.bots[bt.id])||{},ps=(
  ${posH}<br>Ergebnis bei Bybit: <b class="${(bs.pnl||0)>=0?'ok':'bad'}">${money(bs.pnl||0)}</b> · ${bs.trades||0} Trades${!BXS?' <span class="mut">· lädt …</span>':''}
  ${bt.kelly?kbHTML(bt,kbOf(bt)):''}${bt.sf?sfHTML(bt,bst):''}
  ${bs.paused&&act?`<div class="row" style="font-size:12px"><span class="warn">⏸ Pausiert: ${bs.paused}</span><button data-bxr="${bt.id}">▶ Weiter</button></div>`:''}
- <div class="row" style="margin-top:4px"><button data-bcl="${bt.id}" style="font-size:12px">⧉ Variante anlegen</button>${bt.tp?`<button data-btp1="${bt.id}" style="font-size:12px" class="${bt.tp1r!==false?'on':''}">${bt.tp1r!==false?'✓':'✗'} Ziel 1 ≥ 1:1</button>`:''}${bt.key&&bt.key.startsWith('binance:')&&!TFG[bt.key.slice(8)]?`<button data-bud="${bt.id}" style="font-size:12px" class="${bt.ud?'on':''}">${bt.ud?'✓':'✗'} 📊 USDT.D</button>`:''}</div>
+ <div class="row" style="margin-top:4px;flex-wrap:wrap"><button data-bcl="${bt.id}" style="font-size:12px">⧉ Variante anlegen</button>${bt.tp?`<button data-btp1="${bt.id}" style="font-size:12px" class="${bt.tp1r!==false?'on':''}">${bt.tp1r!==false?'✓':'✗'} Ziel 1 ≥ 1:1</button>`:''}${bt.key&&bt.key.startsWith('binance:')&&!TFG[bt.key.slice(8)]?`<button data-bud="${bt.id}" style="font-size:12px" class="${bt.ud?'on':''}">${bt.ud?'✓':'✗'} 📊 USDT.D</button>`:''}</div>
  ${act?`<div class="row"><button data-bs="${bt.id}" class="danger">Bot stoppen</button></div>`:''}</div>`}
 function bxOutHTML(){if(!BXS)return '<span class="mut">Noch nicht geladen</span>';if(!BXS.key)return '<span class="warn">Auf dem Server ist kein Bybit-Demo-Schlüssel eingetragen (BYBIT_DEMO_KEY / BYBIT_DEMO_SECRET).</span>';
  const L=[];if(BXS.bybitErr)L.push(`<span class="bad">❌ Bybit: ${BXS.bybitErr}</span>`);
