@@ -291,7 +291,7 @@ html[data-theme=bybit] input[type=range]{accent-color:var(--acc)}html[data-theme
         <div id="eRes"></div>
       </div>
       <div class="card" id="bPrev"></div>
-      <div class="row"><button id="bStart" class="on">Bot starten</button><button id="bSug">Kanal vorschlagen</button><button id="eTestB">📊 Test auf Kursdaten</button><button id="eMultiB">🔍 Viele Märkte</button></div>
+      <div class="row"><button id="bStart" class="on">Bot starten</button><button id="bSug">Kanal vorschlagen</button><button id="eTestB">📊 Test auf Kursdaten</button><button id="eMultiB">🔍 Viele Märkte</button><button id="eVcB">🔬 Varianten vergleichen</button></div>
       <div id="bList"></div>
     </div>
     <div id="pSmart" class="psec"><h3>🐋 Smart Money <small class="mut">(Hyperliquid)</small></h3><div id="smOut"></div></div>
@@ -2888,14 +2888,14 @@ function rankRows(){const G={};AC.hist.forEach(t=>{if(t.bot==null||t.replay)retu
   const set=b?(b.type==='elliott'?[b.tfs.map(tfName).join('+'),b.dir==='both'?'':b.dir==='long'?'nur Long':'nur Short',b.htf?'Trend-Filter':'',b.kelly?(b.kc&&b.kc.auto?'🤖 Auto':'🎲 Kelly'):(b.riskUsd>0?money(b.riskUsd):ff(b.risk)+' %'),b.lev+'×'].filter(Boolean).join(' · '):({grid:'Grid',channel:'Channel'})[b.type]||b.type):'';
   return{id,b,lab:(b?b.label:(hx.label||'Bot '+id).replace(/ 🤖.*| 🟠| 🔴/g,''))+(b&&b.type==='elliott'?' 🌊':''),ex,set,n,w,wr:n?w/n:0,pnl,aR:RL.length?sR/RL.length:null,sR,pf:gl>0?gw/gl:(gw>0?99:0),dd,ok:n>=20,stopped:b&&(b.state==='stopped'||b.state==='done')}})
  .sort((a,b)=>(b.ok-a.ok)||((b.aR!=null?b.aR:-9)-(a.aR!=null?a.aR:-9))||(b.pnl-a.pnl))}
-function rankOpen(){let m=$('#mRank');if(!m){m=document.createElement('div');m.className='modal';m.id='mRank';m.innerHTML='<div class="box" style="width:min(96%,560px)"><h3>🏁 Bot-Rangliste</h3><div id="rkOut"></div><div class="row"><button data-close class="on">Fertig</button></div></div>';document.body.appendChild(m);m.addEventListener('click',e=>{if(e.target===m||e.target.hasAttribute('data-close'))m.classList.remove('open')})}
+function rankOpen(){let m=$('#mRank');if(!m){m=document.createElement('div');m.className='modal';m.id='mRank';m.innerHTML='<div class="box" style="width:min(96%,560px)"><h3>🏁 Bot-Rangliste</h3><div id="rkOut"></div><div class="row"><button id="rkVcB">🔬 Varianten vergleichen</button></div><div id="rkVc"></div><div class="row"><button data-close class="on">Fertig</button></div></div>';document.body.appendChild(m);m.addEventListener('click',e=>{if(e.target===m||e.target.hasAttribute('data-close'))m.classList.remove('open')})}
  const L=rankRows(),md=i=>['🥇','🥈','🥉'][i]||(i+1)+'.',c=v=>v>=0?'ok':'bad';let h='<div class="mut" style="font-size:12px;margin-bottom:6px">Sortiert nach Ø R pro Trade (Gewinn im Verhältnis zum Risiko – fair auch bei unterschiedlichen Beträgen). Erst ab 20 Trades aussagekräftig. Gebühren sind abgezogen.</div>';
  if(!L.length)h+='<div class="mut" style="padding:8px 0">Noch keine abgeschlossenen Bot-Trades.</div>';
  let sep=false;L.forEach((r,i)=>{if(!r.ok&&!sep){sep=true;h+='<div class="mut" style="font-size:12px;margin:10px 0 4px">⏳ Noch zu wenig Trades (unter 20) – Zufall möglich</div>'}
   h+=`<div class="card" style="padding:8px 10px;margin:0 0 6px${r.stopped?';opacity:.7':''}"><div class="row" style="margin:0;justify-content:space-between"><b>${r.ok?md(i):'·'} ${r.ex==='bybit'?'🟠 ':''}${r.lab}${r.stopped?' <small class="mut">(beendet)</small>':''}</b><b class="${c(r.pnl)}">${money(r.pnl)}</b></div>
   ${r.set?`<div class="mut" style="font-size:11px">${r.set}</div>`:''}<div style="font-size:12px;margin-top:3px">${r.n} Trades · ${pct(r.wr)} Treffer · Ø <b class="${c(r.aR||0)}">${r.aR!=null?fR(r.aR):'–'}</b> · PF ${r.pf>=99?'∞':ff(r.pf.toFixed(2))} · max. Rückgang <span class="bad">${money(-r.dd)}</span></div></div>`});
  const best=L.find(r=>r.ok);if(best)h+=`<div class="mut" style="font-size:12px;margin-top:6px">Tipp: Mit „⧉ Variante anlegen“ auf der Bot-Karte startest du eine Kopie mit einer geänderten Einstellung – so findest du heraus, was besser läuft.</div>`;
- $('#rkOut').innerHTML=h;m.classList.add('open')}
+ $('#rkOut').innerHTML=h;$('#rkVc').innerHTML='';$('#rkVcB').onclick=()=>vcBots();m.classList.add('open')}
 function botClone(bt){if(bt.type!=='elliott'){toast('Varianten gibt es für Elliott-Bots');return}
  Object.assign(EB,{tfs:bt.tfs.slice(),waves:{...bt.waves},dir:bt.dir,risk:bt.risk,riskUsd:bt.riskUsd||0,lev:bt.lev,tp:bt.tp,htf:!!bt.htf,ex:bt.ex,sf:bt.sf!==false,kelly:!!bt.kelly,kmode:bt.kelly?(bt.kc&&bt.kc.auto?'auto':'kelly'):'fix'});
  if(bt.kc)EB.kc={budget:bt.kc.budget,warm:bt.kc.warm,min:bt.kc.min,max:bt.kc.max,stop:bt.kc.stop};BT.type='elliott';renderBots();
@@ -3441,6 +3441,31 @@ async function eTest(){eTest.u=[];const c=eCfg();if(!c.tfs.length){$('#eRes').in
 /* 🔍 Bot-Einstellung auf 20 großen Coins testen (gleiche Regeln wie „Test auf Kursdaten“) */
 const MCOINS=['BTC','ETH','SOL','XRP','BNB','DOGE','ADA','TRX','AVAX','LINK','DOT','TON','SUI','LTC','BCH','NEAR','APT','ARB','OP','ATOM','UNI','PEPE','INJ','FIL'];
 const MSTK=['AAPL','TSLA','NVDA','MSFT','AMZN','GOOGL','META','AMD','NFLX','COIN','MSTR','PLTR'],MCOM=[['XAU','Gold'],['XAG','Silber'],['CL','WTI-Öl'],['BZ','Brent-Öl'],['NG','Erdgas'],['HG','Kupfer'],['XPT','Platin'],['XPD','Palladium']];
+/* 🔬 Varianten-Vergleich: gleiche echte Kurse, 5 Einstellungen nebeneinander (Ergebnis in R) */
+const VCV=[['Original',c=>c],['ohne 5m/15m',c=>{const t=c.tfs.filter(x=>x!=='5m'&&x!=='15m');return t.length&&t.length<c.tfs.length?{...c,tfs:t}:null}],['USDT.D',(c,k)=>k?{...c,ud:true}:null],['Ziel 1:1',c=>c.tp?{...c,tp1r:true}:null],['Alles',(c,k)=>{const t=c.tfs.filter(x=>x!=='5m'&&x!=='15m');return{...c,tfs:t.length?t:c.tfs,ud:!!k,tp1r:true}}]];
+async function vcRun(items,el,apply){if(vcRun.busy)return;vcRun.busy=1;let done=0;const R=[],UF={};
+ const prog=()=>{el.innerHTML=`<div class="card"><h4><span>🔬 Varianten-Vergleich</span></h4><div class="mut">Lade Kurse und rechne … ${done}/${items.length}</div></div>`};prog();
+ try{const tfsAll=new Set();items.forEach(x=>x.c.tfs.forEach(t=>tfsAll.add(t)));if(items.some(x=>x.k))for(const tf of tfsAll){try{UF[tf]=await udFun(tf)}catch(_){}}
+  const one=async x=>{const BB={},row={n:x.n,v:[]};for(const tf of x.c.tfs){try{const B=x.code?await fetchByCode(x.code,tf,1000):await fetchK(x.y,tf,1000);if(B&&B.length>=60)BB[tf]=B}catch(_){}}
+   if(!Object.keys(BB).length)row.err='keine Kurse';
+   else VCV.forEach(([nm,f])=>{const base={...x.c,ud:false,tp1r:false},c=f(base,x.k);if(!c){row.v.push(null);return}let tr=[];
+    c.tfs.forEach(tf=>{const B=BB[tf];if(!B)return;tr=tr.concat(eSim({...c,dev:c.dev||devOf(B),udF:c.ud?UF[tf]:null},B))});row.v.push(btStats(tr.map(t=>({R:t.R,res:'x'}))))});
+   R.push(row);done++;prog()};
+  const q=items.slice();await Promise.all([0,1,2,3].map(async()=>{while(q.length)await one(q.shift())}));
+ }finally{vcRun.busy=0}
+ const T=VCV.map((_,i)=>{const L=R.filter(r=>r.v[i]);return L.length?{sum:L.reduce((a,r)=>a+r.v[i].sum,0),n:L.reduce((a,r)=>a+r.v[i].n,0),w:L.reduce((a,r)=>a+r.v[i].w,0),plus:L.filter(r=>r.v[i].n&&r.v[i].sum>0).length,m:L.length}:null});
+ const bi=T.reduce((b,t,i)=>t&&(b<0||t.sum>T[b].sum)?i:b,-1),cl=v=>v>=0?'ok':'bad',th='style="text-align:right;padding:2px 4px"';
+ let h=`<div class="card"><h4><span>🔬 Varianten-Vergleich · ${R.length} ${apply?'Coins':'Bots'}</span></h4><div class="mut" style="font-size:11px;margin-bottom:6px">Gleiche echte Kurse (je Zeiteinheit die letzten 1.000 Kerzen), Ergebnis in R, Gebühren abgezogen. „Original“ = ohne USDT.D-Filter und ohne Ziel 1:1.</div>`;
+ h+=T.map((t,i)=>t?`<div style="font-size:13px;padding:3px 0;${i===bi?'font-weight:700':''}">${i===bi?'🏆 ':''}${VCV[i][0]}: <b class="${cl(t.sum)}">${fR(t.sum)}</b> · ${t.n} Tr. · ${t.n?ff((t.w/t.n*100).toFixed(0)):0} % Treffer · ${t.plus}/${t.m} im Plus</div>`:`<div class="mut" style="font-size:13px">${VCV[i][0]}: nicht anwendbar</div>`).join('');
+ if(apply&&bi>0)h+=`<div class="row" style="margin:6px 0"><button id="vcApply" class="on">„${VCV[bi][0]}“ ins Formular übernehmen</button></div>`;
+ h+=`<div style="overflow-x:auto;margin-top:6px"><table style="font-size:12px;width:100%"><tr><th style="text-align:left">${apply?'Coin':'Bot'}</th>${VCV.map(v=>`<th ${th}>${v[0]}</th>`).join('')}</tr>`+R.map(r=>{if(r.err)return `<tr><td>${r.n}</td><td colspan="5" class="mut">${r.err}</td></tr>`;const b=r.v.reduce((bb,v,i)=>v&&v.n&&(bb<0||v.sum>r.v[bb].sum)?i:bb,-1);
+  return `<tr><td>${r.n}</td>${r.v.map((v,i)=>`<td ${th} class="${v&&v.n?cl(v.sum):'mut'}">${!v?'–':v.n?(i===b?'<b>':'')+fR(v.sum).replace(' R','')+(i===b?'</b>':''):'0 Tr.'}</td>`).join('')}</tr>`}).join('')+'</table></div></div>';
+ el.innerHTML=h;const ab=$('#vcApply');if(ab)ab.onclick=()=>{apply(bi);toast('Übernommen: '+VCV[bi][0])}}
+function vcForm(){const c={...eCfg(),tfs:EB.tfs.filter(t=>TFMS[t])};if(!c.tfs.length){$('#eRes').innerHTML='<span class="warn">Keine Zeiteinheit gewählt</span>';return}
+ const it=eMultiList('krypto').filter(x=>!x.na).map(x=>({n:x.n,y:x.y,k:true,c}));
+ vcRun(it,$('#eRes'),i=>{if(i===1||i===4){const t=EB.tfs.filter(x=>x!=='5m'&&x!=='15m');if(t.length)EB.tfs=t}EB.ud=i===2||i===4;EB.tp1r=i===3||i===4;eForm()})}
+function vcBots(){const L=AC.bots.filter(b=>b.type==='elliott'&&!b.replay&&b.key&&b.key.startsWith('binance:')).slice(-20);const el=$('#rkVc');if(!L.length){el.innerHTML='<div class="mut">Keine Elliott-Bots vorhanden.</div>';return}
+ vcRun(L.map(b=>{const y=b.key.slice(8);return{n:y.replace('/USDT','')+' '+b.tfs.map(tfName).join('+')+(b.state==='run'?'':' (beendet)'),y,k:!TFG[y],c:{dev:b.dev,tfs:b.tfs.filter(t=>TFMS[t]),waves:{...b.waves},dir:b.dir,risk:b.risk,lev:b.lev,tp:b.tp,htf:b.htf,sf:b.sf}}}).filter(x=>x.c.tfs.length),el,null)}
 function eMultiPick(){const el=$('#eRes');el.innerHTML=`<div class="card"><h4><span>🔍 Viele Märkte testen</span></h4><div class="mut" style="font-size:12px;margin-bottom:6px">Gleiche Bot-Einstellung auf vielen Märkten durchrechnen (Kerze für Kerze, Ergebnis in R, Gebühren abgezogen).</div>
  <div class="row" style="flex-wrap:wrap">${[['krypto','🪙 Krypto (20)'],['aktien','📈 Aktien'],['rohstoffe','🛢 Rohstoffe'],['alles','Alles']].map(([k,l])=>`<button data-mg="${k}">${l}</button>`).join('')}</div>
  <div class="mut" style="font-size:11px">Aktien handeln nur zu Börsenzeiten – auf 5m/15m wenig aussagekräftig, besser 1h/4h.</div></div>`;el.querySelectorAll('[data-mg]').forEach(b=>b.onclick=()=>eMulti(b.dataset.mg))}
@@ -4266,7 +4291,7 @@ $('#tkTplS').onclick=()=>{const n=(prompt('Name der Vorlage (gleicher Name = üb
 $('#tkTplD').onclick=()=>{const i=+$('#tkTpl').value;if($('#tkTpl').value===''||!TPL[i]){toast('Erst eine Vorlage auswählen');return}if(!confirm('Vorlage „'+TPL[i].n+'“ löschen?'))return;TPL.splice(i,1);TK.tpl=null;tplSave();tplFill()};
 $('#tkSend').onclick=()=>{if(BYm()){bxTicket();return}if(LIVE.mode!=='app'){toast('Live-Handel ist gesperrt – unter Menü → Börse & Live-Konto mit Face ID freischalten');return}const o=tkRead();const err=tkCheck(o);if(err){toast(err);return}const go=()=>{$('#mTrade').classList.remove('open');TKV=null;placeOrder(o);req()};if(FEAT.check&&!isRp())ckOpen(o,go);else go()};
 $('#bType').onclick=e=>{const b=e.target.closest('button');if(!b)return;BT.type=b.dataset.v;renderBots()};
-$('#pBots').addEventListener('input',e=>{if(BT.type!=='elliott')botUpd()});$('#eTestB').onclick=()=>{$('#eRes').innerHTML='<div class="mut">Rechne …</div>';setTimeout(()=>eTest(),30)};$('#eMultiB').onclick=()=>eMultiPick();$('#eTP').onchange=e=>{EB.tp=e.target.checked};$('#eTP1').onchange=e=>{EB.tp1r=e.target.checked};$('#eHTF').onchange=e=>{EB.htf=e.target.checked};$('#eUD').onchange=e=>{EB.ud=e.target.checked};$('#bStart').onclick=botStart;$('#bSug').onclick=botSuggest;
+$('#pBots').addEventListener('input',e=>{if(BT.type!=='elliott')botUpd()});$('#eTestB').onclick=()=>{$('#eRes').innerHTML='<div class="mut">Rechne …</div>';setTimeout(()=>eTest(),30)};$('#eMultiB').onclick=()=>eMultiPick();$('#eVcB').onclick=()=>vcForm();$('#eTP').onchange=e=>{EB.tp=e.target.checked};$('#eTP1').onchange=e=>{EB.tp1r=e.target.checked};$('#eHTF').onchange=e=>{EB.htf=e.target.checked};$('#eUD').onchange=e=>{EB.ud=e.target.checked};$('#bStart').onclick=botStart;$('#bSug').onclick=botSuggest;
 $('#hPin').onchange=e=>{HM.pin=e.target.checked;store('wdesk_hm',HM);req()};$('#hCan').onchange=e=>{HM.candles=e.target.checked;store('wdesk_hm',HM);req()};$('#hOver').onchange=e=>{HM.over=e.target.checked;store('wdesk_hm',HM);req()};$('#hLiqOn').onchange=e=>{VIS.liq=e.target.checked;saveVis();req()};$('#hLqMin').onchange=e=>{HM.lqMin=+e.target.value;store('wdesk_hm',HM);req()};
 $('#tabbar').onclick=e=>{const b=e.target.closest('button');if(b)setTab(b.dataset.tab)};
 setInterval(()=>{if($('#mAcct').classList.contains('open')&&AC.pos.some(mine)&&!uiBusy($('#mAcct')))renderAcct();if((S.tab==='spot'||S.tab==='fut'||S.tab==='bots')&&(AC.pos.some(mine)||AC.bots.some(mine))&&!uiBusy($('#panel')))renderPanel()},2000);
