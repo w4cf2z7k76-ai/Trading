@@ -1655,7 +1655,7 @@ function botTick(h,l,c){if(SY.ro)return;let ch=false;
     if(!s.held&&s.armed&&l<=L){s.held=true;s.just=true;s.qty=bt.inv/bt.slots.length/L;s.buyP=L;const f=L*s.qty*AC.fee;AC.bal-=f;bt.pnl-=f;ch=true}})}});
  return ch}
 function botUnreal(bt){const px=lastP();if(bt.type==='elliott')return AC.pos.filter(p=>p.bot===bt.id).reduce((s,p)=>s+upnl(p),0);if(bt.type==='channel')return bt.state==='hold'?(px-bt.buyP)*bt.qty:0;return bt.slots.reduce((s,x)=>s+(x.held?(px-x.buyP)*x.qty:0),0)}
-function botStop(bt){if(syRO())return;if(bt.ex==='bybit'){bt.state='stopped';after();toast('Bybit-Bot gestoppt – offene Position wird bei Bybit geschlossen');lvApi('/bx/stop',{id:bt.id}).then(r=>{if(!isLvT()){BXS=r;BXS.t=Date.now()}renderBots()}).catch(e=>toast('Bybit: '+e.message));bxCfg();return}const px=lastP();if(bt.type==='elliott')AC.pos.filter(p=>p.bot===bt.id).forEach(p=>closePart(p,px,p.qty,'Bot gestoppt'));if(bt.type==='channel'&&bt.state==='hold')botSell(bt,px);
+function botStop(bt){if(syRO())return;setTimeout(syNudge,300);if(bt.ex==='bybit'){bt.state='stopped';after();toast('Bybit-Bot gestoppt – offene Position wird bei Bybit geschlossen');lvApi('/bx/stop',{id:bt.id}).then(r=>{if(!isLvT()){BXS=r;BXS.t=Date.now()}renderBots()}).catch(e=>toast('Bybit: '+e.message));bxCfg();return}const px=lastP();if(bt.type==='elliott')AC.pos.filter(p=>p.bot===bt.id).forEach(p=>closePart(p,px,p.qty,'Bot gestoppt'));if(bt.type==='channel'&&bt.state==='hold')botSell(bt,px);
  if(bt.type==='grid')bt.slots.forEach(s=>{if(s.held){const pnl=(px-s.buyP)*s.qty-px*s.qty*AC.fee;AC.bal+=pnl;bt.pnl+=pnl;s.held=false}});bt.state='stopped';after()}
 const BT={type:'channel',amt:25};
 function botRead(){return{type:BT.type,low:num($('#bLow').value),high:num($('#bHigh').value),stop:num($('#bStop').value),n:Math.round(num($('#bN').value)||10),inv:(()=>{const u=num($('#bUsd').value);return u>0?u:AC.bal*BT.amt/100})(),auto:$("#bAutoR").checked}}
@@ -1910,7 +1910,7 @@ function laUpsert(R,k){if(S.tf==='1W'||S.tf==='1M'){toast('Live-Analyse gibt es 
  if(!e){if(LA.length>=20){toast('Maximal 20 Live-Analysen – unter ☰ › Live-Analysen eine beenden');return false}e={id:Date.now().toString(36),src:S.src,sym:S.sym,tf:S.tf,created:Date.now(),hist:[]};LA.push(e)}
  const B=S.bars,L=B.length-1;Object.assign(e,{ew:!!S.optEW,sk:!!S.optSK,devAuto:S.devAuto,dev:S.dev,lastT:B[L-1].t,chkT:B[L].t,bH:B[L].h,bL:B[L].l,ts:Date.now()},laNew(R,k,B));
  e.hist.unshift({t:Date.now(),m:'Gestartet: '+(e.cur.none?'keine Zählung':e.cur.st+' · '+e.cur.q+' %')});if(e.hist.length>30)e.hist.length=30;laSave();return true}
-function laRemove(e){const i=LA.indexOf(e);if(i>=0)LA.splice(i,1);delete LAB[e.id];try{const T=laTombs();T[e.id]=Date.now();localStorage.setItem('wdx_ladel',JSON.stringify(T))}catch(_){}laSave()}
+function laRemove(e){const i=LA.indexOf(e);if(i>=0)LA.splice(i,1);delete LAB[e.id];try{const T=laTombs();T[e.id]=Date.now();localStorage.setItem('wdx_ladel',JSON.stringify(T))}catch(_){}laSave();syNudge()}
 async function laBars(e){if(laIsOpen(e))return S.bars;if(e.src!=='binance'||!BIN[e.sym])return null;let c=LAB[e.id];
  if(!c||Date.now()-c.full>6*36e5){try{c=LAB[e.id]={bars:await fetchBinance(e.sym,e.tf),full:Date.now()}}catch(_){return c?c.bars:null}return c.bars}
  try{const k=await fetchK(e.sym,e.tf,3);const B=c.bars;
@@ -2493,12 +2493,28 @@ async function bkOpen(){let m=$('#mBk');if(!m){m=document.createElement('div');m
 setTimeout(()=>{try{if(sessionStorage.getItem('wdesk_bkpush')){sessionStorage.removeItem('wdesk_bkpush');SY.on=true;SY.h=null;SY.shrinkOk=true;syMeta();setTimeout(()=>syPush('force').then(()=>toast('🗂 Sicherung geladen und als aktueller Stand gespeichert')),1500)}}catch(_){}},800);
 /* Abgleich: lokale Änderungen seit dem letzten Abgleich nicht vom Server-Stand überschreiben lassen */
 const syKHget=()=>{try{return JSON.parse(localStorage.getItem('wdx_sykh'))}catch(_){return null}};
-function syKH(d){const o={};Object.keys(d||{}).forEach(k=>{if(d[k]!=null)o[k]=syHash(String(d[k]))});try{localStorage.setItem('wdx_sykh',JSON.stringify(o))}catch(_){}}
+function syKH(d){const o={};Object.keys(d||{}).forEach(k=>{if(d[k]!=null)o[k]=syHash(String(d[k]))});try{localStorage.setItem('wdx_sykh',JSON.stringify(o))}catch(_){}syBaseSet(d&&d.wdesk_acct)}
+const BOTF=['state','tfOff','ud','tp1r','kelly','kc','risk','riskUsd','lev','dir','waves','tp','htf','sf','kStop','label'];
+function syBaseSet(j){try{const a=JSON.parse(j);if(!a)return;const bots={};(a.bots||[]).forEach(x=>{const o={};BOTF.forEach(f=>{if(x[f]!==undefined)o[f]=x[f]});bots[x.id]=o});
+ localStorage.setItem('wdx_syacct',JSON.stringify({bal:a.bal,pos:(a.pos||[]).map(p=>p.id),ord:(a.ord||[]).map(o=>o.id),bots}))}catch(_){}}
+// Konto von beiden Seiten geändert: Bots einzeln abgleichen (deine Einstellungen/Stopps bleiben, Server-Ergebnisse kommen dazu)
+function acMerge(sj,lj){try{const s=JSON.parse(sj),l=JSON.parse(lj);let b=null;try{b=JSON.parse(localStorage.getItem('wdx_syacct'))}catch(_){}if(!s||!l)return sj;
+ const J=JSON.stringify,bb=(b&&b.bots)||{},lb={},sb={};(l.bots||[]).forEach(x=>lb[x.id]=x);(s.bots||[]).forEach(x=>sb[x.id]=x);
+ s.bots=(s.bots||[]).filter(x=>!(bb[x.id]&&!lb[x.id])).map(x=>{const L=lb[x.id];if(!L)return x;const B=bb[x.id]||{},o={...x};
+  BOTF.forEach(f=>{if(J(L[f])!==J(B[f]))o[f]=L[f]});if(L.state==='stopped'||L.state==='done')o.state=L.state;return o});
+ (l.bots||[]).forEach(x=>{if(!sb[x.id]&&!bb[x.id])s.bots.push(x)});
+ if(b){for(const f of ['pos','ord']){const bp=new Set(b[f]||[]),lp=new Set((l[f]||[]).map(p=>p.id)),sp=new Set((s[f]||[]).map(p=>p.id));
+   s[f]=(s[f]||[]).filter(p=>!(bp.has(p.id)&&!lp.has(p.id)));(l[f]||[]).forEach(p=>{if(!sp.has(p.id)&&!bp.has(p.id))s[f].push(p)})}
+  const sh=new Set((s.hist||[]).map(h=>h.id));s.hist=[...(s.hist||[]),...(l.hist||[]).filter(h=>h.id!=null&&!sh.has(h.id))];
+  if(Number.isFinite(b.bal)&&Number.isFinite(l.bal)&&Number.isFinite(s.bal))s.bal=s.bal+(l.bal-b.bal)}
+ return J(s)}catch(_){return sj}}
+let SYN=null;function syNudge(){clearTimeout(SYN);SYN=setTimeout(()=>{if(SY.on&&!SY.ro&&lvTokOK())syPush()},2000)}
 const laTombs=()=>{try{const o=JSON.parse(localStorage.getItem('wdx_ladel'))||{},t=Date.now();Object.keys(o).forEach(k=>{if(t-o[k]>2*864e5)delete o[k]});return o}catch(_){return{}}};
 function laTomb(j){try{const T=laTombs(),L=JSON.parse(j)||[];return JSON.stringify(L.filter(e=>!T[e.id]))}catch(_){return j}}
 function syMerge(sd){const kh=syKHget(),out={...sd};if(kh){const ld=sySnap();
   Object.keys(ld).forEach(k=>{if(k==='wdesk_srvmap'||ld[k]==null)return;const lh=syHash(String(ld[k]));if(lh===kh[k])return;const sh=sd[k]!=null?syHash(String(sd[k])):undefined;
    if(sh===kh[k])out[k]=ld[k]; // nur hier geändert → behalten
+   else if(k==='wdesk_acct')out[k]=acMerge(sd[k],ld[k]);
    else if(k==='wdesk_la'){try{const S2=JSON.parse(sd[k])||[],L=JSON.parse(ld[k])||[];out[k]=JSON.stringify([...S2.filter(e=>L.some(x=>x.id===e.id)),...L.filter(e=>!S2.some(x=>x.id===e.id))])}catch(_){}}});
   Object.keys(kh).forEach(k=>{if(k!=='wdesk_srvmap'&&localStorage.getItem(k)==null&&sd[k]!=null&&syHash(String(sd[k]))===kh[k])delete out[k]})}
  if(out.wdesk_la)out.wdesk_la=laTomb(out.wdesk_la);return out}
@@ -2828,7 +2844,7 @@ async function bxAct(b){toast('Sende an Bybit …');try{const r=await lvApi('/bx
 function bxInbMerge(){if(!BXS||!Array.isArray(BXS.inb))return;const k='wdesk_bxinb_'+(BXS.acc==='live'?'l':'d'),t0=+store(k)||0;let mx=t0,n=0;
  BXS.inb.forEach(e=>{if(!(e.t>t0)||INB.some(x=>x.id===e.id))return;mx=Math.max(mx,e.t);n++;INB.push({id:e.id,t:e.t,kind:'bot',title:e.title,body:(e.body||'')+' · ☁️ Server',nav:{sym:e.sym||null,tab:'bots'},read:false})});
  if(!n)return;store(k,mx);INB.sort((a,b)=>b.t-a.t);if(INB.length>150)INB.length=150;store('wdesk_inbox',INB);inbBadge();if($('#mInbox')&&$('#mInbox').classList.contains('open'))inbRender()}
-function bxMerge(){try{bxInbMerge()}catch(_){}if(!BXS||!Array.isArray(BXS.hist))return;const LV=BXS.acc==='live';let n=0;BXS.hist.forEach(h=>{const id=(LV?'bl':'bx')+h.id,ex=AC.hist.find(x=>x.id===id);if(ex){if(h.fixed&&(ex.pnl!==h.pnl||ex.exit!==h.exit)){ex.pnl=h.pnl;ex.exit=h.exit;if(h.R!=null)ex.R=h.R;n++}return}
+function bxMerge(){try{bxInbMerge()}catch(_){}try{if(BXS&&Array.isArray(BXS.uStop)&&BXS.acc!=='live'){let c=0;BXS.uStop.forEach(id=>{const bt=AC.bots.find(b=>b.id==id&&b.ex==='bybit');if(bt&&bt.state!=='stopped'&&bt.state!=='done'){bt.state='stopped';c++}});if(c){saveAcct();syNudge()}}}catch(_){}if(!BXS||!Array.isArray(BXS.hist))return;const LV=BXS.acc==='live';let n=0;BXS.hist.forEach(h=>{const id=(LV?'bl':'bx')+h.id,ex=AC.hist.find(x=>x.id===id);if(ex){if(h.fixed&&(ex.pnl!==h.pnl||ex.exit!==h.exit)){ex.pnl=h.pnl;ex.exit=h.exit;if(h.R!=null)ex.R=h.R;n++}return}
   AC.hist.push({key:'binance:'+h.sym,label:(h.label||h.sym)+(LV?' 🔴':' 🟠'),mode:h.mode||'fut',lev:h.lev||1,dir:h.dir,entry:h.entry,exit:h.exit,pnl:h.pnl,R:h.R!=null?h.R:0,t0:h.t0,t1:h.t1,why:h.why+(LV?' · Bybit LIVE':' · Bybit Demo'),replay:false,bot:h.bot||null,wave:h.wave||null,id,tf:h.tf||null,strat:h.bot?'Elliott-Bot':(h.strat||(LV?'Bybit LIVE':'Bybit Demo')),note:'',ex:LV?'bybitL':'bybit'});n++;if(Date.now()-(h.t1||0)<2*864e5)SHQ.push({id,key:'binance:'+h.sym,t:Date.now()})});
  if(n){AC.hist.sort((a,b)=>(a.t1||0)-(b.t1||0));saveAcct();store('wdesk_shotq',SHQ);shqRun()}}
 // Bybit-Trades schließt der Server – das Chart-Bild fürs Tagebuch holt die App nach, sobald der Chart dieses Paars offen ist
@@ -2841,7 +2857,7 @@ setInterval(()=>{if(CDV.on&&!document.hidden&&S.src==='binance'&&!S.full&&!INR.o
 const BX={levMax:20,posMax:15};let BXS=null;
 function bxCan(){return !!(lvTokOK()&&LVT&&LVT.demo&&S.src==='binance'&&!S.custom&&!isRp()&&BIN[S.sym])}
 function bxWhy(){return !lvTokOK()?'erst im Live-Konto am Server anmelden':!(LVT&&LVT.demo)?'auf dem Server ist noch kein Bybit-Demo-Schlüssel eingetragen':S.custom||S.src!=='binance'||!BIN[S.sym]?'dieses Paar gibt es nicht bei Bybit':isRp()?'nicht im Replay':'nicht verfügbar'}
-function bxCfg(){if(!lvTokOK())return Promise.resolve();const L=AC.bots.filter(b=>b.ex==='bybit'),map={};L.forEach(b=>{const y=bgSym(b.key);if(y&&BIN[y])map[y]=BIN[y]});
+function bxCfg(){if(!lvTokOK())return Promise.resolve();syNudge();const L=AC.bots.filter(b=>b.ex==='bybit'),map={};L.forEach(b=>{const y=bgSym(b.key);if(y&&BIN[y])map[y]=BIN[y]});
  return lvApi('/bx/cfg',{bots:L.map(b=>{const{st,...r}=b;return r}),map,dlb:FEAT.guard&&GD.bmax>0?GD.bmax:0,rmax:FEAT.guard&&GD.rmax>0?GD.rmax:0}).then(r=>{if(!isLvT()){BXS=r;BXS.t=Date.now()}if(S.tab==='bots')renderBots()}).catch(e=>toast('Bybit: '+(e.code==='notfound'?'Server ist noch alt – worker.js (v1.7) einspielen':e.message)))}
 let bxBusy=false;
 async function bxRefresh(force){if(bxBusy&&force){BX.again=true;return}if(bxBusy||!lvTokOK()||!(AC.bots.some(b=>b.ex==='bybit')||BYm()))return;if(!force&&BXS&&Date.now()-BXS.t<20000)return;bxBusy=true;

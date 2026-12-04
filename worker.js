@@ -12,7 +12,7 @@
 //   ANTHROPIC_API_KEY  (Secret)  für die Claude-Analyse in der App (console.anthropic.com)
 //   ALLOWED_ORIGIN     (Text)    https://w4cf2z7k76-ai.github.io
 
-const VERSION = '4.5';
+const VERSION = '4.6';
 const HOSTS = { demo: 'https://api-demo.bybit.com', live: 'https://api.bybit.com' };
 const RECV = '10000';
 
@@ -1558,10 +1558,10 @@ export default {
         const cfg = (await KV.get('bxcfg', 'json')) || { bots: {}, map: {} }; cfg.bots = cfg.bots || {}; cfg.map = cfg.map || {};
         const saveCfg = () => KV.put('bxcfg', JSON.stringify(cfg));
         if (op === 'cfg') { // App meldet ihre Bybit-Bots (ohne Rechenstand)
-          const nb = {}; (b.bots || []).forEach(x => { if (x && x.id != null && x.ex === 'bybit') { const o = cfg.bots[x.id] || {}; nb[x.id] = { id: x.id, type: x.type, key: x.key, label: x.label, ex: 'bybit', state: x.state, tfs: x.tfs, waves: x.waves, dir: x.dir, risk: x.risk, riskUsd: x.riskUsd || 0, kelly: !!x.kelly, sf: !!x.sf, kc: x.kelly && x.kc ? { auto: !!x.kc.auto, bt: x.kc.bt || null, budget: +x.kc.budget || 0, warm: +x.kc.warm || .5, min: +x.kc.min || .25, max: +x.kc.max || 2, stop: +x.kc.stop || 50, pnl0: +x.kc.pnl0 || 0, wd: +x.kc.wd || 0 } : null, lev: x.lev, tp: x.tp, ud: !!x.ud, tp1r: x.tp1r !== false, tfOff: Array.isArray(x.tfOff) ? x.tfOff.filter(t => (x.tfs || []).includes(t)) : [], htf: x.htf, dev: x.dev || 0, skipFirst: x.skipFirst, trades: 0, pnl: 0, inv: 0, cyc: 0, t0: x.t0, resumeT: o.resumeT || 0 }; } });
+          const nb = {}; (b.bots || []).forEach(x => { if (x && x.id != null && x.ex === 'bybit') { const o = cfg.bots[x.id] || {}; nb[x.id] = { id: x.id, type: x.type, key: x.key, label: x.label, ex: 'bybit', state: o.uStop ? 'stopped' : x.state, uStop: o.uStop || undefined, tfs: x.tfs, waves: x.waves, dir: x.dir, risk: x.risk, riskUsd: x.riskUsd || 0, kelly: !!x.kelly, sf: !!x.sf, kc: x.kelly && x.kc ? { auto: !!x.kc.auto, bt: x.kc.bt || null, budget: +x.kc.budget || 0, warm: +x.kc.warm || .5, min: +x.kc.min || .25, max: +x.kc.max || 2, stop: +x.kc.stop || 50, pnl0: +x.kc.pnl0 || 0, wd: +x.kc.wd || 0 } : null, lev: x.lev, tp: x.tp, ud: !!x.ud, tp1r: x.tp1r !== false, tfOff: Array.isArray(x.tfOff) ? x.tfOff.filter(t => (x.tfs || []).includes(t)) : [], htf: x.htf, dev: x.dev || 0, skipFirst: x.skipFirst, trades: 0, pnl: 0, inv: 0, cyc: 0, t0: x.t0, resumeT: o.resumeT || 0 }; } });
           Object.values(cfg.bots).forEach(o => { if (!nb[o.id]) nb[o.id] = { ...o, state: 'stopped' }; });
           cfg.bots = nb; Object.assign(cfg.map, b.map || {}); if (b.dlb != null) cfg.dlb = +b.dlb || 0; if (b.rmax != null) cfg.rmax = +b.rmax || 0; await saveCfg();
-        } else if (op === 'stop') { const o = cfg.bots[b.id]; if (o) { o.state = 'stopped'; await saveCfg(); } }
+        } else if (op === 'stop') { const o = cfg.bots[b.id]; if (o) { o.state = 'stopped'; o.uStop = true; await saveCfg(); } } // von dir gestoppt → bleibt gestoppt, auch wenn ein alter App-Stand ihn noch als laufend meldet
         else if (op === 'resume') { const o = cfg.bots[b.id]; if (o) { o.resumeT = Date.now(); await saveCfg(); } }
         else if (op === 'kill') { cfg.kill = Date.now(); await saveCfg(); }
         else if (op === 'unkill') { const t = Date.now(); Object.values(cfg.bots).forEach(o => { o.resumeT = t; }); if (cfg.lock) { cfg.lockSkip = cfg.lock.d; cfg.lock = null; } await saveCfg(); }
@@ -1585,7 +1585,7 @@ export default {
         const { bx } = await bxLoad(KV); { const d = await bxDead(KV); bx.pos = bx.pos.filter(q => !(q.id != null && d[q.id])); } const out = { ok: true, inb: (bx.inb || []).slice(0, 100), botDay: bx.botDay != null ? bx.botDay : null, botDayHit: bx.botDay != null, acc: env.__live ? 'live' : 'demo', lim: env.__live ? liveLim(cfgN) : null, liveOn: env.__live ? liveOn(env) : null, key: !!(env.BYBIT_DEMO_KEY && env.BYBIT_DEMO_SECRET), ran, kill: cfgN.kill || 0, bots: {}, pos: [], hist: bx.hist.slice(0, 100), err: bx.err.filter(e => !/HTTP 403/.test(e.m)).slice(0, 10), w: bx.w || null, via: BXVIA.eu, day: { eq0: bx.day && bx.day.d === bxDay(Date.now()) ? bx.day.eq0 : null, lim: bxLim(cfgN), lock: bxLocked(cfgN, Date.now()) ? cfgN.lock : null },
           conn: { okT: bx.okT || null, failT: bx.failT || null, failMsg: bx.failMsg || null, down: !!bx.failPushed },
           hand: bx.pos.filter(p => p.kind === 'hand').map(p => ({ id: p.id, mode: p.mode, sym: p.sym, code: p.code, label: p.label, base: p.base, dir: p.dir, type: p.type, filled: !!p.filled, entry: p.entry, sl: p.sl, tps: p.tps.map(t => ({ p: t.pb || t.p, pct: t.pct, hit: !!t.hit })), hits: p.hits || 0, qty: p.qtyNet || p.qty0b || p.qtyAsk, lev: p.levB || null, be: p.be, trail: p.trail, lastPx: p.lastPx || null, t0: p.t0, lcs: p.lcs || [] })) };
-        Object.keys(bx.bots).forEach(id => { out.bots[id] = { ...bx.bots[id], rs: (bx.bots[id].rs || []).slice(-300), paused: bxPaused(bx, cfg, id) ? bx.bots[id].paused : null }; });
+        Object.keys(bx.bots).forEach(id => { out.bots[id] = { ...bx.bots[id], rs: (bx.bots[id].rs || []).slice(-300), paused: bxPaused(bx, cfg, id) ? bx.bots[id].paused : null }; }); out.uStop = Object.values(cfg.bots || {}).filter(o => o.uStop).map(o => o.id);
         if (out.key) {
           try {
             const wal = await bxCall(env, 'GET', '/v5/account/wallet-balance', { accountType: 'UNIFIED' }); const a = (wal.list || [])[0] || {}; out.equity = bxNum(a.totalEquity, null); out.avail = bxNum(a.totalAvailableBalance, null);
