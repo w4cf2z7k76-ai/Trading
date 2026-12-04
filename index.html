@@ -2493,21 +2493,26 @@ async function bkOpen(){let m=$('#mBk');if(!m){m=document.createElement('div');m
 setTimeout(()=>{try{if(sessionStorage.getItem('wdesk_bkpush')){sessionStorage.removeItem('wdesk_bkpush');SY.on=true;SY.h=null;SY.shrinkOk=true;syMeta();setTimeout(()=>syPush('force').then(()=>toast('🗂 Sicherung geladen und als aktueller Stand gespeichert')),1500)}}catch(_){}},800);
 /* Abgleich: lokale Änderungen seit dem letzten Abgleich nicht vom Server-Stand überschreiben lassen */
 const syKHget=()=>{try{return JSON.parse(localStorage.getItem('wdx_sykh'))}catch(_){return null}};
-function syKH(d){const o={};Object.keys(d||{}).forEach(k=>{if(d[k]!=null)o[k]=syHash(String(d[k]))});try{localStorage.setItem('wdx_sykh',JSON.stringify(o))}catch(_){}syBaseSet(d&&d.wdesk_acct)}
+function syKH(d){try{const I=JSON.parse((d&&d.wdesk_inbox)||'[]')||[];localStorage.setItem('wdx_syinb',JSON.stringify(I.map(x=>x.id)))}catch(_){}const o={};Object.keys(d||{}).forEach(k=>{if(d[k]!=null)o[k]=syHash(String(d[k]))});try{localStorage.setItem('wdx_sykh',JSON.stringify(o))}catch(_){}syBaseSet(d&&d.wdesk_acct)}
 const BOTF=['state','tfOff','ud','tp1r','kelly','kc','risk','riskUsd','lev','dir','waves','tp','htf','sf','kStop','label'];
 function syBaseSet(j){try{const a=JSON.parse(j);if(!a)return;const bots={};(a.bots||[]).forEach(x=>{const o={};BOTF.forEach(f=>{if(x[f]!==undefined)o[f]=x[f]});bots[x.id]=o});
- localStorage.setItem('wdx_syacct',JSON.stringify({bal:a.bal,pos:(a.pos||[]).map(p=>p.id),ord:(a.ord||[]).map(o=>o.id),bots}))}catch(_){}}
+ const pk=(L,F)=>{const o={};(L||[]).forEach(x=>{const r={};F.forEach(f=>{if(x[f]!==undefined)r[f]=x[f]});o[x.id]=r});return o};
+ localStorage.setItem('wdx_syacct',JSON.stringify({bal:a.bal,pos:pk(a.pos,POSF),ord:pk(a.ord,ORDF),hist:pk(a.hist,HISTF),bots}))}catch(_){}}
+const POSF=['sl','tps','be','trail','lev','note','strat','qty'],ORDF=['price','sl','tps','qty','lev','trail'],HISTF=['note','strat','tags'];
 // Konto von beiden Seiten geändert: Bots einzeln abgleichen (deine Einstellungen/Stopps bleiben, Server-Ergebnisse kommen dazu)
 function acMerge(sj,lj){try{const s=JSON.parse(sj),l=JSON.parse(lj);let b=null;try{b=JSON.parse(localStorage.getItem('wdx_syacct'))}catch(_){}if(!s||!l)return sj;
  const J=JSON.stringify,bb=(b&&b.bots)||{},lb={},sb={};(l.bots||[]).forEach(x=>lb[x.id]=x);(s.bots||[]).forEach(x=>sb[x.id]=x);
  s.bots=(s.bots||[]).filter(x=>!(bb[x.id]&&!lb[x.id])).map(x=>{const L=lb[x.id];if(!L)return x;const B=bb[x.id]||{},o={...x};
   BOTF.forEach(f=>{if(J(L[f])!==J(B[f]))o[f]=L[f]});if(L.state==='stopped'||L.state==='done')o.state=L.state;return o});
  (l.bots||[]).forEach(x=>{if(!sb[x.id]&&!bb[x.id])s.bots.push(x)});
- if(b){for(const f of ['pos','ord']){const bp=new Set(b[f]||[]),lp=new Set((l[f]||[]).map(p=>p.id)),sp=new Set((s[f]||[]).map(p=>p.id));
-   s[f]=(s[f]||[]).filter(p=>!(bp.has(p.id)&&!lp.has(p.id)));(l[f]||[]).forEach(p=>{if(!sp.has(p.id)&&!bp.has(p.id))s[f].push(p)})}
-  const sh=new Set((s.hist||[]).map(h=>h.id));s.hist=[...(s.hist||[]),...(l.hist||[]).filter(h=>h.id!=null&&!sh.has(h.id))];
+ if(b){const ids=x=>Array.isArray(x)?x:Object.keys(x||{});
+  for(const [f,F] of [['pos',POSF],['ord',ORDF],['hist',HISTF]]){const bo=Array.isArray(b[f])?{}:(b[f]||{}),bp=new Set(ids(b[f]).map(String)),lm={};(l[f]||[]).forEach(p=>lm[p.id]=p);const sp=new Set((s[f]||[]).map(p=>String(p.id)));
+   s[f]=(s[f]||[]).filter(p=>!(bp.has(String(p.id))&&!lm[p.id])).map(p=>{const L=lm[p.id];if(!L)return p;const B=bo[p.id];if(!B)return p;const o={...p};F.forEach(k=>{if(J(L[k])!==J(B[k]))o[k]=L[k]});return o});
+   (l[f]||[]).forEach(p=>{if(p.id!=null&&!sp.has(String(p.id))&&!bp.has(String(p.id)))s[f].push(p)})}
   if(Number.isFinite(b.bal)&&Number.isFinite(l.bal)&&Number.isFinite(s.bal))s.bal=s.bal+(l.bal-b.bal)}
  return J(s)}catch(_){return sj}}
+function inbMergeJ(sj,lj){try{const S2=JSON.parse(sj)||[],L=JSON.parse(lj)||[];let B=[];try{B=JSON.parse(localStorage.getItem('wdx_syinb'))||[]}catch(_){}const bs=new Set(B),lm={};L.forEach(x=>lm[x.id]=x);const ss=new Set(S2.map(x=>x.id));
+ const out=S2.filter(x=>!(bs.has(x.id)&&!lm[x.id])).map(x=>lm[x.id]?{...x,read:!!(x.read||lm[x.id].read)}:x).concat(L.filter(x=>!ss.has(x.id)&&!bs.has(x.id)));out.sort((a,b)=>(b.t||0)-(a.t||0));if(out.length>150)out.length=150;return JSON.stringify(out)}catch(_){return sj}}
 let SYN=null;function syNudge(){clearTimeout(SYN);SYN=setTimeout(()=>{if(SY.on&&!SY.ro&&lvTokOK())syPush()},2000)}
 const laTombs=()=>{try{const o=JSON.parse(localStorage.getItem('wdx_ladel'))||{},t=Date.now();Object.keys(o).forEach(k=>{if(t-o[k]>2*864e5)delete o[k]});return o}catch(_){return{}}};
 function laTomb(j){try{const T=laTombs(),L=JSON.parse(j)||[];return JSON.stringify(L.filter(e=>!T[e.id]))}catch(_){return j}}
@@ -2515,6 +2520,9 @@ function syMerge(sd){const kh=syKHget(),out={...sd};if(kh){const ld=sySnap();
   Object.keys(ld).forEach(k=>{if(k==='wdesk_srvmap'||ld[k]==null)return;const lh=syHash(String(ld[k]));if(lh===kh[k])return;const sh=sd[k]!=null?syHash(String(sd[k])):undefined;
    if(sh===kh[k])out[k]=ld[k]; // nur hier geändert → behalten
    else if(k==='wdesk_acct')out[k]=acMerge(sd[k],ld[k]);
+   else if(k==='wdesk_inbox')out[k]=inbMergeJ(sd[k],ld[k]);
+   else if(k.startsWith('wdesk_live_')){try{const A=JSON.parse(sd[k])||[],L=JSON.parse(ld[k])||[];if(Array.isArray(A)&&Array.isArray(L)){const hid=new Set(L.filter(d=>d.auto&&d.hidden).map(d=>d.type+(d.alt?'*':'')));out[k]=JSON.stringify(L.filter(d=>!d.auto).concat(A.filter(d=>d.auto).map(d=>hid.has(d.type+(d.alt?'*':''))?{...d,hidden:true}:d)))}else out[k]=ld[k]}catch(_){}}
+   else if(!['wdesk_la'].includes(k))out[k]=ld[k]; // beide geändert, Server schreibt den Schlüssel nie selbst → deiner gilt
    else if(k==='wdesk_la'){try{const S2=JSON.parse(sd[k])||[],L=JSON.parse(ld[k])||[];out[k]=JSON.stringify([...S2.filter(e=>L.some(x=>x.id===e.id)),...L.filter(e=>!S2.some(x=>x.id===e.id))])}catch(_){}}});
   Object.keys(kh).forEach(k=>{if(k!=='wdesk_srvmap'&&localStorage.getItem(k)==null&&sd[k]!=null&&syHash(String(sd[k]))===kh[k])delete out[k]})}
  if(out.wdesk_la)out.wdesk_la=laTomb(out.wdesk_la);return out}
