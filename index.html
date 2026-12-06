@@ -853,9 +853,10 @@ function tag(x,y,text,bg,fg,align){ctx.font='10px system-ui,sans-serif';const w=
 const IND_DEF={
  vol:{on:true,ma:20},vp:{on:false,rows:40,w:28,va:70},
  ma:{on:false,l:[{on:true,t:'EMA',n:21,c:'#ffd166'},{on:true,t:'EMA',n:55,c:'#7cb4ff'},{on:false,t:'SMA',n:200,c:'#ff7a93'}]},
- bb:{on:false,n:20,k:2},vwap:{on:false},pc:{on:false,kwh:.05,eff:1,tot:1.6},
+ bb:{on:false,n:20,k:2},vwap:{on:false},pc:{on:false,kwh:.05,eff:1,tot:1.7},
  rsi:{on:false,n:14,ob:70,os:30},macd:{on:false,f:12,s:26,g:9},srsi:{on:false,n:14,st:14,k:3,d:3},atr:{on:false,n:14},fund:{on:false},oi:{on:false},ph:{},pz:{}};
-const IND=(()=>{const s=store('wdesk_ind')||{},o=JSON.parse(JSON.stringify(IND_DEF));for(const k in o)if(s[k])Object.assign(o[k],s[k]);return o})();
+const IND=(()=>{const s=store('wdesk_ind')||{},o=JSON.parse(JSON.stringify(IND_DEF));if(s.pc&&s.pc.tot===1.6&&!s.pc.v17){s.pc.tot=1.7;s.pc.v17=1} // alter Standard 1,6 → neuer Standard 1,7 (Miner-Daten 2026)
+ for(const k in o)if(s[k])Object.assign(o[k],s[k]);return o})();
 const indSave=()=>store('wdesk_ind',IND);
 const PANES=['rsi','macd','srsi','atr','fund','oi'];
 const indPanes=()=>S.tab==='heat'?[]:PANES.filter(k=>IND[k].on);
