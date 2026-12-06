@@ -12,7 +12,7 @@
 //   ANTHROPIC_API_KEY  (Secret)  für die Claude-Analyse in der App (console.anthropic.com)
 //   ALLOWED_ORIGIN     (Text)    https://w4cf2z7k76-ai.github.io
 
-const VERSION = '4.9';
+const VERSION = '4.10';
 const LTF = { '15m': '5m', '1h': '15m', '4h': '1h', '1D': '4h' }; // feiner Einstieg: kleinere Zeiteinheit
 const HOSTS = { demo: 'https://api-demo.bybit.com', live: 'https://api.bybit.com' };
 const RECV = '10000';
@@ -1502,7 +1502,8 @@ export default {
         if (u.protocol !== 'https:' || !okHost.includes(u.hostname) || !okPath) return json(h, { error: 'bad', msg: 'Adresse nicht erlaubt' }, 400);
         const r = await fetch(u.toString(), { headers: { 'Accept': 'application/json', 'User-Agent': 'wellen-desk' }, cf: { cacheTtl: 30 } });
         const t = await r.text();
-        return new Response(t, { status: r.ok ? 200 : 502, headers: { ...h, 'Content-Type': 'application/json' } });
+        if (!r.ok) return json(h, { error: 'up', msg: u.hostname + ' antwortet mit HTTP ' + r.status }, 502);
+        return new Response(t, { status: 200, headers: { ...h, 'Content-Type': 'application/json' } });
       }
 
       // ---- Geräte-Abgleich (Cloudflare KV, Binding-Name WDESK) ----
