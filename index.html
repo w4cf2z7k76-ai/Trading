@@ -41,6 +41,7 @@ html.is-live #wrap{border-color:#ff5c7a!important;box-shadow:0 0 0 1px #ff5c7a i
 .mgrp{border:1px solid var(--line);border-radius:12px;overflow:hidden;margin-bottom:10px;background:var(--card)}
 .mgt{font-size:12px;color:var(--mut);margin:8px 4px 4px;text-transform:uppercase;letter-spacing:.04em}
 #wrap{position:relative;flex:1;min-height:0;overflow:hidden}
+#app.optFull #wrap{flex:0 0 0;height:0;margin:0;border:none;overflow:hidden}#app.optFull #split{display:none!important}#app.optFull #panel{flex:1 1 auto;height:auto}#app.optFull #toast{position:fixed;bottom:calc(110px + env(safe-area-inset-bottom))}
 canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
 #hint{position:absolute;top:8px;left:50%;transform:translateX(-50%);background:var(--solid);border:1px solid var(--acc);border-radius:10px;padding:6px 8px;display:none;gap:6px;align-items:center;font-size:13px;z-index:3;width:max-content;max-width:94%}
 #hint span{flex:1}
@@ -1049,7 +1050,7 @@ function renderInd(){const nf=(k,f,l,mn,mx,st)=>`<label class="row" style="font-
  const n=INDL.filter(([k])=>IND[k].on).length,btn=$('#indBtn');if(btn)btn.classList.toggle('on',n>0)}
 
 function draw(){LB=[];if(S.selD&&!S.drawings.includes(S.selD))selBar();
- if(!S.bars.length||!W)return;if(!isFinite(S.bw)||!isFinite(S.end))resetView();if(!isFinite(S.yShift))S.yShift=0;if(!isFinite(S.yZoom)||S.yZoom<=0)S.yZoom=1;clampEnd();calcScale();if(!isFinite(yMin)||!isFinite(yMax)){S.yShift=0;S.yZoom=1;calcScale()}
+ if(!S.bars.length||!W||H<60)return;if(!isFinite(S.bw)||!isFinite(S.end))resetView();if(!isFinite(S.yShift))S.yShift=0;if(!isFinite(S.yZoom)||S.yZoom<=0)S.yZoom=1;clampEnd();calcScale();if(!isFinite(yMin)||!isFinite(yMax)){S.yShift=0;S.yZoom=1;calcScale()}
  const PB=H-AXB;PH=PB-indPaneH();clampEnd();calcScale();
  const B=S.bars,hm=heatOn();ctx.clearRect(0,0,W,H);if(hm||TH.chart){ctx.fillStyle=hm?'#000':TH.chart;ctx.fillRect(0,0,W,H)}
  // grid + price axis
@@ -4369,7 +4370,7 @@ function renderSmart(){const el=$('#smOut');if(!el)return;const dt=t=>{const d=n
 /* ---------- Teiler Chart/Fenster + iPhone-Höhe ---------- */
 let SPL=(()=>{const v=store('wdesk_split');return v>=.12&&v<=.85?v:.45})();
 function appH(){return $('#app').getBoundingClientRect().height}
-function applySplit(){const pnl=$('#panel');if(pnl.style.display==='none')return;const avail=appH()-$('header').offsetHeight-$('#tabbar').offsetHeight-22;pnl.style.height=Math.round(clamp(SPL,.12,.85)*avail)+'px'}
+function applySplit(){const pnl=$('#panel');if(pnl.style.display==='none')return;if(S.tab==='opt'){pnl.style.height='';return}const avail=appH()-$('header').offsetHeight-$('#tabbar').offsetHeight-22;pnl.style.height=Math.round(clamp(SPL,.12,.85)*avail)+'px'}
 (()=>{const h=$('#split');let drag=null;
  h.addEventListener('pointerdown',e=>{try{h.setPointerCapture(e.pointerId)}catch(_){}drag={y:e.clientY,h:$('#panel').offsetHeight,t:Date.now(),moved:false};h.classList.add('drag')});
  h.addEventListener('pointermove',e=>{if(!drag)return;const dy=e.clientY-drag.y;if(Math.abs(dy)>4)drag.moved=true;if(!drag.moved)return;
@@ -4390,7 +4391,7 @@ function syncVis(){const b=$('#tVis');if(b)b.classList.toggle('on',!(VIS.pos&&VI
 setTimeout(syncVis,0);
 /* ---------- tabs ---------- */
 function setTab(t){S.tab=t;viewSave();setTimeout(()=>{try{calWarn()}catch(_){}},0);document.querySelectorAll('#tabbar button').forEach(b=>b.classList.toggle('on',b.dataset.tab===t));
- $('#tools').style.display=t==='chart'?'flex':'none';$('#panel').style.display=t==='chart'?'none':'block';$('#split').style.display=t==='chart'?'none':'flex';applySplit();
+ $('#tools').style.display=t==='chart'?'flex':'none';$('#app').classList.toggle('optFull',t==='opt');$('#panel').style.display=t==='chart'?'none':'block';$('#split').style.display=t==='chart'?'none':'flex';applySplit();
  ['pTrade','pBots','pHeat','pSmart','pOpt'].forEach(id=>$('#'+id).style.display='none');
  if(t==='spot'||t==='fut'){TK.mode=t;$('#pTrade').style.display='block';$('#mTrade').classList.remove('open');tkOpen(true);renderPanel()}
  else if(t==='bots'){$('#pBots').style.display='block';renderBots()}
