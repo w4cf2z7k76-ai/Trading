@@ -312,6 +312,7 @@ html[data-theme=bybit] input[type=range]{accent-color:var(--acc)}html[data-theme
       <label class="row"><input type="checkbox" id="hPin"> Auch im Chart-Tab anzeigen</label>
       <p class="mut" style="font-size:12px;line-height:1.45">Helle Zonen = dort liegen vermutlich viele Liquidationen. Die App nimmt an, dass bei jeder Kerze Trader mit den gewählten Hebeln einsteigen (gewichtet nach Volumen), und berechnet deren Liquidationspreise. Läuft der Kurs durch eine Zone, wird sie gelöscht. Rechts: Profil der aktuell offenen Cluster mit Summenlinie – oben Short-Liquidationen, unten Long-Liquidationen. Große Cluster wirken oft wie Magneten. Mit Live-Kursen rechnet die App mit echtem Binance Open Interest (neu eröffnete Positionen) und dem Long/Short-Verhältnis, sonst mit einem Volumen-Modell. Zum Vergleich: <a href="https://bitcoincounterflow.com/liquidation-heatmap" style="color:var(--blue)">bitcoincounterflow.com</a></p>
     </div>
+    <div id="pOpt" class="psec"><h3>⚖️ Optionen <small class="mut">(Deribit)</small></h3><div id="optOut"></div></div>
   </div>
   <div id="tools"></div>
   <nav id="tabbar">
@@ -321,6 +322,7 @@ html[data-theme=bybit] input[type=range]{accent-color:var(--acc)}html[data-theme
     <button data-tab="bots"><svg viewBox="0 0 24 24"><rect x="5" y="8" width="14" height="11" rx="3"/><path d="M12 4.5V8M9.5 13v.5M14.5 13v.5M10 16.5h4M3 12.5v2M21 12.5v2"/></svg>Bots</button>
     <button data-tab="smart"><svg viewBox="0 0 24 24"><circle cx="6.5" cy="15.5" r="3.5"/><circle cx="17.5" cy="15.5" r="3.5"/><path d="M10 15.5h4M4 13l2.5-7h2.5l1 7M20 13l-2.5-7H15l-1 7"/></svg>Smart</button>
     <button data-tab="heat"><svg viewBox="0 0 24 24"><path d="M12 3c.5 3.5 5 5.5 5 10.5a5 5 0 0 1-10 0c0-2.6 1.6-3.8 2.3-5.6.9 1.2 1.6 1.8 2.7 2.1-.4-2.4-.6-4.6 0-7z"/></svg>Heatmap</button>
+    <button data-tab="opt"><svg viewBox="0 0 24 24"><path d="M12 4v16M7 20h10M4.5 7h15M12 4.5l-7.5 2.5M12 4.5l7.5 2.5M4.5 7 2 13a2.6 2.6 0 0 0 5 0zM19.5 7 17 13a2.6 2.6 0 0 0 5 0z"/></svg>Optionen</button>
   </nav>
 </div>
 
@@ -4193,6 +4195,61 @@ function drawHeat(a,b){const H=heatData();if(!H||b<a)return;const last=S.bars.le
  box([...(H.oi&&roomy?[['≈ '+usd(dn),'#f87171']]:[]),['Longs ↓ '+Math.round((1-sh)*100)+' %','#f87171']],PH-4,true)}
 function heatRange(days){HM.range=days;store('wdesk_hm',HM);const last=S.bars.length-1;const n=days?Math.min(last,Math.round(days*864e5/S.tfms)):last;const pfPx=Math.min(92,PW*.24);
  S.bw=Math.max(.4,(PW-pfPx-8)/(n+1));S.end=last+(pfPx+8)/S.bw;S.yShift=0;S.yZoom=1;if(S.tab==='heat')renderHeat();req()}
+/* ---------- 🎯 Optionen (Deribit, öffentliche Daten): Max Pain, Put/Call, erwartete Schwankung (DVOL), Verfallstermine, Open Interest je Strike ---------- */
+const OPT={cur:null,data:{},sel:null,busy:false,t:0};
+const OPM={JAN:0,FEB:1,MAR:2,APR:3,MAY:4,JUN:5,JUL:6,AUG:7,SEP:8,OCT:9,NOV:10,DEC:11};
+function optParse(n){const m=/^([A-Z]+)-(\d{1,2})([A-Z]{3})(\d{2})-([\d.]+)-([CP])$/.exec(n||'');if(!m||OPM[m[3]]==null)return null;return{exp:Date.UTC(2000+ +m[4],OPM[m[3]],+m[2],8),k:+m[5],c:m[6]==='C'}}
+function optMaxPain(L){const ks=[...new Set(L.map(x=>x.k))].sort((a,b)=>a-b);let best=null,bv=Infinity;for(const X of ks){let v=0;for(const o of L)v+=o.oi*(o.c?Math.max(0,X-o.k):Math.max(0,o.k-X));if(v<bv){bv=v;best=X}}return best}
+async function optLoad(cur,force){const d=OPT.data[cur];if(d&&!force&&Date.now()-d.t<120000)return d;
+ const now=Date.now(),[bk,dv]=await Promise.all([pxJ(`https://www.deribit.com/api/v2/public/get_book_summary_by_currency?currency=${cur}&kind=option`),pxJ(`https://www.deribit.com/api/v2/public/get_volatility_index_data?currency=${cur}&start_timestamp=${now-3*864e5}&end_timestamp=${now}&resolution=3600`).catch(()=>null)]);
+ const R=(bk&&bk.result)||[];if(!R.length)throw new Error('keine Options-Daten erhalten');
+ const L=[];let spot=0,ns=0;for(const r of R){const p=optParse(r.instrument_name);if(!p||!(p.exp>now))continue;const u=+r.underlying_price;if(u>0){spot+=u;ns++}L.push({...p,oi:+r.open_interest||0,vol:+r.volume||0,iv:+r.mark_iv||0,u})}
+ spot=ns?spot/ns:0;const dvd=dv&&dv.result&&dv.result.data||[],dvol=dvd.length?+dvd[dvd.length-1][4]:null,dv24=dvd.length>24?+dvd[dvd.length-25][4]:null;
+ const E={};L.forEach(o=>(E[o.exp]=E[o.exp]||[]).push(o));
+ const ex=Object.keys(E).map(Number).sort((a,b)=>a-b).map(t=>{const A=E[t],oc=A.filter(o=>o.c).reduce((s,o)=>s+o.oi,0),op=A.filter(o=>!o.c).reduce((s,o)=>s+o.oi,0),u=A.find(o=>o.u>0),S0=u?u.u:spot;
+  const atm=A.filter(o=>o.iv>0).sort((a,b)=>Math.abs(a.k-S0)-Math.abs(b.k-S0))[0];return{t,A,oc,op,oi:oc+op,pc:oc?op/oc:null,mp:optMaxPain(A),iv:atm?atm.iv:null,S0}});
+ const oc=L.filter(o=>o.c).reduce((s,o)=>s+o.oi,0),op=L.filter(o=>!o.c).reduce((s,o)=>s+o.oi,0),vc=L.filter(o=>o.c).reduce((s,o)=>s+o.vol,0),vp=L.filter(o=>!o.c).reduce((s,o)=>s+o.vol,0);
+ return OPT.data[cur]={t:Date.now(),spot,dvol,dv24,ex,oc,op,vc,vp}}
+function optDays(t){const d=(t-Date.now())/864e5;return d<1?Math.max(0,Math.round(d*24))+' Std.':Math.round(d)+' T'}
+async function renderOpt(force){const el=$('#optOut');if(!el)return;if(!OPT.cur)OPT.cur=/^ETH/.test(S.sym)&&!S.custom?'ETH':'BTC';const cur=OPT.cur;
+ const head=`<div class="row" style="flex-wrap:wrap;align-items:center"><div class="seg" id="optCur">${['BTC','ETH'].map(c=>`<button data-oc="${c}" class="${c===cur?'on':''}">${c}</button>`).join('')}</div><button id="optRf">↻ Neu laden</button></div>`;
+ if(!OPT.data[cur]||force||Date.now()-OPT.data[cur].t>120000){el.innerHTML=head+'<div class="mut" style="margin:8px 0">Lade Options-Daten von Deribit …</div>';optBind(el);
+  try{await optLoad(cur,force)}catch(e){el.innerHTML=head+`<div class="warn" style="margin:8px 0">Options-Daten nicht ladbar (${e.message}). Bitte später erneut versuchen.</div>`;optBind(el);return}if(OPT.cur!==cur)return}
+ const D=OPT.data[cur],sp=D.spot,usd=v=>'$'+fmtBig(v*sp),f0=v=>v==null?'–':Math.round(v).toLocaleString('de-DE'),fk=v=>v==null?'–':(+v).toLocaleString('de-DE',{maximumFractionDigits:2}),pcT=v=>v==null?'–':ff(v.toFixed(2));
+ const pcAll=D.oc?D.op/D.oc:null,pcVol=D.vc?D.vp/D.vc:null,iv=D.dvol,ivTxt=iv==null?'–':ff(iv.toFixed(1))+' %'+(D.dv24!=null?` <span class="mut">(${iv>=D.dv24?'+':''}${ff((iv-D.dv24).toFixed(1))} in 24 Std.)</span>`:'');
+ const mv=(d)=>iv?sp*iv/100*Math.sqrt(d/365):null,row=(l,v)=>`<tr><td>${l}</td><td style="text-align:right">${v}</td></tr>`;
+ const big=D.ex.filter(e=>e.t-Date.now()<45*864e5).reduce((b,e)=>!b||e.oi>b.oi?e:b,null)||D.ex[0];if(!OPT.sel||!D.ex.some(e=>e.t===OPT.sel))OPT.sel=big&&big.t;
+ const pcMean=v=>v==null?'':v<.7?' <span class="ok">· mehr Calls (bullisch)</span>':v>1?' <span class="bad">· mehr Puts (vorsichtig)</span>':' <span class="mut">· ausgeglichen</span>';
+ let h=head+`<div class="card"><h4><span>📊 ${cur} – Überblick</span></h4><table style="width:100%;font-size:13px">
+  ${row('Kurs (Deribit-Index)',fmt(sp))}
+  ${row('Erwartete Schwankung (DVOL, pro Jahr)',ivTxt)}
+  ${row('Put/Call · offene Optionen',pcT(pcAll)+pcMean(pcAll))}
+  ${row('Put/Call · Volumen 24 Std.',pcT(pcVol)+pcMean(pcVol))}
+  ${row('Offene Optionen gesamt',f0(D.oc+D.op)+' '+cur+' <span class="mut">≈ '+usd(D.oc+D.op)+'</span>')}</table></div>`;
+ if(iv)h+=`<div class="card"><h4><span>📏 Erwartete Spanne (aus DVOL)</span></h4><div class="mut" style="font-size:12px;margin-bottom:4px">So weit bewegt sich der Kurs laut Options-Markt mit etwa 68 % Wahrscheinlichkeit.</div><table style="width:100%;font-size:13px">${[['1 Tag',1],['1 Woche',7],['30 Tage',30]].map(([l,d])=>{const m=mv(d);return row(l,`± ${fmt(m)} <span class="mut">(${ff((m/sp*100).toFixed(1))} %)</span> · ${fmt(sp-m)} – ${fmt(sp+m)}`)}).join('')}</table></div>`;
+ h+=`<div class="card"><h4><span>📅 Verfallstermine</span></h4><div class="mut" style="font-size:12px;margin-bottom:4px">Verfall immer 9:00 Uhr (8:00 UTC). Antippen zeigt die Verteilung je Strike.</div><table style="width:100%;font-size:12.5px"><tr class="mut"><td>Datum</td><td style="text-align:right">Offen</td><td style="text-align:right">Max Pain</td><td style="text-align:right">P/C</td></tr>
+  ${D.ex.slice(0,10).map(e=>{const isBig=big&&e.t===big.t,dt=new Date(e.t).toLocaleDateString('de-DE',{day:'2-digit',month:'2-digit',year:'2-digit'});return`<tr data-oe="${e.t}" style="cursor:pointer;${e.t===OPT.sel?'background:rgba(247,166,0,.12);':''}${isBig?'font-weight:700':''}"><td>${isBig?'⭐ ':''}${dt} <span class="mut">${optDays(e.t)}</span></td><td style="text-align:right">${usd(e.oi)}</td><td style="text-align:right">${fk(e.mp)} <span class="${e.mp>sp?'ok':'bad'}">${e.mp>sp?'▲':'▼'}</span></td><td style="text-align:right">${pcT(e.pc)}</td></tr>`}).join('')}</table><div class="mut" style="font-size:11px;margin-top:4px">⭐ = größter Verfall in den nächsten 45 Tagen · ▲/▼ = Max Pain liegt über/unter dem aktuellen Kurs.</div></div>`;
+ const E=D.ex.find(e=>e.t===OPT.sel);
+ if(E){const ks={};E.A.forEach(o=>{const z=ks[o.k]||(ks[o.k]={k:o.k,c:0,p:0});o.c?z.c+=o.oi:z.p+=o.oi});const K=Object.values(ks).sort((a,b)=>a.k-b.k);
+  const cw=K.filter(x=>x.k>=sp).reduce((b,x)=>!b||x.c>b.c?x:b,null),pw=K.filter(x=>x.k<=sp).reduce((b,x)=>!b||x.p>b.p?x:b,null);
+  h+=`<div class="card"><h4><span>🧱 ${new Date(E.t).toLocaleDateString('de-DE',{day:'2-digit',month:'2-digit',year:'numeric'})} · Offene Optionen je Strike</span></h4>
+  <table style="width:100%;font-size:13px">${row('Max Pain',`<b>${fk(E.mp)}</b> <span class="mut">(${ff(((E.mp/sp-1)*100).toFixed(1))} % vom Kurs)</span>`)}${row('Call-Wand (Widerstand)',cw?`<b class="ok">${fk(cw.k)}</b> <span class="mut">${f0(cw.c)} ${cur}</span>`:'–')}${row('Put-Wand (Unterstützung)',pw?`<b class="bad">${fk(pw.k)}</b> <span class="mut">${f0(pw.p)} ${cur}</span>`:'–')}${row('Put/Call',pcT(E.pc)+pcMean(E.pc))}${E.iv?row('IV am Geld',ff(E.iv.toFixed(1))+' %'):''}</table>
+  <canvas id="optCv" style="width:100%;height:300px;display:block;margin-top:6px;position:static"></canvas><div class="mut" style="font-size:11px">Grün = Calls, rot = Puts (in ${cur}) · weiße Linie = Kurs · gelb gestrichelt = Max Pain. Strikes nahe am Kurs (±30 %).</div></div>`;
+  setTimeout(()=>optChart(K,sp,E.mp),0)}
+ h+=`<div class="card mut" style="font-size:12px"><b>So liest du das:</b><br>• <b>Max Pain</b>: Bei diesem Kurs verfallen die meisten Optionen wertlos. In den Tagen vor einem großen Verfall wirkt er oft wie ein Magnet – danach ist der Kurs wieder frei.<br>• <b>Call-/Put-Wand</b>: Strikes mit sehr vielen offenen Optionen bremsen den Kurs häufig (oben Widerstand, unten Unterstützung).<br>• <b>Put/Call</b>: unter 0,7 = viele setzen auf steigende Kurse, über 1 = viele sichern sich gegen Fallen ab. Extreme Werte drehen oft.<br>• <b>DVOL</b>: steigt er stark, erwartet der Markt große Bewegungen.<br>Daten: Deribit (größter Krypto-Options-Markt) · Stand ${new Date(D.t).toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'})}. Kein Anlage-Rat.</div>`;
+ el.innerHTML=h;optBind(el)}
+function optBind(el){el.querySelectorAll('[data-oc]').forEach(b=>b.onclick=()=>{OPT.cur=b.dataset.oc;OPT.sel=null;renderOpt()});const rf=el.querySelector('#optRf');if(rf)rf.onclick=()=>renderOpt(true);
+ el.querySelectorAll('[data-oe]').forEach(r=>r.onclick=()=>{OPT.sel=+r.dataset.oe;renderOpt();setTimeout(()=>{const c=$('#optCv');if(c)c.scrollIntoView({block:'center',behavior:'smooth'})},50)})}
+function optChart(K,sp,mp){const cv=$('#optCv');if(!cv)return;const W=cv.clientWidth||340,Hh=300;cv.width=W*2;cv.height=Hh*2;const g=cv.getContext('2d');g.scale(2,2);
+ const V=K.filter(x=>x.k>=sp*.7&&x.k<=sp*1.3&&(x.c+x.p)>0);if(!V.length)return;const mx=Math.max(...V.map(x=>Math.max(x.c,x.p)))||1,lo=V[0].k,hi=V[V.length-1].k,pad=(hi-lo)*.04||1;
+ const Y=k=>8+(1-(k-lo+pad)/(hi-lo+2*pad))*(Hh-16),mid=W/2,bh=Math.max(2,Math.min(10,(Hh-16)/V.length*.7)),sc=(mid-46)/mx;
+ g.fillStyle='rgba(255,255,255,.06)';g.fillRect(mid-.5,0,1,Hh);
+ V.forEach(x=>{const y=Y(x.k);g.fillStyle='#26a69a';g.fillRect(mid,y-bh/2,x.c*sc,bh);g.fillStyle='#ef5350';g.fillRect(mid-x.p*sc,y-bh/2,x.p*sc,bh)});
+ g.font='10px sans-serif';g.fillStyle='#8b949e';const st=Math.ceil(V.length/14);V.forEach((x,i)=>{if(i%st)return;g.fillText(fmtK(x.k),2,Y(x.k)+3)});
+ const hl=(p,col,dash,lab,lx)=>{if(p<lo-pad||p>hi+pad)return;const y=Y(p);g.strokeStyle=col;g.setLineDash(dash||[]);g.beginPath();g.moveTo(40,y);g.lineTo(W,y);g.stroke();g.setLineDash([]);g.fillStyle=col;g.fillText(lab,lx,y+(lx<W/2?11:-3))};
+ hl(sp,'#e6edf3',null,'Kurs '+fmtK(sp),44);if(mp)hl(mp,'#f7a600',[5,3],'Max Pain '+fmtK(mp),W-86);
+ g.fillStyle='#ef5350';g.fillText('Puts',mid-40,10);g.fillStyle='#26a69a';g.fillText('Calls',mid+8,10)}
+function fmtBig(v){const a=Math.abs(v);return a>=1e9?ff((v/1e9).toFixed(2))+' Mrd.':a>=1e6?ff((v/1e6).toFixed(1))+' Mio.':Math.round(v).toLocaleString('de-DE')}
 function renderHeat(){$('#hLev').innerHTML=[5,10,25,50,100].map(v=>`<button data-l="${v}" class="${HM.levs.includes(v)?'on':''}">${v}×</button>`).join('');
  $('#hLev').querySelectorAll('button').forEach(b=>b.onclick=()=>{const v=+b.dataset.l;HM.levs=HM.levs.includes(v)?HM.levs.filter(x=>x!==v):[...HM.levs,v].sort((a,b)=>a-b);if(!HM.levs.length)HM.levs=[v];store('wdesk_hm',HM);renderHeat();req()});
  $('#hGain').innerHTML=[[1,'Niedrig'],[.6,'Mittel'],[.3,'Hoch']].map(([v,l])=>`<button data-g="${v}" class="${v===HM.gain?'on':''}">${l}</button>`).join('');
@@ -4321,10 +4378,11 @@ setTimeout(syncVis,0);
 /* ---------- tabs ---------- */
 function setTab(t){S.tab=t;viewSave();setTimeout(()=>{try{calWarn()}catch(_){}},0);document.querySelectorAll('#tabbar button').forEach(b=>b.classList.toggle('on',b.dataset.tab===t));
  $('#tools').style.display=t==='chart'?'flex':'none';$('#panel').style.display=t==='chart'?'none':'block';$('#split').style.display=t==='chart'?'none':'flex';applySplit();
- ['pTrade','pBots','pHeat','pSmart'].forEach(id=>$('#'+id).style.display='none');
+ ['pTrade','pBots','pHeat','pSmart','pOpt'].forEach(id=>$('#'+id).style.display='none');
  if(t==='spot'||t==='fut'){TK.mode=t;$('#pTrade').style.display='block';$('#mTrade').classList.remove('open');tkOpen(true);renderPanel()}
  else if(t==='bots'){$('#pBots').style.display='block';renderBots()}
  else if(t==='smart'){$('#pSmart').style.display='block';renderSmart();smPoll()}
+ else if(t==='opt'){$('#pOpt').style.display='block';renderOpt()}
  else if(t==='heat'){$('#pHeat').style.display='block';renderHeat();requestAnimationFrame(()=>heatRange(HM.range??30))}
  else tkPlace();
  $('#panel').scrollTop=0;req()}
