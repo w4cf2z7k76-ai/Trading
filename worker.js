@@ -12,7 +12,7 @@
 //   ANTHROPIC_API_KEY  (Secret)  für die Claude-Analyse in der App (console.anthropic.com)
 //   ALLOWED_ORIGIN     (Text)    https://w4cf2z7k76-ai.github.io
 
-const VERSION = '4.15';
+const VERSION = '4.16';
 const LTF = { '15m': '5m', '1h': '15m', '4h': '1h', '1D': '4h' }; // feiner Einstieg: kleinere Zeiteinheit
 const HOSTS = { demo: 'https://api-demo.bybit.com', live: 'https://api.bybit.com' };
 const RECV = '10000';
@@ -862,7 +862,7 @@ async function bxBook(env, bx, p, now, ev) {
   const nT = L.filter(onTP).length, rest = L.length - nT, beSL = p.sl != null && p.dir * (p.sl - p.entry) >= -1.5 * (p.tick || 0);
   const stopWhy = p.slMoved ? 'Nachzieh-Stop' : beSL ? 'Einstand' : 'Stop';
   const why = (p.closing || (L.length && !rest ? (nT >= tpP.length && tpP.length > 1 ? 'Ziele erreicht' : 'Ziel erreicht') : nT || (p.hits || 0) ? 'Ziel 1 + ' + stopWhy : stopWhy)) + (est ? ' (geschätzt)' : '');
-  const h = { est: est || undefined, code: p.code, r$: p.risk$ || null, id: p.id, bot: p.kind === 'hand' ? null : p.bot, hand: p.kind === 'hand', mode: 'fut', label: p.label, sym: p.sym, dir: p.dir, entry: p.entry, exit, qty: p.qty0b, pnl, R: p.risk$ ? pnl / p.risk$ : null, why, tf: p.btf || null, wave: p.wave || null, strat: p.strat || null, t0: p.t0, t1: now, ex: 'bybit', lev: p.levB };
+  const h = { est: est || undefined, code: p.code, r$: p.risk$ || null, id: p.id, bot: p.kind === 'hand' ? null : p.bot, hand: p.kind === 'hand', mode: 'fut', label: p.label, sym: p.sym, dir: p.dir, entry: p.entry, exit, qty: p.qty0b, pnl, R: p.risk$ ? pnl / p.risk$ : null, why, tf: p.btf || null, wave: p.wave || null, strat: p.strat || null, flt: p.flt || undefined, t0: p.t0, t1: now, ex: 'bybit', lev: p.levB };
   bx.hist.unshift(h); if (bx.hist.length > 100) bx.hist.length = 100;
   bx.booked = [...L.map(x => x.orderId + ':' + x.createdTime), ...(bx.booked || [])].slice(0, 200); // nie doppelt buchen
   if (p.kind !== 'hand') { const s = bx.bots[p.bot] || (bx.bots[p.bot] = {}); s.trades = (s.trades || 0) + 1; s.pnl = (s.pnl || 0) + pnl; if (h.R != null && isFinite(h.R)) s.rs = [...(s.rs || []), { R: h.R, t1: now, tf: p.btf || null, wave: p.wave || null }].slice(-300); }
@@ -1183,7 +1183,8 @@ async function bxRun(env, opt = {}) {
   const now = opt.now || Date.now(), t0run = Date.now();
   const { bx, cfg } = await bxLoad(KV);
   const run = Object.values(cfg.bots).filter(b => b.state === 'run' && b.type === 'elliott');
-  if (!run.length && !bx.pos.length && !bx.hist.some(e => e.mode === 'spot' && !e.fix && e.entry > 0 && e.qty > 0 && e.pnl < -0.5 * e.entry * e.qty)) return { skip: 'nobots' };
+  const mpc = env.__live ? {} : ((await KV.get('mpcfg', 'json')) || {}), mpOn = Object.values(mpc).some(c => c && c.on);
+  if (!run.length && !mpOn && !bx.pos.length && !bx.hist.some(e => e.mode === 'spot' && !e.fix && e.entry > 0 && e.qty > 0 && e.pnl < -0.5 * e.entry * e.qty)) return { skip: 'nobots' };
   // flüchtige Werte (letzter Kurs, nachgezogener Stop – den kennt Bybit selbst) lösen kein Speichern aus
   const sig = () => JSON.stringify(bx, (k, v) => (k === 'lastPx' || k === 'sl' || k === 'w') ? undefined : v);
   const before = sig(), ev = [], res = { pos: [], ent: [] };
@@ -1238,8 +1239,9 @@ async function bxRun(env, opt = {}) {
         else { if (now - p.t0 > 3 * 60e3) { bx.pos = bx.pos.filter(q => q !== p); log(`${p.label}: Einstieg wurde bei Bybit nicht ausgeführt`); } continue; }
       }
       if (sz <= 0) { p.gone = p.gone || now; if (await bxBook(env, bx, p, now, ev)) { try { await bxCall(env, 'POST', '/v5/order/cancel-all', { category: 'linear', symbol: p.code }); } catch (_) {} } continue; }
-      const kill = !hand && cfg.kill && cfg.kill > p.t0;
-      if ((!hand && (!c || c.state !== 'run')) || kill || p.close) { await bxClose(env, p, x, p.close || (kill ? 'Not-Aus' : 'Bot gestoppt')); continue; }
+      const kill = !hand && cfg.kill && cfg.kill > p.t0, mpP = p.strat === 'mp';
+      if (mpP && !p.close && p.texp && now >= p.texp - 15 * 60e3) p.close = 'Verfall';
+      if ((!hand && (mpP ? !(mpc[p.mpCur] && mpc[p.mpCur].on) : (!c || c.state !== 'run'))) || kill || p.close) { await bxClose(env, p, x, p.close || (kill ? 'Not-Aus' : 'Bot gestoppt')); continue; }
       const m = await bxManage(env, p, x, now, pref);
       if (m === 'be') { p.hitsSeen = p.hits; ev.push({ title: `🟠 Bybit Demo: ${p.label}`, body: `Ziel 1 erreicht · Stop auf Einstand ${deNum(p.sl)}`, sym: p.sym }); }
       else if (hand && (p.hits || 0) > (p.hitsSeen || 0)) { p.hitsSeen = p.hits; ev.push({ title: `🟠 Bybit Demo: ${p.label} Ziel ${p.hits} erreicht`, body: `Rest ${deNum(sz)} Stk. läuft weiter`, sym: p.sym }); }
@@ -1298,6 +1300,7 @@ async function bxRun(env, opt = {}) {
           if (pc > cfg.rmax) { if (st) st.last = tg + ` – übersprungen (Gesamtrisiko ${String(+pc.toFixed(1)).replace('.', ',')} % > ${String(cfg.rmax).replace('.', ',')} %)`; continue; } }
         try {
           const errs = await bxOpen(env, np, code, now); bx.pos.push(np); res.ent.push(y);
+          if (!env.__live) { try { const f = await fltEval(env, y, code, np.dir, np.entry); if (f) np.flt = f; } catch (_) {} }
           if (st) st.last = `${tg} eröffnet @ ${deNum(np.entry)} (Bybit)`;
           ev.push({ title: `🟠 Bybit Demo: ${np.label} ${np.dir > 0 ? 'Long' : 'Short'} eröffnet`, body: `@ ${deNum(np.entry)} · ${np.qty0b} Stk. · Hebel ${np.levB}× · Stop ${deNum(np.sl)}${np.tps.length ? ' · Ziel ' + deNum(np.tps[0].p) : ''}`, sym: y });
           errs.forEach(m => log(`${np.label}: ${m}`));
@@ -1309,6 +1312,7 @@ async function bxRun(env, opt = {}) {
       }
     } catch (e) { log(`${y}: ${e.message}`); }
   }
+  if (mpOn && !cfg.lock && !dlb) { try { await mpRun(env, bx, cfg, mpc, equity, now, ev, log, bpos); } catch (e) { log('Max-Pain-Bot: ' + e.message); } }
   // Positionen, die gerade geschlossen werden sollen (Signalwechsel), sofort schließen
   for (const p of bx.pos.filter(p => p.close && !p.closing)) { try { await bxClose(env, p, bpos[p.code], p.close); } catch (e) { log(`${p.label}: Schließen fehlgeschlagen – ${e.message}`); } }
   res.ms = Date.now() - t0run; res.events = ev.map(e => e.title + ' · ' + e.body);
@@ -1318,6 +1322,83 @@ async function bxRun(env, opt = {}) {
   return res;
 }
 
+// ================= ⚖️ Optionen + Positionierung: stündliche Schnappschüsse, Max-Pain-Bot, Schatten-Filter =================
+const OPMON = { JAN: 0, FEB: 1, MAR: 2, APR: 3, MAY: 4, JUN: 5, JUL: 6, AUG: 7, SEP: 8, OCT: 9, NOV: 10, DEC: 11 };
+async function oJ(u) { const r = await fetch(u, { headers: { 'Accept': 'application/json', 'User-Agent': 'wellen-desk' } }); if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }
+// offene Optionen von Deribit, Bybit und OKX (Binance braucht je Verfall eine Abfrage – im Server ausgelassen)
+async function oLoad(cur, now) {
+  const L = [], src = {}; let dvol = null, spot = 0;
+  const add = (n, exp, k, c, oi, u) => { if (!(exp > now) || !(oi > 0)) return; L.push({ exp, k, c, oi }); src[n] = (src[n] || 0) + oi; if (u > 0 && !spot) spot = u; };
+  await Promise.all([
+    oJ(`https://www.deribit.com/api/v2/public/get_book_summary_by_currency?currency=${cur}&kind=option`).then(j => (j.result || []).forEach(r => { const m = /^([A-Z]+)-(\d{1,2})([A-Z]{3})(\d{2})-([\d.]+)-([CP])$/.exec(r.instrument_name || ''); if (m && OPMON[m[3]] != null) add('Deribit', Date.UTC(2000 + +m[4], OPMON[m[3]], +m[2], 8), +m[5], m[6] === 'C', +r.open_interest || 0, +r.underlying_price || 0); })).catch(() => null),
+    oJ(`https://www.deribit.com/api/v2/public/get_volatility_index_data?currency=${cur}&start_timestamp=${now - 864e5}&end_timestamp=${now}&resolution=3600`).then(j => { const d = (j.result && j.result.data) || []; if (d.length) dvol = +d[d.length - 1][4]; }).catch(() => null),
+    oJ(`https://api.bybit.com/v5/market/tickers?category=option&baseCoin=${cur}`).then(j => ((j.result && j.result.list) || []).forEach(r => { const m = /^([A-Z]+)-(\d{1,2})([A-Z]{3})(\d{2})-([\d.]+)-([CP])(?:-[A-Z]+)?$/.exec(r.symbol || ''); if (m && OPMON[m[3]] != null) add('Bybit', Date.UTC(2000 + +m[4], OPMON[m[3]], +m[2], 8), +m[5], m[6] === 'C', +r.openInterest || 0, +r.underlyingPrice || 0); })).catch(() => null),
+    oJ(`https://www.okx.com/api/v5/public/open-interest?instType=OPTION&instFamily=${cur}-USD`).then(j => (j.data || []).forEach(x => { const m = /^([A-Z]+)-USD-(\d{2})(\d{2})(\d{2})-([\d.]+)-([CP])$/.exec(x.instId || ''); if (m) add('OKX', Date.UTC(2000 + +m[2], +m[3] - 1, +m[4], 8), +m[5], m[6] === 'C', +x.oiCcy || 0, 0); })).catch(() => null)
+  ]);
+  return { L, src, dvol, spot };
+}
+function oMaxPain(A) { const ks = [...new Set(A.map(x => x.k))].sort((a, b) => a - b); let best = null, bv = Infinity; for (const X of ks) { let v = 0; for (const o of A) v += o.oi * (o.c ? Math.max(0, X - o.k) : Math.max(0, o.k - X)); if (v < bv) { bv = v; best = X; } } return best; }
+function oWalls(A, px) { const K = {}; A.forEach(o => { const z = K[o.k] || (K[o.k] = { k: o.k, c: 0, p: 0 }); o.c ? z.c += o.oi : z.p += o.oi; }); const V = Object.values(K); const cw = V.filter(x => x.k >= px).reduce((b, x) => !b || x.c > b.c ? x : b, null), pw = V.filter(x => x.k <= px).reduce((b, x) => !b || x.p > b.p ? x : b, null); return { cw: cw ? cw.k : null, pw: pw ? pw.k : null }; }
+// Top-Trader & Masse (Binance Futures, öffentlich) + Bybit Long/Short aller Nutzer
+async function oPosi(sym) {
+  const B = 'https://fapi.binance.com/futures/data/', q = `?symbol=${sym}&period=1h&limit=1`, last = j => Array.isArray(j) && j.length ? j[j.length - 1] : null;
+  const [tp, ta, gl, tk, by] = await Promise.all([oJ(B + 'topLongShortPositionRatio' + q).catch(() => null), oJ(B + 'topLongShortAccountRatio' + q).catch(() => null), oJ(B + 'globalLongShortAccountRatio' + q).catch(() => null), oJ(B + 'takerlongshortRatio' + q).catch(() => null), oJ(`https://api.bybit.com/v5/market/account-ratio?category=linear&symbol=${sym}&period=1h&limit=1`).catch(() => null)]);
+  const f = x => x && isFinite(+x) ? +(+x).toFixed(3) : null, a = last(tp), b = last(ta), c = last(gl), d = last(tk), e = by && by.result && by.result.list && by.result.list[0];
+  return { tp: f(a && a.longShortRatio), tpl: f(a && a.longAccount), ta: f(b && b.longShortRatio), gl: f(c && c.longShortRatio), gll: f(c && c.longAccount), tk: f(d && d.buySellRatio), by: f(e && e.buyRatio) };
+}
+// ein Schnappschuss je Währung und Stunde (BTC und ETH abwechselnd, damit ein Lauf wenige Abrufe braucht)
+async function optRun(env) {
+  const KV = env.WDESK; if (!KV) return; const now = Date.now(), T = (await KV.get('osnapT', 'json')) || {};
+  const cur = ['BTC', 'ETH'].find(c => !T[c] || now - T[c] >= 3540e3); if (!cur) return;
+  T[cur] = now; await KV.put('osnapT', JSON.stringify(T));
+  const { L, src, dvol, spot } = await oLoad(cur, now), P = await oPosi(cur + 'USDT');
+  const tot = L.reduce((s, o) => s + o.oi, 0); let snap = { t: now, cur, px: spot || null, dvol, P };
+  if (L.length && spot) {
+    const E = {}; L.forEach(o => (E[o.exp] = E[o.exp] || []).push(o));
+    const ex = Object.keys(E).map(Number).sort((a, b) => a - b).map(t => { const A = E[t], oc = A.filter(o => o.c).reduce((s, o) => s + o.oi, 0), op = A.reduce((s, o) => s + o.oi, 0) - oc; return { t, A, oi: oc + op, pc: oc ? +(op / oc).toFixed(3) : null }; });
+    const big = ex.filter(e => e.t - now < 45 * 864e5).reduce((b, e) => !b || e.oi > b.oi ? e : b, null), near = ex[0], A30 = L.filter(o => o.exp - now < 30 * 864e5), W = oWalls(A30, spot);
+    const oc = L.filter(o => o.c).reduce((s, o) => s + o.oi, 0);
+    snap = { ...snap, oi: Math.round(tot), pc: oc ? +((tot - oc) / oc).toFixed(3) : null, src: Object.fromEntries(Object.entries(src).map(([k, v]) => [k, Math.round(v / tot * 100)])), cw: W.cw, pw: W.pw,
+      big: big ? { t: big.t, mp: oMaxPain(big.A), oi: Math.round(big.oi), pc: big.pc, ...oWalls(big.A, spot) } : null, near: near ? { t: near.t, mp: oMaxPain(near.A), oi: Math.round(near.oi) } : null };
+  }
+  const k = 'osnap:' + cur, arr = (await KV.get(k, 'json')) || []; arr.push(snap); if (arr.length > 2200) arr.splice(0, arr.length - 2200); await KV.put(k, JSON.stringify(arr));
+}
+// Schatten-Filter: hätte der Options- bzw. Top-Trader-Filter diesen Elliott-Trade verhindert? (wird nur notiert, blockiert nichts)
+async function fltEval(env, sym, code, dir, px) {
+  const out = {}; const cur = /^(BTC|ETH)\//.exec(sym || '');
+  if (cur) { try { const arr = (await env.WDESK.get('osnap:' + cur[1], 'json')) || [], s = arr[arr.length - 1];
+    if (s && Date.now() - s.t < 3 * 36e5 && s.cw != null && s.pw != null) { const blk = dir > 0 ? s.cw > px && (s.cw - px) / px < .015 : s.pw < px && (px - s.pw) / px < .015; out.o = blk ? 'block' : 'ok'; out.ow = dir > 0 ? s.cw : s.pw; } } catch (_) {} }
+  try { const j = await oJ(`https://fapi.binance.com/futures/data/topLongShortPositionRatio?symbol=${code}&period=1h&limit=1`), r = Array.isArray(j) && j.length ? +j[j.length - 1].longShortRatio : null;
+    if (r != null && isFinite(r)) { out.tr = +r.toFixed(3); out.t = (dir > 0 ? r < .8 : r > 1.25) ? 'block' : 'ok'; } } catch (_) {}
+  return Object.keys(out).length ? out : null;
+}
+// 🧲 Max-Pain-Bot (nur Bybit Demo): in den letzten 3 Tagen vor dem größten Verfall Richtung Max Pain, Ausstieg spätestens 15 Min. vor Verfall
+async function mpRun(env, bx, cfg, mpc, equity, now, ev, log, bpos) {
+  for (const cur of ['BTC', 'ETH']) {
+    const c = mpc[cur]; if (!c || !c.on) continue; const id = 'mp-' + cur, s = bx.bots[id] || (bx.bots[id] = {}), setL = t => { if (s.last !== t) s.last = t; };
+    if (bx.pos.some(p => p.strat === 'mp' && p.mpCur === cur)) { setL('Position läuft'); continue; }
+    const arr = (await env.WDESK.get('osnap:' + cur, 'json')) || [], sn = arr[arr.length - 1];
+    if (!sn || !sn.big || now - sn.t > 3 * 36e5) { setL('wartet auf Options-Daten (Schnappschuss stündlich)'); continue; }
+    const E = sn.big, w0 = E.t - 72 * 36e5, w1 = E.t - 2 * 36e5, dt = x => new Date(x).toLocaleString('de-DE', { timeZone: 'Europe/Berlin', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+    if (now < w0) { setL(`wartet auf Fenster: größter Verfall ${dt(E.t)} · handelt ab ${dt(w0)}`); continue; }
+    if (now >= w1) { setL(`Fenster vorbei (Verfall ${dt(E.t)})`); continue; }
+    if (s.mpE === E.t) { setL(`schon gehandelt für Verfall ${dt(E.t)}`); continue; }
+    const code = cur + 'USDT'; let px = 0; try { const k = await klines(code, '1m', 2, 'bybit'); if (!k.err) px = k.bars[k.bars.length - 1].c; } catch (_) {}
+    if (!(px > 0) || !(E.mp > 0)) continue;
+    const sd = px * ((sn.dvol || 50) / 100) * Math.sqrt(1 / 365), gap = E.mp - px, d = Math.sign(gap), need = Math.max(.015 * px, .75 * sd);
+    if (Math.abs(gap) < need) { setL(`im Fenster · Kurs ${(Math.abs(gap) / px * 100).toFixed(1).replace('.', ',')} % von Max Pain ${deNum(E.mp)} – zu nah (mind. ${(need / px * 100).toFixed(1).replace('.', ',')} %)`); continue; }
+    let sl = d < 0 ? (E.cw > px && E.cw - px < 1.5 * sd ? E.cw * 1.002 : px + sd) : (E.pw < px && px - E.pw < 1.5 * sd ? E.pw * .998 : px - sd);
+    if (Math.abs(px - sl) < .4 * sd) sl = px - d * .4 * sd;
+    const risk = Math.abs(px - sl); if (Math.abs(gap) < risk) { setL(`im Fenster · Max Pain ${deNum(E.mp)} näher als der Stop – kein Trade`); continue; }
+    const r$ = equity * (+c.risk || .5) / 100, qty = r$ / risk, lev = Math.max(1, Math.min(+c.lev || 5, Math.floor(.9 / (risk / px + .006))));
+    const np = { id: Math.max(Date.now(), ...bx.pos.map(p => +p.id || 0)) + 1, key: 'binance:' + cur + '/USDT', sym: cur + '/USDT', label: cur + '/USDT 🧲Max-Pain', mode: 'fut', lev, dir: d, entry: px, qty, qty0: qty, sl, sl0: sl, tps: [{ p: px + d * Math.abs(gap) / 2, pct: 50, hit: false }, { p: E.mp, pct: 50, hit: false }], be: true, trail: 0, t0: now, risk$: r$, bot: id, btf: 'Verfall', strat: 'mp', mpCur: cur, texp: E.t };
+    if (bpos[code] || bx.pos.some(p => p.code === code && p.mode !== 'spot' && !p.close)) { setL('übersprungen: schon eine Position auf ' + code); continue; }
+    if (bx.pos.filter(p => !p.close && !p.gone && p.mode !== 'spot').length >= BX_POS_MAX) { setL(`übersprungen (max. ${BX_POS_MAX} Bybit-Positionen)`); continue; }
+    try { const errs = await bxOpen(env, np, code, now); bx.pos.push(np); s.mpE = E.t; setL(`${d > 0 ? 'Long' : 'Short'} eröffnet @ ${deNum(np.entry)} Richtung Max Pain ${deNum(E.mp)}`);
+      ev.push({ title: `🟠 Bybit Demo: ${np.label} ${d > 0 ? 'Long' : 'Short'} eröffnet`, body: `@ ${deNum(np.entry)} · Ziel Max Pain ${deNum(E.mp)} · Stop ${deNum(np.sl)} · Ausstieg spätestens ${dt(E.t - 15 * 60e3)}`, sym: cur + '/USDT' }); errs.forEach(m => log(`${np.label}: ${m}`)); }
+    catch (e) { s.mpE = E.t; setL('Order fehlgeschlagen: ' + e.message); log(`${np.label}: ${e.message}`); }
+  }
+}
 // ================= 🧠 Claude-Analyse =================
 // Die App schickt Kerzen, ihre Auto-Analyse und auf Wunsch ein Chart-Bild; der Server fragt Claude.
 // Der Anthropic-Schlüssel liegt nur hier (Secret ANTHROPIC_API_KEY). Claude handelt nie selbst.
@@ -1480,7 +1561,7 @@ async function repRun(env, opt = {}) {
 }
 
 export default {
-  async scheduled(event, env, ctx) { KENV = env; ctx.waitUntil(Promise.all([watchRun(env).catch(() => null), engRun(env).catch(() => null), bxRun(env).catch(() => null), repRun(env).catch(() => null), eqRun(env).catch(() => null), ...(env.BYBIT_KEY && env.BYBIT_SECRET && env.WDESK ? [bxRun(liveEnv(env)).catch(() => null), eqRun(liveEnv(env)).catch(() => null)] : [])])); },
+  async scheduled(event, env, ctx) { KENV = env; ctx.waitUntil(Promise.all([watchRun(env).catch(() => null), engRun(env).catch(() => null), bxRun(env).catch(() => null), optRun(env).catch(() => null), repRun(env).catch(() => null), eqRun(env).catch(() => null), ...(env.BYBIT_KEY && env.BYBIT_SECRET && env.WDESK ? [bxRun(liveEnv(env)).catch(() => null), eqRun(liveEnv(env)).catch(() => null)] : [])])); },
   async fetch(req, env) {
     KENV = env;
     const h = cors(env, req);
@@ -1504,13 +1585,28 @@ export default {
       // ---- Marktdaten-Weiterleitung (nur öffentliche Daten, feste Liste von Adressen) – Börsen blockieren solche Abrufe direkt aus der Web-App ----
       if (url.pathname === '/px' && req.method === 'GET') {
         let u; try { u = new URL(url.searchParams.get('u') || ''); } catch (_) { return json(h, { error: 'bad', msg: 'Adresse fehlt' }, 400); }
-        const okHost = ['www.okx.com', 'api.gateio.ws', 'fx-api.gateio.ws', 'api.coingecko.com', 'www.deribit.com', 'api.bybit.com', 'eapi.binance.com'];
-        const okPath = u.hostname === 'api.coingecko.com' ? /^\/api\/v3\/(coins\/markets|global)$/.test(u.pathname) : u.hostname === 'www.deribit.com' ? /^\/api\/v2\/public\/(get_book_summary_by_currency|get_volatility_index_data)$/.test(u.pathname) : u.hostname === 'api.bybit.com' ? u.pathname === '/v5/market/tickers' && u.searchParams.get('category') === 'option' : u.hostname === 'eapi.binance.com' ? /^\/eapi\/v1\/(exchangeInfo|openInterest|mark|index)$/.test(u.pathname) : /^\/api\/v[45]\//.test(u.pathname);
+        const okHost = ['www.okx.com', 'api.gateio.ws', 'fx-api.gateio.ws', 'api.coingecko.com', 'www.deribit.com', 'api.bybit.com', 'eapi.binance.com', 'fapi.binance.com'];
+        const okPath = u.hostname === 'api.coingecko.com' ? /^\/api\/v3\/(coins\/markets|global)$/.test(u.pathname) : u.hostname === 'www.deribit.com' ? /^\/api\/v2\/public\/(get_book_summary_by_currency|get_volatility_index_data)$/.test(u.pathname) : u.hostname === 'api.bybit.com' ? (u.pathname === '/v5/market/tickers' && u.searchParams.get('category') === 'option') || u.pathname === '/v5/market/account-ratio' : u.hostname === 'eapi.binance.com' ? /^\/eapi\/v1\/(exchangeInfo|openInterest|mark|index)$/.test(u.pathname) : u.hostname === 'fapi.binance.com' ? /^\/futures\/data\/(topLongShortPositionRatio|topLongShortAccountRatio|globalLongShortAccountRatio|takerlongshortRatio)$/.test(u.pathname) : /^\/api\/v[45]\//.test(u.pathname);
         if (u.protocol !== 'https:' || !okHost.includes(u.hostname) || !okPath) return json(h, { error: 'bad', msg: 'Adresse nicht erlaubt' }, 400);
         const r = await fetch(u.toString(), { headers: { 'Accept': 'application/json', 'User-Agent': 'wellen-desk' }, cf: { cacheTtl: 30 } });
         const t = await r.text();
         if (!r.ok) return json(h, { error: 'up', msg: u.hostname + ' antwortet mit HTTP ' + r.status }, 502);
         return new Response(t, { status: 200, headers: { ...h, 'Content-Type': 'application/json' } });
+      }
+
+      // ---- ⚖️ Options-Verlauf + Max-Pain-Bot ----
+      if (url.pathname === '/opt/snap' && req.method === 'GET') {
+        const KV = env.WDESK; if (!KV) return json(h, { error: 'nokv', msg: 'Speicher (KV) fehlt' }, 400);
+        const cur = url.searchParams.get('cur') === 'ETH' ? 'ETH' : 'BTC', arr = (await KV.get('osnap:' + cur, 'json')) || [], mpc = (await KV.get('mpcfg', 'json')) || {}, bx = (await KV.get('bx', 'json')) || {};
+        const hist = (bx.hist || []).filter(e => e.flt).map(e => ({ t1: e.t1, label: e.label, dir: e.dir, R: e.R, pnl: e.pnl, flt: e.flt })), mph = (bx.hist || []).filter(e => e.strat === 'mp' && e.sym === cur + '/USDT');
+        return json(h, { ok: true, cur, list: arr.slice(-24 * 60), n: arr.length, bot: mpc[cur] || null, st: (bx.bots || {})['mp-' + cur] || null, pos: (bx.pos || []).filter(p => p.strat === 'mp' && p.mpCur === cur).map(p => ({ dir: p.dir, entry: p.entry, sl: p.sl, tps: p.tps.map(t => t.pb || t.p), texp: p.texp, t0: p.t0 })), mph, flt: hist });
+      }
+      if (url.pathname === '/opt/bot' && req.method === 'POST') {
+        const KV = env.WDESK; if (!KV) return json(h, { error: 'nokv', msg: 'Speicher (KV) fehlt' }, 400);
+        if (!(env.BYBIT_DEMO_KEY && env.BYBIT_DEMO_SECRET)) return json(h, { error: 'nokey', msg: 'Bybit-Demo-Schlüssel fehlt im Server' }, 400);
+        const b = await req.json().catch(() => ({})), cur = b.cur === 'ETH' ? 'ETH' : 'BTC', mpc = (await KV.get('mpcfg', 'json')) || {};
+        mpc[cur] = { on: !!b.on, risk: Math.min(1, Math.max(.1, +b.risk || .5)), lev: Math.min(10, Math.max(1, Math.round(+b.lev || 5))), t: Date.now() }; await KV.put('mpcfg', JSON.stringify(mpc));
+        return json(h, { ok: true, bot: mpc[cur] });
       }
 
       // ---- Geräte-Abgleich (Cloudflare KV, Binding-Name WDESK) ----
