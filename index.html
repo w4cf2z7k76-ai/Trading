@@ -41,6 +41,7 @@ html.is-live #wrap{border-color:#ff5c7a!important;box-shadow:0 0 0 1px #ff5c7a i
 .mgrp{border:1px solid var(--line);border-radius:12px;overflow:hidden;margin-bottom:10px;background:var(--card)}
 .mgt{font-size:12px;color:var(--mut);margin:8px 4px 4px;text-transform:uppercase;letter-spacing:.04em}
 #wrap{position:relative;flex:1;min-height:0;overflow:hidden}
+#panel{overflow-x:hidden}#panel button{max-width:100%}
 #app.optFull #wrap{flex:0 0 0;height:0;margin:0;border:none;overflow:hidden}#app.optFull #split{display:none!important}#app.optFull #panel{flex:1 1 auto;height:auto;min-height:0}#app.optFull header,#app.optFull #calBar{display:none!important}#app.optFull #tabbar{flex-shrink:0}#app.optFull #pOpt h3{margin-top:4px}#app.optFull #toast{position:fixed;bottom:calc(110px + env(safe-area-inset-bottom))}
 canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
 #hint{position:absolute;top:8px;left:50%;transform:translateX(-50%);background:var(--solid);border:1px solid var(--acc);border-radius:10px;padding:6px 8px;display:none;gap:6px;align-items:center;font-size:13px;z-index:3;width:max-content;max-width:94%}
@@ -268,7 +269,7 @@ html[data-theme=bybit] input[type=range]{accent-color:var(--acc)}html[data-theme
         <div class="mut" id="eTfNote" style="font-size:11px"></div>
         <div class="row" style="flex-wrap:wrap">Wellen-Größe <span class="chips" id="eDev" style="margin:0"></span></div>
         <div class="row">Handeln <span class="chips" id="eWaves" style="margin:0"></span></div>
-         <div class="row" style="margin:4px 0"><button id="eRec" style="font-size:12px">✨ Empfohlen (Test 6 Monate): 1h + 4h · alle Wellen · feiner Einstieg · USDT.D</button></div>
+         <div class="row" style="margin:4px 0"><button id="eRec" style="font-size:12px;white-space:normal;text-align:left;max-width:100%">✨ Empfohlen (Test 6 Monate): 1h + 4h · alle Wellen · feiner Einstieg · USDT.D</button></div>
          <label class="row" style="margin:2px 0"><input type="checkbox" id="eWtfOn"> Wellen je Zeiteinheit getrennt</label><div id="eWtf"></div>
          <label class="row" style="margin:2px 0"><input type="checkbox" id="eFine"> 🎯 Feiner Einstieg: erst bei Bestätigung auf der kleineren Zeiteinheit (1h→15m, 4h→1h)</label>
         <div class="row">Richtung <span class="chips" id="eDir" style="margin:0"></span></div>
