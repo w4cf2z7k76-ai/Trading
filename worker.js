@@ -12,7 +12,7 @@
 //   ANTHROPIC_API_KEY  (Secret)  für die Claude-Analyse in der App (console.anthropic.com)
 //   ALLOWED_ORIGIN     (Text)    https://w4cf2z7k76-ai.github.io
 
-const VERSION = '4.14';
+const VERSION = '4.15';
 const LTF = { '15m': '5m', '1h': '15m', '4h': '1h', '1D': '4h' }; // feiner Einstieg: kleinere Zeiteinheit
 const HOSTS = { demo: 'https://api-demo.bybit.com', live: 'https://api.bybit.com' };
 const RECV = '10000';
@@ -1504,8 +1504,8 @@ export default {
       // ---- Marktdaten-Weiterleitung (nur öffentliche Daten, feste Liste von Adressen) – Börsen blockieren solche Abrufe direkt aus der Web-App ----
       if (url.pathname === '/px' && req.method === 'GET') {
         let u; try { u = new URL(url.searchParams.get('u') || ''); } catch (_) { return json(h, { error: 'bad', msg: 'Adresse fehlt' }, 400); }
-        const okHost = ['www.okx.com', 'api.gateio.ws', 'fx-api.gateio.ws', 'api.coingecko.com', 'www.deribit.com'];
-        const okPath = u.hostname === 'api.coingecko.com' ? /^\/api\/v3\/(coins\/markets|global)$/.test(u.pathname) : u.hostname === 'www.deribit.com' ? /^\/api\/v2\/public\/(get_book_summary_by_currency|get_volatility_index_data)$/.test(u.pathname) : /^\/api\/v[45]\//.test(u.pathname);
+        const okHost = ['www.okx.com', 'api.gateio.ws', 'fx-api.gateio.ws', 'api.coingecko.com', 'www.deribit.com', 'api.bybit.com', 'eapi.binance.com'];
+        const okPath = u.hostname === 'api.coingecko.com' ? /^\/api\/v3\/(coins\/markets|global)$/.test(u.pathname) : u.hostname === 'www.deribit.com' ? /^\/api\/v2\/public\/(get_book_summary_by_currency|get_volatility_index_data)$/.test(u.pathname) : u.hostname === 'api.bybit.com' ? u.pathname === '/v5/market/tickers' && u.searchParams.get('category') === 'option' : u.hostname === 'eapi.binance.com' ? /^\/eapi\/v1\/(exchangeInfo|openInterest|mark|index)$/.test(u.pathname) : /^\/api\/v[45]\//.test(u.pathname);
         if (u.protocol !== 'https:' || !okHost.includes(u.hostname) || !okPath) return json(h, { error: 'bad', msg: 'Adresse nicht erlaubt' }, 400);
         const r = await fetch(u.toString(), { headers: { 'Accept': 'application/json', 'User-Agent': 'wellen-desk' }, cf: { cacheTtl: 30 } });
         const t = await r.text();

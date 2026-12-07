@@ -4223,32 +4223,56 @@ async function optOkx(cur,now){const f=`instFamily=${cur}-USD`,[oi,sm,tk,ix]=awa
  // OKX hat keinen DVOL → Schwankung aus der IV am Geld des Termins, der ~30 Tagen am nächsten liegt
  let dvol=null;if(u){const tg=now+30*864e5,ex=[...new Set(L.map(o=>o.exp))].sort((a,b)=>Math.abs(a-tg)-Math.abs(b-tg))[0],A=L.filter(o=>o.exp===ex&&o.iv>0).sort((a,b)=>Math.abs(a.k-u)-Math.abs(b.k-u));if(A.length)dvol=A[0].iv}
  return{L,src:'OKX',dvol,dv24:null}}
-async function optLoad(cur,force){const d=OPT.data[cur];if(d&&!force&&Date.now()-d.t<120000)return d;const now=Date.now();let Q,err=[];
- for(const fn of [optDeribit,optOkx]){try{Q=await fn(cur,now);if(Q.L.length)break}catch(e){err.push(e.message)}}
- if(!Q||!Q.L.length)throw new Error(err.join(' · ')||'keine Options-Daten erhalten');
- const L=Q.L;let spot=0,ns=0;L.forEach(o=>{if(o.u>0){spot+=o.u;ns++}});spot=ns?spot/ns:lastP();
+// Bybit (öffentliche Options-Kurse, alle Optionen einer Währung auf einmal)
+const OPM2={JAN:0,FEB:1,MAR:2,APR:3,MAY:4,JUN:5,JUL:6,AUG:7,SEP:8,OCT:9,NOV:10,DEC:11};
+async function optBybit(cur,now){const j=await optGet(`https://api.bybit.com/v5/market/tickers?category=option&baseCoin=${cur}`),R=(j&&j.result&&j.result.list)||[];if(!R.length)throw new Error('Bybit: keine Daten');const L=[];
+ for(const r of R){const m=/^([A-Z]+)-(\d{1,2})([A-Z]{3})(\d{2})-([\d.]+)-([CP])(?:-[A-Z]+)?$/.exec(r.symbol||'');if(!m||OPM2[m[3]]==null)continue;const exp=Date.UTC(2000+ +m[4],OPM2[m[3]],+m[2],8);if(!(exp>now))continue;
+  L.push({exp,k:+m[5],c:m[6]==='C',oi:+r.openInterest||0,vol:+r.volume24h||0,iv:(+r.markIv||0)*100,u:+r.underlyingPrice||+r.indexPrice||0})}
+ return{L,src:'Bybit'}}
+// Binance (Europäische Optionen): Verfallstage aus exchangeInfo, offener Bestand je Verfall, IV aus mark
+async function optBinance(cur,now){const B='https://eapi.binance.com/eapi/v1/',info=await optGet(B+'exchangeInfo'),S0=((info&&info.optionSymbols)||[]).filter(x=>x.underlying===cur+'USDT'&&+x.expiryDate>now);if(!S0.length)throw new Error('Binance: keine Daten');
+ const U={};S0.forEach(x=>U[x.symbol]=+x.unit||1);const exps=[...new Set(S0.map(x=>x.symbol.split('-')[1]))];
+ const [mk,ix,...OI]=await Promise.all([optGet(B+'mark').catch(()=>[]),optGet(B+'index?underlying='+cur+'USDT').catch(()=>null),...exps.map(e=>optGet(`${B}openInterest?underlyingAsset=${cur}&expiration=${e}`).catch(()=>[]))]);
+ const IV={};(Array.isArray(mk)?mk:[]).forEach(x=>IV[x.symbol]=(+x.markIV||0)*100);const u=ix&&+ix.indexPrice||0,L=[];
+ OI.forEach(A=>(Array.isArray(A)?A:[]).forEach(x=>{const m=/^([A-Z]+)-(\d{2})(\d{2})(\d{2})-([\d.]+)-([CP])$/.exec(x.symbol||'');if(!m)return;const exp=Date.UTC(2000+ +m[2],+m[3]-1,+m[4],8);if(!(exp>now))return;
+  L.push({exp,k:+m[5],c:m[6]==='C',oi:(+x.sumOpenInterest||0)*(U[x.symbol]||1),vol:0,iv:IV[x.symbol]||0,u})}));
+ if(!L.length)throw new Error('Binance: kein offener Bestand');return{L,src:'Binance'}}
+const OPSRC=[['Deribit',optDeribit],['Bybit',optBybit],['OKX',optOkx],['Binance',optBinance]];
+// alle Börsen gleichzeitig laden; was nicht antwortet, wird ausgelassen
+async function optLoad(cur,force){const d=OPT.data[cur];if(d&&!force&&Date.now()-d.t<120000)return d;const now=Date.now(),raw={},err={};let dvol=null,dv24=null;
+ const rs=await Promise.allSettled(OPSRC.map(([n,fn])=>fn(cur,now)));
+ rs.forEach((r,i)=>{const n=OPSRC[i][0];if(r.status==='fulfilled'&&r.value.L.length){raw[n]=r.value.L;if(n==='Deribit'){dvol=r.value.dvol;dv24=r.value.dv24}}else err[n]=r.reason?r.reason.message:'keine Daten'});
+ if(!Object.keys(raw).length)throw new Error(Object.entries(err).map(([n,m])=>n+': '+m).join(' · ')||'keine Options-Daten erhalten');
+ let dvolSrc='Deribit';if(dvol==null){dvolSrc='IV';const L=[].concat(...Object.values(raw)),us=L.filter(o=>o.u>0).map(o=>o.u),u=us.length?us[0]:lastP(),tg=now+30*864e5,ex=[...new Set(L.map(o=>o.exp))].sort((a,b)=>Math.abs(a-tg)-Math.abs(b-tg))[0],A=L.filter(o=>o.exp===ex&&o.iv>0).sort((a,b)=>Math.abs(a.k-u)-Math.abs(b.k-u));if(A.length)dvol=A[0].iv}
+ const D=OPT.data[cur]={t:Date.now(),raw,err,dvol,dvolSrc,dv24,cache:{}};return D}
+// Ansicht für eine Quelle oder alle zusammen (offene Optionen je Strike/Verfall addiert)
+function optView(D,src){if(D.cache[src])return D.cache[src];const names=src==='all'?Object.keys(D.raw):[src].filter(n=>D.raw[n]);const M=new Map(),share={};let tot=0;
+ for(const n of names){let sn=0;for(const o of D.raw[n]){const k=o.exp+'|'+o.k+'|'+(o.c?1:0);let x=M.get(k);if(!x){x={exp:o.exp,k:o.k,c:o.c,oi:0,vol:0,ivw:0,ivo:0,u:0};M.set(k,x)}x.oi+=o.oi;x.vol+=o.vol;if(o.iv>0){const w=o.oi||.001;x.ivw+=o.iv*w;x.ivo+=w}if(o.u>0&&!x.u)x.u=o.u;sn+=o.oi}share[n]=sn;tot+=sn}
+ const L=[...M.values()].map(x=>({exp:x.exp,k:x.k,c:x.c,oi:x.oi,vol:x.vol,iv:x.ivo?x.ivw/x.ivo:0,u:x.u}));let spot=0,ns=0;
+ (D.raw.Deribit||D.raw[names[0]]||[]).forEach(o=>{if(o.u>0){spot+=o.u;ns++}});spot=ns?spot/ns:lastP();
  const E={};L.forEach(o=>(E[o.exp]=E[o.exp]||[]).push(o));
  const ex=Object.keys(E).map(Number).sort((a,b)=>a-b).map(t=>{const A=E[t],oc=A.filter(o=>o.c).reduce((s,o)=>s+o.oi,0),op=A.filter(o=>!o.c).reduce((s,o)=>s+o.oi,0),u=A.find(o=>o.u>0),S0=u?u.u:spot;
   const atm=A.filter(o=>o.iv>0).sort((a,b)=>Math.abs(a.k-S0)-Math.abs(b.k-S0))[0];return{t,A,oc,op,oi:oc+op,pc:oc?op/oc:null,mp:optMaxPain(A),iv:atm?atm.iv:null,S0}}).filter(e=>e.oi>0);
  const oc=L.filter(o=>o.c).reduce((s,o)=>s+o.oi,0),op=L.filter(o=>!o.c).reduce((s,o)=>s+o.oi,0),vc=L.filter(o=>o.c).reduce((s,o)=>s+o.vol,0),vp=L.filter(o=>!o.c).reduce((s,o)=>s+o.vol,0);
- return OPT.data[cur]={t:Date.now(),spot,dvol:Q.dvol,dv24:Q.dv24,ex,oc,op,vc,vp,src:Q.src,err}}
+ return D.cache[src]={t:D.t,spot,dvol:D.dvol,dv24:D.dv24,ex,oc,op,vc,vp,src:src==='all'?names.join(' + '):src,share,tot,names,err:D.err}}
 function optDays(t){const d=(t-Date.now())/864e5;return d<1?Math.max(0,Math.round(d*24))+' Std.':Math.round(d)+' T'}
 async function renderOpt(force){const el=$('#optOut');if(!el)return;if(!OPT.cur)OPT.cur=/^ETH/.test(S.sym)&&!S.custom?'ETH':'BTC';const cur=OPT.cur;
  const head=`<div class="row" style="flex-wrap:wrap;align-items:center"><div class="seg" id="optCur">${['BTC','ETH'].map(c=>`<button data-oc="${c}" class="${c===cur?'on':''}">${c}</button>`).join('')}</div><button id="optRf">↻ Neu laden</button></div>`;
- if(!OPT.data[cur]||force||Date.now()-OPT.data[cur].t>120000){el.innerHTML=head+'<div class="mut" style="margin:8px 0">Lade Options-Daten von Deribit …</div>';optBind(el);
+ if(!OPT.data[cur]||force||Date.now()-OPT.data[cur].t>120000){el.innerHTML=head+'<div class="mut" style="margin:8px 0">Lade Options-Daten von Deribit, Bybit, OKX und Binance …</div>';optBind(el);
   try{await optLoad(cur,force)}catch(e){el.innerHTML=head+`<div class="warn" style="margin:8px 0">Options-Daten nicht ladbar (${e.message}). Bitte später erneut versuchen.</div>`;optBind(el);return}if(OPT.cur!==cur)return}
- const D=OPT.data[cur],sp=D.spot,usd=v=>'$'+fmtBig(v*sp),f0=v=>v==null?'–':Math.round(v).toLocaleString('de-DE'),fk=v=>v==null?'–':(+v).toLocaleString('de-DE',{maximumFractionDigits:2}),pcT=v=>v==null?'–':ff(v.toFixed(2));
+ const DR=OPT.data[cur];if(!OPT.src||(OPT.src!=='all'&&!DR.raw[OPT.src]))OPT.src='all';const D=optView(DR,OPT.src),sp=D.spot,usd=v=>'$'+fmtBig(v*sp),f0=v=>v==null?'–':Math.round(v).toLocaleString('de-DE'),fk=v=>v==null?'–':(+v).toLocaleString('de-DE',{maximumFractionDigits:2}),pcT=v=>v==null?'–':ff(v.toFixed(2));
  const pcAll=D.oc?D.op/D.oc:null,pcVol=D.vc?D.vp/D.vc:null,iv=D.dvol,ivTxt=iv==null?'–':ff(iv.toFixed(1))+' %'+(D.dv24!=null?` <span class="mut">(${iv>=D.dv24?'+':''}${ff((iv-D.dv24).toFixed(1))} in 24 Std.)</span>`:'');
  const mv=(d)=>iv?sp*iv/100*Math.sqrt(d/365):null,row=(l,v)=>`<tr><td>${l}</td><td style="text-align:right">${v}</td></tr>`;
  const big=D.ex.filter(e=>e.t-Date.now()<45*864e5).reduce((b,e)=>!b||e.oi>b.oi?e:b,null)||D.ex[0];if(!OPT.sel||!D.ex.some(e=>e.t===OPT.sel))OPT.sel=big&&big.t;
  const pcMean=v=>v==null?'':v<.7?' <span class="ok">· mehr Calls (bullisch)</span>':v>1?' <span class="bad">· mehr Puts (vorsichtig)</span>':' <span class="mut">· ausgeglichen</span>';
- let h=head+`<div class="card"><h4><span>📊 ${cur} – Überblick</span></h4><table style="width:100%;font-size:13px">
-  ${row('Kurs (Index '+D.src+')',fmt(sp))}
-  ${row(D.src==='OKX'?'Erwartete Schwankung (IV ~30 T, pro Jahr)':'Erwartete Schwankung (DVOL, pro Jahr)',ivTxt)}
+ const srcs=Object.keys(DR.raw),errs=Object.keys(DR.err),allS=optView(DR,'all');
+ let h=head+`<div class="row" style="flex-wrap:wrap;margin:6px 0"><div class="seg" id="optSrc2">${['all',...srcs].map(n=>`<button data-os="${n}" class="${OPT.src===n?'on':''}">${n==='all'?'Alle':n}</button>`).join('')}</div></div><div class="mut" style="font-size:12px;margin-bottom:6px">Anteil am offenen Bestand: ${srcs.map(n=>`<b>${n}</b> ${allS.tot?Math.round(allS.share[n]/allS.tot*100):0} %`).join(' · ')}${errs.length?` · <span class="warn">nicht erreichbar: ${errs.join(', ')}</span>`:''}</div><div class="card"><h4><span>📊 ${cur} – Überblick${OPT.src==='all'?' (alle Börsen)':' ('+OPT.src+')'}</span></h4><table style="width:100%;font-size:13px">
+  ${row('Kurs (Index)',fmt(sp))}
+  ${row(DR.dvolSrc!=='Deribit'?'Erwartete Schwankung (IV ~30 T, pro Jahr)':'Erwartete Schwankung (DVOL Deribit, pro Jahr)',ivTxt)}
   ${row('Put/Call · offene Optionen',pcT(pcAll)+pcMean(pcAll))}
   ${row('Put/Call · Volumen 24 Std.',pcT(pcVol)+pcMean(pcVol))}
   ${row('Offene Optionen gesamt',f0(D.oc+D.op)+' '+cur+' <span class="mut">≈ '+usd(D.oc+D.op)+'</span>')}</table></div>`;
- if(iv)h+=`<div class="card"><h4><span>📏 Erwartete Spanne (aus ${D.src==='OKX'?'IV':'DVOL'})</span></h4><div class="mut" style="font-size:12px;margin-bottom:4px">So weit bewegt sich der Kurs laut Options-Markt mit etwa 68 % Wahrscheinlichkeit.</div><table style="width:100%;font-size:13px">${[['1 Tag',1],['1 Woche',7],['30 Tage',30]].map(([l,d])=>{const m=mv(d);return row(l,`± ${fmt(m)} <span class="mut">(${ff((m/sp*100).toFixed(1))} %)</span> · ${fmt(sp-m)} – ${fmt(sp+m)}`)}).join('')}</table></div>`;
+ if(iv)h+=`<div class="card"><h4><span>📏 Erwartete Spanne (aus ${DR.dvolSrc!=='Deribit'?'IV':'DVOL'})</span></h4><div class="mut" style="font-size:12px;margin-bottom:4px">So weit bewegt sich der Kurs laut Options-Markt mit etwa 68 % Wahrscheinlichkeit.</div><table style="width:100%;font-size:13px">${[['1 Tag',1],['1 Woche',7],['30 Tage',30]].map(([l,d])=>{const m=mv(d);return row(l,`± ${fmt(m)} <span class="mut">(${ff((m/sp*100).toFixed(1))} %)</span> · ${fmt(sp-m)} – ${fmt(sp+m)}`)}).join('')}</table></div>`;
  h+=`<div class="card"><h4><span>📅 Verfallstermine</span></h4><div class="mut" style="font-size:12px;margin-bottom:4px">Verfall immer 9:00 Uhr (8:00 UTC). Antippen zeigt die Verteilung je Strike.</div><table style="width:100%;font-size:12.5px"><tr class="mut"><td>Datum</td><td style="text-align:right">Offen</td><td style="text-align:right">Max Pain</td><td style="text-align:right">P/C</td></tr>
   ${D.ex.slice(0,10).map(e=>{const isBig=big&&e.t===big.t,dt=new Date(e.t).toLocaleDateString('de-DE',{day:'2-digit',month:'2-digit',year:'2-digit'});return`<tr data-oe="${e.t}" style="cursor:pointer;${e.t===OPT.sel?'background:rgba(247,166,0,.12);':''}${isBig?'font-weight:700':''}"><td>${isBig?'⭐ ':''}${dt} <span class="mut">${optDays(e.t)}</span></td><td style="text-align:right">${usd(e.oi)}</td><td style="text-align:right">${fk(e.mp)} <span class="${e.mp>sp?'ok':'bad'}">${e.mp>sp?'▲':'▼'}</span></td><td style="text-align:right">${pcT(e.pc)}</td></tr>`}).join('')}</table><div class="mut" style="font-size:11px;margin-top:4px">⭐ = größter Verfall in den nächsten 45 Tagen · ▲/▼ = Max Pain liegt über/unter dem aktuellen Kurs.</div></div>`;
  const E=D.ex.find(e=>e.t===OPT.sel);
@@ -4258,9 +4282,9 @@ async function renderOpt(force){const el=$('#optOut');if(!el)return;if(!OPT.cur)
   <table style="width:100%;font-size:13px">${row('Max Pain',`<b>${fk(E.mp)}</b> <span class="mut">(${ff(((E.mp/sp-1)*100).toFixed(1))} % vom Kurs)</span>`)}${row('Call-Wand (Widerstand)',cw?`<b class="ok">${fk(cw.k)}</b> <span class="mut">${f0(cw.c)} ${cur}</span>`:'–')}${row('Put-Wand (Unterstützung)',pw?`<b class="bad">${fk(pw.k)}</b> <span class="mut">${f0(pw.p)} ${cur}</span>`:'–')}${row('Put/Call',pcT(E.pc)+pcMean(E.pc))}${E.iv?row('IV am Geld',ff(E.iv.toFixed(1))+' %'):''}</table>
   <canvas id="optCv" style="width:100%;height:300px;display:block;margin-top:6px;position:static"></canvas><div class="mut" style="font-size:11px">Grün = Calls, rot = Puts (in ${cur}) · weiße Linie = Kurs · gelb gestrichelt = Max Pain. Strikes nahe am Kurs (±30 %).</div></div>`;
   setTimeout(()=>optChart(K,sp,E.mp),0)}
- h+=`<div class="card mut" style="font-size:12px"><b>So liest du das:</b><br>• <b>Max Pain</b>: Bei diesem Kurs verfallen die meisten Optionen wertlos. In den Tagen vor einem großen Verfall wirkt er oft wie ein Magnet – danach ist der Kurs wieder frei.<br>• <b>Call-/Put-Wand</b>: Strikes mit sehr vielen offenen Optionen bremsen den Kurs häufig (oben Widerstand, unten Unterstützung).<br>• <b>Put/Call</b>: unter 0,7 = viele setzen auf steigende Kurse, über 1 = viele sichern sich gegen Fallen ab. Extreme Werte drehen oft.<br>• <b>DVOL</b>: steigt er stark, erwartet der Markt große Bewegungen.<br>Daten: ${D.src==='OKX'?'OKX (zweitgrößter Krypto-Options-Markt – Deribit war gerade nicht erreichbar; „Schwankung“ = IV am Geld für ~30 Tage)':'Deribit (größter Krypto-Options-Markt)'} · Stand ${new Date(D.t).toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'})}. Kein Anlage-Rat.</div>`;
- el.innerHTML=h;optBind(el);const so=$('#optSrc');if(so)so.textContent='('+D.src+')'}
-function optBind(el){el.querySelectorAll('[data-oc]').forEach(b=>b.onclick=()=>{OPT.cur=b.dataset.oc;OPT.sel=null;renderOpt()});const rf=el.querySelector('#optRf');if(rf)rf.onclick=()=>renderOpt(true);
+ h+=`<div class="card mut" style="font-size:12px"><b>So liest du das:</b><br>• <b>Max Pain</b>: Bei diesem Kurs verfallen die meisten Optionen wertlos. In den Tagen vor einem großen Verfall wirkt er oft wie ein Magnet – danach ist der Kurs wieder frei.<br>• <b>Call-/Put-Wand</b>: Strikes mit sehr vielen offenen Optionen bremsen den Kurs häufig (oben Widerstand, unten Unterstützung).<br>• <b>Put/Call</b>: unter 0,7 = viele setzen auf steigende Kurse, über 1 = viele sichern sich gegen Fallen ab. Extreme Werte drehen oft.<br>• <b>DVOL</b>: steigt er stark, erwartet der Markt große Bewegungen.<br>Daten: ${srcs.join(', ')} – bei „Alle“ werden die offenen Optionen je Strike und Verfall zusammengezählt (in ${cur}). Nicht enthalten: ETF-Optionen (IBIT) und CME. Schwankung: ${DR.dvolSrc!=='Deribit'?'IV am Geld ~30 T (Deribit nicht erreichbar)':'DVOL von Deribit'} · Stand ${new Date(D.t).toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'})}. Kein Anlage-Rat.</div>`;
+ el.innerHTML=h;optBind(el);const so=$('#optSrc');if(so)so.textContent='('+(OPT.src==='all'?srcs.length+' Börsen':OPT.src)+')'}
+function optBind(el){el.querySelectorAll('[data-os]').forEach(b=>b.onclick=()=>{OPT.src=b.dataset.os;OPT.sel=null;renderOpt()});el.querySelectorAll('[data-oc]').forEach(b=>b.onclick=()=>{OPT.cur=b.dataset.oc;OPT.sel=null;renderOpt()});const rf=el.querySelector('#optRf');if(rf)rf.onclick=()=>renderOpt(true);
  el.querySelectorAll('[data-oe]').forEach(r=>r.onclick=()=>{OPT.sel=+r.dataset.oe;renderOpt();setTimeout(()=>{const c=$('#optCv');if(c)c.scrollIntoView({block:'center',behavior:'smooth'})},50)})}
 function optChart(K,sp,mp){const cv=$('#optCv');if(!cv)return;const W=cv.clientWidth||340,Hh=300;cv.width=W*2;cv.height=Hh*2;const g=cv.getContext('2d');g.scale(2,2);
  const V=K.filter(x=>x.k>=sp*.7&&x.k<=sp*1.3&&(x.c+x.p)>0);if(!V.length)return;const mx=Math.max(...V.map(x=>Math.max(x.c,x.p)))||1,lo=V[0].k,hi=V[V.length-1].k,pad=(hi-lo)*.04||1;
