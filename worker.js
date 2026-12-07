@@ -12,7 +12,7 @@
 //   ANTHROPIC_API_KEY  (Secret)  für die Claude-Analyse in der App (console.anthropic.com)
 //   ALLOWED_ORIGIN     (Text)    https://w4cf2z7k76-ai.github.io
 
-const VERSION = '4.13';
+const VERSION = '4.14';
 const LTF = { '15m': '5m', '1h': '15m', '4h': '1h', '1D': '4h' }; // feiner Einstieg: kleinere Zeiteinheit
 const HOSTS = { demo: 'https://api-demo.bybit.com', live: 'https://api.bybit.com' };
 const RECV = '10000';
@@ -429,7 +429,7 @@ function makeEngine(ctx) {
  if(S.src==='binance'&&!S.full&&tf!=='csv'){const c=S.tfData[tf];return c&&c.sym===S.sym?c.bars.slice(0,-1):null}
  return tf==='csv'?null:aggBars(S.bars,S.tfms,TFMS[tf])}
   const devOf=B=>{const n=Math.min(150,B.length);let s=0;for(let i=B.length-n;i<B.length;i++)s+=(B[i].h-B[i].l)/B[i].c;return nearestDev(s/n*4)};
-  function eMig(bt){if(!bt.tfs){bt.tfs=[bt.tf||curTf()];bt.st={}}bt.st=bt.st||{}}
+  function eMig(bt){if(!bt.tfs){bt.tfs=[bt.tf||curTf()];bt.st={}}bt.st=bt.st||{};if(bt.type==='elliott'&&(bt.tp1r!==false||bt.htf)){bt.tp1r=false;bt.htf=false}}
   const ELT={'15m':'5m','1h':'15m','4h':'1h','1D':'4h'};
   function eTfCfg(c,tf){return c&&c.wtf&&c.wtf[tf]?{...c,waves:c.wtf[tf]}:c}
   function eOpenBot(bt,tf,st,m,px,sl,dev,kr,tg){if(m.side*(px-sl)<=0){st.last=tg+' – verworfen (Kurs schon hinter Stop)';return}
@@ -1276,7 +1276,7 @@ async function bxRun(env, opt = {}) {
       const m1 = await klines(code, '1m', 3, pref); if (m1.err) throw new Error(m1.err);
       const lb = m1.bars.filter(b => b.t + 60e3 <= now).pop() || m1.bars[m1.bars.length - 1];
       const tfData = {}; for (const tf of need) { const r = await klines(code, tf, 1000, pref); if (!r.err) tfData[tf] = { bars: r.bars, ts: now, sym: y }; }
-      const copies = bots.map(b => ({ ...JSON.parse(JSON.stringify(b)), st: JSON.parse(JSON.stringify((bx.bots[b.id] || {}).st || {})), kr: b.kelly && b.kc ? (bx.bots[b.id] || {}).kr || null : null, krs: (bx.bots[b.id] || {}).rs || [], dlb: dlb }));
+      const copies = bots.map(b => ({ ...JSON.parse(JSON.stringify(b)), tp1r: false, htf: false, st: JSON.parse(JSON.stringify((bx.bots[b.id] || {}).st || {})), kr: b.kelly && b.kc ? (bx.bots[b.id] || {}).kr || null : null, krs: (bx.bots[b.id] || {}).rs || [], dlb: dlb }));
       const acct = { bal: equity, fee: BX_FEE, pos: [...bx.pos], ord: [], hist: [], bots: copies };
       const sfEv = []; const E = makeEngine({ acct, data: {}, notify: (k, t, bd) => { if (/^🧹/.test(t || '')) sfEv.push({ title: '🟠 Bybit Demo: ' + t, body: bd || '', sym: y }); } });
       E.S.sym = y; E.S.tf = '1m'; E.S.bars = [{ ...lb }]; E.S.tfData = tfData;
