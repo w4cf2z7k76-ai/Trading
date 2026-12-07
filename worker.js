@@ -12,7 +12,7 @@
 //   ANTHROPIC_API_KEY  (Secret)  für die Claude-Analyse in der App (console.anthropic.com)
 //   ALLOWED_ORIGIN     (Text)    https://w4cf2z7k76-ai.github.io
 
-const VERSION = '4.17';
+const VERSION = '4.18';
 const LTF = { '15m': '5m', '1h': '15m', '4h': '1h', '1D': '4h' }; // feiner Einstieg: kleinere Zeiteinheit
 const HOSTS = { demo: 'https://api-demo.bybit.com', live: 'https://api.bybit.com' };
 const RECV = '10000';
@@ -450,7 +450,7 @@ function makeEngine(ctx) {
   const H=pd.h||(pd.h=[]);
   if(pd.n>=3&&pd.n-pd.plN>=1&&H.length){const hh=d>0?Math.max(...H.slice(-5)):Math.min(...H.slice(-5));
    if(d>0?x.c>hh:x.c<hh){let a=0,k=0;for(let i=Math.max(1,LB.length-15);i<LB.length;i++){const b=LB[i],q=LB[i-1];a+=Math.max(b.h-b.l,Math.abs(b.h-q.c),Math.abs(b.l-q.c));k++}const aL=k?a/k:0;
-    let sl=pd.pl-d*px*.0015;if(aL&&Math.abs(px-sl)<.5*aL)sl=px-d*.5*aL;
+    let sl=pd.pl-d*px*.0015;if(aL&&Math.abs(px-sl)<.5*aL)sl=px-d*.5*aL;sl=eFslAdj(bt.fsl,d,px,sl,pd.stop,pd.aH);
     st.pend=null;eOpenBot(bt,tf,st,{side:d,wave:pd.wave,tp:pd.tp},px,sl,pd.dev,kr,pd.tg+' ✓ '+tfName(L0)+'-Bestätigung,');return true}}
   H.push(d>0?x.h:x.l);if(H.length>6)H.shift()}
  if(now>pd.end)return drop('keine Bestätigung auf '+tfName(L0)+' in 3 Kerzen');
@@ -490,7 +490,7 @@ function makeEngine(ctx) {
     if(!sp[w]&&f.n>=30&&f.avg<-.1){const act=bt.tfs.reduce((c,t)=>{const W=(bt.wtf&&bt.wtf[t])||bt.waves;return c+Object.keys(W).filter(k=>W[k]&&!((bt.st[t]||{}).sp||{})[k]).length},0);if(act>1){sp[w]={t:B[B.length-1].t,n:f.n,avg:+f.avg.toFixed(2)};notify('bot','🧹 '+bt.label+': '+nm+' pausiert',`${f.n} Trades, Ø ${fR(f.avg)} – das Signal wird nur noch beobachtet`)}}
     else if(sp[w]&&f.sh>=5&&f.avg>0){delete sp[w];notify('bot','🧹 '+bt.label+': '+nm+' wieder aktiv',`Beobachtet zuletzt Ø ${fR(f.avg)} – der Bot handelt das Signal wieder`)}
     if(sp[w]){if(!st.sh)st.sh={w,d:m.side,e:px,sl,r:Math.abs(px-sl),tp:tps.length?tps[0].p:null,t:B[B.length-1].t,tc:B[B.length-1].t};st.last=tg+' – 🧹 pausiert (nur beobachtet)';return}}
-   if(bt.fine&&ELT[tf]){const t0=Math.min(B[B.length-1].t+TFMS[tf],nowT());st.pend={side:m.side,stop:m.stop,tp:m.tp,wave:m.wave,dev,tg,t0,end:t0+3*TFMS[tf]};st.last=tg+` – wartet auf Bestätigung (${tfName(ELT[tf])})`;return}
+   if(bt.fine&&ELT[tf]){const t0=Math.min(B[B.length-1].t+TFMS[tf],nowT()),aH=eInd(B).atr[B.length-1]||0;st.pend={side:m.side,stop:m.stop,tp:m.tp,wave:m.wave,dev,tg,t0,end:t0+3*TFMS[tf],aH};st.last=tg+` – wartet auf Bestätigung (${tfName(ELT[tf])})`;return}
    eOpenBot(bt,tf,st,m,px,sl,dev,kr,tg)})});
  return ch}
   const BGF=['sym','tf','bars','tfms','tfData','custom','src','full'];
@@ -566,6 +566,14 @@ function makeEngine(ctx) {
   function shEnd(st,R,t){(st.shs=st.shs||[]).push({w:st.sh.w,R:+R.toFixed(3),t1:t});if(st.shs.length>60)st.shs.splice(0,st.shs.length-60);st.sh=null}
   function shTick(st,B){const h=st.sh;if(!h||!B||!B.length)return;for(const b of B){if(b.t<=h.tc)continue;h.tc=b.t;const sl=h.d>0?b.l<=h.sl:b.h>=h.sl,tp=h.tp&&(h.d>0?b.h>=h.tp:b.l<=h.tp);if(sl){shEnd(st,-1,b.t);return}if(tp){shEnd(st,.5*Math.abs(h.tp-h.e)/h.r,b.t);return}}
  const L=B[B.length-1],step=B.length>1?B[1].t-B[0].t:0;if(step&&L.t-h.t>200*step)shEnd(st,h.d*(L.c-h.e)/h.r,L.t)}
+  function eInd(B){const ik=B.length+'|'+(B.length?B[B.length-1].t+'|'+B[B.length-1].c:'');if(B._ind&&B._ind.k===ik)return B._ind;const N=B.length,atr=Array(N).fill(null),rsi=Array(N).fill(null),vs=Array(N).fill(null),ap=Array(N).fill(null);let a=0,g=0,l=0,sv=0;const hv=B.some(b=>b.v>0);
+ for(let i=1;i<N;i++){const b=B[i],p=B[i-1],t=Math.max(b.h-b.l,Math.abs(b.h-p.c),Math.abs(b.l-p.c)),ch=b.c-p.c;
+  if(i<=14){a+=t;g+=Math.max(ch,0);l+=Math.max(-ch,0);if(i===14){a/=14;g/=14;l/=14;atr[i]=a;rsi[i]=l?100-100/(1+g/l):100}}
+  else{a=(a*13+t)/14;g=(g*13+Math.max(ch,0))/14;l=(l*13+Math.max(-ch,0))/14;atr[i]=a;rsi[i]=l?100-100/(1+g/l):100}
+  if(hv){sv+=b.v||0;if(i>=21)sv-=B[i-20].v||0;if(i>=20)vs[i]=sv/20}
+  if(atr[i]!=null&&i>=60){let n=0,k=0;for(let j=Math.max(15,i-99);j<=i;j++){if(atr[j]!=null){n++;if(atr[j]<=atr[i])k++}}ap[i]=k/n}}
+ return B._ind={k:ik,atr,rsi,vs,ap,hv}}
+  function eFslAdj(mode,d,e,sl,stopW,aH){if(mode==='mittel'&&aH>0&&Math.abs(e-sl)<aH)return e-d*aH;if(mode==='weit'&&stopW>0){const w=stopW*(1-d*.0015);if(d*(e-w)>0&&d*(sl-w)>0)return w}return sl}
   // ---- Ende Code aus der App ----
   return { S, AC, onPrice, eBotTick, TFMS, laProc, kbCalc, udBuild, udDir };
 }
@@ -1711,7 +1719,7 @@ export default {
         const cfg = (await KV.get('bxcfg', 'json')) || { bots: {}, map: {} }; cfg.bots = cfg.bots || {}; cfg.map = cfg.map || {};
         const saveCfg = () => KV.put('bxcfg', JSON.stringify(cfg));
         if (op === 'cfg') { // App meldet ihre Bybit-Bots (ohne Rechenstand)
-          const nb = {}; (b.bots || []).forEach(x => { if (x && x.id != null && x.ex === 'bybit') { const o = cfg.bots[x.id] || {}; nb[x.id] = { id: x.id, type: x.type, key: x.key, label: x.label, ex: 'bybit', state: o.uStop ? 'stopped' : x.state, uStop: o.uStop || undefined, tfs: x.tfs, waves: x.waves, dir: x.dir, risk: x.risk, riskUsd: x.riskUsd || 0, kelly: !!x.kelly, sf: !!x.sf, kc: x.kelly && x.kc ? { auto: !!x.kc.auto, bt: x.kc.bt || null, budget: +x.kc.budget || 0, warm: +x.kc.warm || .5, min: +x.kc.min || .25, max: +x.kc.max || 2, stop: +x.kc.stop || 50, pnl0: +x.kc.pnl0 || 0, wd: +x.kc.wd || 0 } : null, lev: x.lev, tp: x.tp, ud: !!x.ud, tp1r: x.tp1r !== false, fine: !!x.fine, wtf: x.wtf && typeof x.wtf === 'object' ? Object.fromEntries(Object.entries(x.wtf).filter(([t, w]) => (x.tfs || []).includes(t) && w && typeof w === 'object').map(([t, w]) => [t, Object.fromEntries(Object.entries(w).map(([k, v]) => [k, !!v]))])) : null, tfOff: Array.isArray(x.tfOff) ? x.tfOff.filter(t => (x.tfs || []).includes(t)) : [], htf: x.htf, dev: x.dev || 0, skipFirst: x.skipFirst, trades: 0, pnl: 0, inv: 0, cyc: 0, t0: x.t0, resumeT: o.resumeT || 0 }; } });
+          const nb = {}; (b.bots || []).forEach(x => { if (x && x.id != null && x.ex === 'bybit') { const o = cfg.bots[x.id] || {}; nb[x.id] = { id: x.id, type: x.type, key: x.key, label: x.label, ex: 'bybit', state: o.uStop ? 'stopped' : x.state, uStop: o.uStop || undefined, tfs: x.tfs, waves: x.waves, dir: x.dir, risk: x.risk, riskUsd: x.riskUsd || 0, kelly: !!x.kelly, sf: !!x.sf, kc: x.kelly && x.kc ? { auto: !!x.kc.auto, bt: x.kc.bt || null, budget: +x.kc.budget || 0, warm: +x.kc.warm || .5, min: +x.kc.min || .25, max: +x.kc.max || 2, stop: +x.kc.stop || 50, pnl0: +x.kc.pnl0 || 0, wd: +x.kc.wd || 0 } : null, lev: x.lev, tp: x.tp, ud: !!x.ud, tp1r: x.tp1r !== false, fine: !!x.fine, fsl: ['eng', 'mittel', 'weit'].includes(x.fsl) ? x.fsl : 'eng', wtf: x.wtf && typeof x.wtf === 'object' ? Object.fromEntries(Object.entries(x.wtf).filter(([t, w]) => (x.tfs || []).includes(t) && w && typeof w === 'object').map(([t, w]) => [t, Object.fromEntries(Object.entries(w).map(([k, v]) => [k, !!v]))])) : null, tfOff: Array.isArray(x.tfOff) ? x.tfOff.filter(t => (x.tfs || []).includes(t)) : [], htf: x.htf, dev: x.dev || 0, skipFirst: x.skipFirst, trades: 0, pnl: 0, inv: 0, cyc: 0, t0: x.t0, resumeT: o.resumeT || 0 }; } });
           Object.values(cfg.bots).forEach(o => { if (!nb[o.id]) nb[o.id] = { ...o, state: 'stopped' }; });
           cfg.bots = nb; Object.assign(cfg.map, b.map || {}); if (b.dlb != null) cfg.dlb = +b.dlb || 0; if (b.rmax != null) cfg.rmax = +b.rmax || 0; await saveCfg();
         } else if (op === 'stop') { const o = cfg.bots[b.id]; if (o) { o.state = 'stopped'; o.uStop = true; await saveCfg(); } } // von dir gestoppt → bleibt gestoppt, auch wenn ein alter App-Stand ihn noch als laufend meldet
