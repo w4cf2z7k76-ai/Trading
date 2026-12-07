@@ -12,7 +12,7 @@
 //   ANTHROPIC_API_KEY  (Secret)  für die Claude-Analyse in der App (console.anthropic.com)
 //   ALLOWED_ORIGIN     (Text)    https://w4cf2z7k76-ai.github.io
 
-const VERSION = '4.18';
+const VERSION = '4.19';
 const LTF = { '15m': '5m', '1h': '15m', '4h': '1h', '1D': '4h' }; // feiner Einstieg: kleinere Zeiteinheit
 const HOSTS = { demo: 'https://api-demo.bybit.com', live: 'https://api.bybit.com' };
 const RECV = '10000';
@@ -1390,15 +1390,23 @@ async function mpRun(env, bx, cfg, mpc, equity, now, ev, log, bpos) {
   for (const cur of ['BTC', 'ETH']) {
     const c = mpc[cur]; if (!c || !c.on) continue; const id = 'mp-' + cur, s = bx.bots[id] || (bx.bots[id] = {}), setL = t => { if (s.last !== t) s.last = t; };
     if (bx.pos.some(p => p.strat === 'mp' && p.mpCur === cur)) { setL('Position läuft'); continue; }
-    const arr = (await env.WDESK.get('osnap:' + cur, 'json')) || [], sn = arr[arr.length - 1];
-    if (!sn || !sn.big || now - sn.t > 3 * 36e5) { setL('wartet auf Options-Daten (Schnappschuss stündlich)'); continue; }
-    const E = sn.big, w0 = E.t - 72 * 36e5, w1 = E.t - 2 * 36e5, dt = x => new Date(x).toLocaleString('de-DE', { timeZone: 'Europe/Berlin', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
-    if (now < w0) { setL(`wartet auf Fenster: größter Verfall ${dt(E.t)} · handelt ab ${dt(w0)}`); continue; }
-    if (now >= w1) { setL(`Fenster vorbei (Verfall ${dt(E.t)})`); continue; }
-    if (s.mpE === E.t) { setL(`schon gehandelt für Verfall ${dt(E.t)}`); continue; }
+    const arr = (await env.WDESK.get('osnap:' + cur, 'json')) || [], sn0 = arr.filter(x => x.big).pop();
+    if (!sn0 || now - sn0.t > 6 * 36e5) { setL('wartet auf Options-Daten (Schnappschuss stündlich)'); continue; }
+    const E0 = sn0.big, w0 = E0.t - 72 * 36e5, w1 = E0.t - 2 * 36e5, dt = x => new Date(x).toLocaleString('de-DE', { timeZone: 'Europe/Berlin', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+    if (now < w0) { setL(`wartet auf Fenster: größter Verfall ${dt(E0.t)} · handelt ab ${dt(w0)}`);
+      if (now >= w0 - 24 * 36e5 && s.remind !== E0.t) { s.remind = E0.t; ev.push({ title: `🧲 Max-Pain-Fenster ${cur} beginnt morgen`, body: `Verfall ${dt(E0.t)} · ab ${dt(w0)} handelt der Bot. Bitte in den nächsten Tagen ab und zu den Optionen-Reiter öffnen – der Server bekommt Deribit nur über die App.`, sym: cur + '/USDT' }); }
+      continue; }
+    if (now >= w1) { setL(`Fenster vorbei (Verfall ${dt(E0.t)})`); continue; }
+    if (s.mpE === E0.t) { setL(`schon gehandelt für Verfall ${dt(E0.t)}`); continue; }
+    // nur mit Deribit-Daten (größter Options-Markt) – sonst ist Max Pain ungenau
+    const sn = arr.filter(x => x.big && x.src && x.src.Deribit > 0 && now - x.t < 3 * 36e5 && x.big.t === E0.t).pop();
+    if (!sn) { setL('im Fenster · Deribit-Daten fehlen (Server gesperrt) – bitte die App öffnen (Optionen-Reiter)'); continue; }
+    const E = sn.big;
     const code = cur + 'USDT'; let px = 0; try { const k = await klines(code, '1m', 2, 'bybit'); if (!k.err) px = k.bars[k.bars.length - 1].c; } catch (_) {}
     if (!(px > 0) || !(E.mp > 0)) continue;
     const sd = px * ((sn.dvol || 50) / 100) * Math.sqrt(1 / 365), gap = E.mp - px, d = Math.sign(gap), need = Math.max(.015 * px, .75 * sd);
+    const reach = 1.5 * px * ((sn.dvol || 50) / 100) * Math.sqrt(Math.max(.1, (E.t - now) / 864e5) / 365); // 1,5× erwartete Bewegung bis zum Verfall
+    if (Math.abs(gap) > reach) { setL(`im Fenster · Max Pain ${deNum(E.mp)} zu weit weg (${(Math.abs(gap) / px * 100).toFixed(1).replace('.', ',')} % – erreichbar bis ca. ${(reach / px * 100).toFixed(1).replace('.', ',')} %) – kein Trade`); continue; }
     if (Math.abs(gap) < need) { setL(`im Fenster · Kurs ${(Math.abs(gap) / px * 100).toFixed(1).replace('.', ',')} % von Max Pain ${deNum(E.mp)} – zu nah (mind. ${(need / px * 100).toFixed(1).replace('.', ',')} %)`); continue; }
     let sl = d < 0 ? (E.cw > px && E.cw - px < 1.5 * sd ? E.cw * 1.002 : px + sd) : (E.pw < px && px - E.pw < 1.5 * sd ? E.pw * .998 : px - sd);
     if (Math.abs(px - sl) < .4 * sd) sl = px - d * .4 * sd;
