@@ -12,7 +12,7 @@
 //   ANTHROPIC_API_KEY  (Secret)  für die Claude-Analyse in der App (console.anthropic.com)
 //   ALLOWED_ORIGIN     (Text)    https://w4cf2z7k76-ai.github.io
 
-const VERSION = '4.16';
+const VERSION = '4.17';
 const LTF = { '15m': '5m', '1h': '15m', '4h': '1h', '1D': '4h' }; // feiner Einstieg: kleinere Zeiteinheit
 const HOSTS = { demo: 'https://api-demo.bybit.com', live: 'https://api.bybit.com' };
 const RECV = '10000';
@@ -1327,32 +1327,37 @@ const OPMON = { JAN: 0, FEB: 1, MAR: 2, APR: 3, MAY: 4, JUN: 5, JUL: 6, AUG: 7, 
 async function oJ(u) { const r = await fetch(u, { headers: { 'Accept': 'application/json', 'User-Agent': 'wellen-desk' } }); if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }
 // offene Optionen von Deribit, Bybit und OKX (Binance braucht je Verfall eine Abfrage – im Server ausgelassen)
 async function oLoad(cur, now) {
-  const L = [], src = {}; let dvol = null, spot = 0;
+  const L = [], src = {}, err = {}; let dvol = null, spot = 0; const fail = n => e => { err[n] = e && e.message || 'Fehler'; return null; };
+  const byJ = async p => { try { return await oJ('https://api.bybit.com' + p); } catch (e) { return oJ('https://api.bytick.com' + p); } };
   const add = (n, exp, k, c, oi, u) => { if (!(exp > now) || !(oi > 0)) return; L.push({ exp, k, c, oi }); src[n] = (src[n] || 0) + oi; if (u > 0 && !spot) spot = u; };
   await Promise.all([
-    oJ(`https://www.deribit.com/api/v2/public/get_book_summary_by_currency?currency=${cur}&kind=option`).then(j => (j.result || []).forEach(r => { const m = /^([A-Z]+)-(\d{1,2})([A-Z]{3})(\d{2})-([\d.]+)-([CP])$/.exec(r.instrument_name || ''); if (m && OPMON[m[3]] != null) add('Deribit', Date.UTC(2000 + +m[4], OPMON[m[3]], +m[2], 8), +m[5], m[6] === 'C', +r.open_interest || 0, +r.underlying_price || 0); })).catch(() => null),
+    oJ(`https://www.deribit.com/api/v2/public/get_book_summary_by_currency?currency=${cur}&kind=option`).then(j => (j.result || []).forEach(r => { const m = /^([A-Z]+)-(\d{1,2})([A-Z]{3})(\d{2})-([\d.]+)-([CP])$/.exec(r.instrument_name || ''); if (m && OPMON[m[3]] != null) add('Deribit', Date.UTC(2000 + +m[4], OPMON[m[3]], +m[2], 8), +m[5], m[6] === 'C', +r.open_interest || 0, +r.underlying_price || 0); })).catch(fail('Deribit')),
     oJ(`https://www.deribit.com/api/v2/public/get_volatility_index_data?currency=${cur}&start_timestamp=${now - 864e5}&end_timestamp=${now}&resolution=3600`).then(j => { const d = (j.result && j.result.data) || []; if (d.length) dvol = +d[d.length - 1][4]; }).catch(() => null),
-    oJ(`https://api.bybit.com/v5/market/tickers?category=option&baseCoin=${cur}`).then(j => ((j.result && j.result.list) || []).forEach(r => { const m = /^([A-Z]+)-(\d{1,2})([A-Z]{3})(\d{2})-([\d.]+)-([CP])(?:-[A-Z]+)?$/.exec(r.symbol || ''); if (m && OPMON[m[3]] != null) add('Bybit', Date.UTC(2000 + +m[4], OPMON[m[3]], +m[2], 8), +m[5], m[6] === 'C', +r.openInterest || 0, +r.underlyingPrice || 0); })).catch(() => null),
-    oJ(`https://www.okx.com/api/v5/public/open-interest?instType=OPTION&instFamily=${cur}-USD`).then(j => (j.data || []).forEach(x => { const m = /^([A-Z]+)-USD-(\d{2})(\d{2})(\d{2})-([\d.]+)-([CP])$/.exec(x.instId || ''); if (m) add('OKX', Date.UTC(2000 + +m[2], +m[3] - 1, +m[4], 8), +m[5], m[6] === 'C', +x.oiCcy || 0, 0); })).catch(() => null)
+    byJ(`/v5/market/tickers?category=option&baseCoin=${cur}`).then(j => ((j.result && j.result.list) || []).forEach(r => { const m = /^([A-Z]+)-(\d{1,2})([A-Z]{3})(\d{2})-([\d.]+)-([CP])(?:-[A-Z]+)?$/.exec(r.symbol || ''); if (m && OPMON[m[3]] != null) add('Bybit', Date.UTC(2000 + +m[4], OPMON[m[3]], +m[2], 8), +m[5], m[6] === 'C', +r.openInterest || 0, +r.underlyingPrice || 0); })).catch(fail('Bybit')),
+    oJ(`https://www.okx.com/api/v5/public/open-interest?instType=OPTION&instFamily=${cur}-USD`).then(j => (j.data || []).forEach(x => { const m = /^([A-Z]+)-USD-(\d{2})(\d{2})(\d{2})-([\d.]+)-([CP])$/.exec(x.instId || ''); if (m) add('OKX', Date.UTC(2000 + +m[2], +m[3] - 1, +m[4], 8), +m[5], m[6] === 'C', +x.oiCcy || 0, 0); })).catch(fail('OKX'))
   ]);
-  return { L, src, dvol, spot };
+  // Kurs notfalls aus den normalen Kursquellen (wenn keine Options-Börse ihn mitliefert)
+  if (!spot) { try { const k = await klines(cur + 'USDT', '1m', 2, 'bybit'); if (!k.err) spot = k.bars[k.bars.length - 1].c; } catch (_) {} }
+  ['Deribit', 'Bybit', 'OKX'].forEach(n => { if (!src[n] && !err[n]) err[n] = 'keine Daten'; });
+  return { L, src, dvol, spot, err };
 }
 function oMaxPain(A) { const ks = [...new Set(A.map(x => x.k))].sort((a, b) => a - b); let best = null, bv = Infinity; for (const X of ks) { let v = 0; for (const o of A) v += o.oi * (o.c ? Math.max(0, X - o.k) : Math.max(0, o.k - X)); if (v < bv) { bv = v; best = X; } } return best; }
 function oWalls(A, px) { const K = {}; A.forEach(o => { const z = K[o.k] || (K[o.k] = { k: o.k, c: 0, p: 0 }); o.c ? z.c += o.oi : z.p += o.oi; }); const V = Object.values(K); const cw = V.filter(x => x.k >= px).reduce((b, x) => !b || x.c > b.c ? x : b, null), pw = V.filter(x => x.k <= px).reduce((b, x) => !b || x.p > b.p ? x : b, null); return { cw: cw ? cw.k : null, pw: pw ? pw.k : null }; }
 // Top-Trader & Masse (Binance Futures, öffentlich) + Bybit Long/Short aller Nutzer
 async function oPosi(sym) {
   const B = 'https://fapi.binance.com/futures/data/', q = `?symbol=${sym}&period=1h&limit=1`, last = j => Array.isArray(j) && j.length ? j[j.length - 1] : null;
-  const [tp, ta, gl, tk, by] = await Promise.all([oJ(B + 'topLongShortPositionRatio' + q).catch(() => null), oJ(B + 'topLongShortAccountRatio' + q).catch(() => null), oJ(B + 'globalLongShortAccountRatio' + q).catch(() => null), oJ(B + 'takerlongshortRatio' + q).catch(() => null), oJ(`https://api.bybit.com/v5/market/account-ratio?category=linear&symbol=${sym}&period=1h&limit=1`).catch(() => null)]);
+  const [tp, ta, gl, tk, by] = await Promise.all([oJ(B + 'topLongShortPositionRatio' + q).catch(() => null), oJ(B + 'topLongShortAccountRatio' + q).catch(() => null), oJ(B + 'globalLongShortAccountRatio' + q).catch(() => null), oJ(B + 'takerlongshortRatio' + q).catch(() => null), oJ(`https://api.bybit.com/v5/market/account-ratio?category=linear&symbol=${sym}&period=1h&limit=1`).catch(() => oJ(`https://api.bytick.com/v5/market/account-ratio?category=linear&symbol=${sym}&period=1h&limit=1`)).catch(() => null)]);
   const f = x => x && isFinite(+x) ? +(+x).toFixed(3) : null, a = last(tp), b = last(ta), c = last(gl), d = last(tk), e = by && by.result && by.result.list && by.result.list[0];
-  return { tp: f(a && a.longShortRatio), tpl: f(a && a.longAccount), ta: f(b && b.longShortRatio), gl: f(c && c.longShortRatio), gll: f(c && c.longAccount), tk: f(d && d.buySellRatio), by: f(e && e.buyRatio) };
+  return { ok: !!(a || e), tp: f(a && a.longShortRatio), tpl: f(a && a.longAccount), ta: f(b && b.longShortRatio), gl: f(c && c.longShortRatio), gll: f(c && c.longAccount), tk: f(d && d.buySellRatio), by: f(e && e.buyRatio) };
 }
 // ein Schnappschuss je Währung und Stunde (BTC und ETH abwechselnd, damit ein Lauf wenige Abrufe braucht)
 async function optRun(env) {
   const KV = env.WDESK; if (!KV) return; const now = Date.now(), T = (await KV.get('osnapT', 'json')) || {};
   const cur = ['BTC', 'ETH'].find(c => !T[c] || now - T[c] >= 3540e3); if (!cur) return;
   T[cur] = now; await KV.put('osnapT', JSON.stringify(T));
-  const { L, src, dvol, spot } = await oLoad(cur, now), P = await oPosi(cur + 'USDT');
-  const tot = L.reduce((s, o) => s + o.oi, 0); let snap = { t: now, cur, px: spot || null, dvol, P };
+  const { L, src, dvol, spot, err } = await oLoad(cur, now), P = await oPosi(cur + 'USDT');
+  if (!P.ok) err.Positionierung = 'keine Daten';
+  const tot = L.reduce((s, o) => s + o.oi, 0); let snap = { t: now, cur, px: spot || null, dvol, P, e: Object.keys(err).length ? err : undefined, by: 'server' };
   if (L.length && spot) {
     const E = {}; L.forEach(o => (E[o.exp] = E[o.exp] || []).push(o));
     const ex = Object.keys(E).map(Number).sort((a, b) => a - b).map(t => { const A = E[t], oc = A.filter(o => o.c).reduce((s, o) => s + o.oi, 0), op = A.reduce((s, o) => s + o.oi, 0) - oc; return { t, A, oi: oc + op, pc: oc ? +(op / oc).toFixed(3) : null }; });
@@ -1600,6 +1605,17 @@ export default {
         const cur = url.searchParams.get('cur') === 'ETH' ? 'ETH' : 'BTC', arr = (await KV.get('osnap:' + cur, 'json')) || [], mpc = (await KV.get('mpcfg', 'json')) || {}, bx = (await KV.get('bx', 'json')) || {};
         const hist = (bx.hist || []).filter(e => e.flt).map(e => ({ t1: e.t1, label: e.label, dir: e.dir, R: e.R, pnl: e.pnl, flt: e.flt })), mph = (bx.hist || []).filter(e => e.strat === 'mp' && e.sym === cur + '/USDT');
         return json(h, { ok: true, cur, list: arr.slice(-24 * 60), n: arr.length, bot: mpc[cur] || null, st: (bx.bots || {})['mp-' + cur] || null, pos: (bx.pos || []).filter(p => p.strat === 'mp' && p.mpCur === cur).map(p => ({ dir: p.dir, entry: p.entry, sl: p.sl, tps: p.tps.map(t => t.pb || t.p), texp: p.texp, t0: p.t0 })), mph, flt: hist });
+      }
+      if (url.pathname === '/opt/push' && req.method === 'POST') { // App liefert Daten nach, wenn der Server die Börsen nicht erreicht
+        const KV = env.WDESK; if (!KV) return json(h, { error: 'nokv', msg: 'Speicher (KV) fehlt' }, 400);
+        const b = await req.json().catch(() => ({})), cur = b.cur === 'ETH' ? 'ETH' : 'BTC', x = b.snap || {}, now = Date.now();
+        if (!(x.px > 0) || !x.big) return json(h, { error: 'bad', msg: 'unvollständig' }, 400);
+        const k = 'osnap:' + cur, arr = (await KV.get(k, 'json')) || [], last = arr[arr.length - 1];
+        const clean = { t: now, cur, px: +x.px, dvol: x.dvol != null ? +x.dvol : null, oi: Math.round(+x.oi || 0), pc: x.pc != null ? +x.pc : null, src: x.src || {}, cw: +x.cw || null, pw: +x.pw || null, P: x.P || {}, by: 'app',
+          big: { t: +x.big.t, mp: +x.big.mp, oi: Math.round(+x.big.oi || 0), pc: x.big.pc != null ? +x.big.pc : null, cw: +x.big.cw || null, pw: +x.big.pw || null }, near: x.near ? { t: +x.near.t, mp: +x.near.mp, oi: Math.round(+x.near.oi || 0) } : null };
+        if (last && now - last.t < 50 * 60e3 && last.big && last.px) return json(h, { ok: true, skip: 'frisch' });
+        if (last && now - last.t < 50 * 60e3 && !(last.big && last.px)) arr[arr.length - 1] = { ...clean, t: last.t, e: last.e }; else arr.push(clean);
+        if (arr.length > 2200) arr.splice(0, arr.length - 2200); await KV.put(k, JSON.stringify(arr)); return json(h, { ok: true });
       }
       if (url.pathname === '/opt/bot' && req.method === 'POST') {
         const KV = env.WDESK; if (!KV) return json(h, { error: 'nokv', msg: 'Speicher (KV) fehlt' }, 400);
