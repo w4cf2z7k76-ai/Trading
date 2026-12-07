@@ -12,7 +12,7 @@
 //   ANTHROPIC_API_KEY  (Secret)  für die Claude-Analyse in der App (console.anthropic.com)
 //   ALLOWED_ORIGIN     (Text)    https://w4cf2z7k76-ai.github.io
 
-const VERSION = '4.10';
+const VERSION = '4.11';
 const LTF = { '15m': '5m', '1h': '15m', '4h': '1h', '1D': '4h' }; // feiner Einstieg: kleinere Zeiteinheit
 const HOSTS = { demo: 'https://api-demo.bybit.com', live: 'https://api.bybit.com' };
 const RECV = '10000';
@@ -455,6 +455,12 @@ function makeEngine(ctx) {
   H.push(d>0?x.h:x.l);if(H.length>6)H.shift()}
  if(now>pd.end)return drop('keine Bestätigung auf '+tfName(L0)+' in 3 Kerzen');
  if(ch)st.last=pd.tg+` – wartet auf Bestätigung (${tfName(L0)}) · ${pd.n||0}/${Math.round(3*TFMS[tf]/ms)} Kerzen`;return ch}
+  function eView(zA,cfg,dev){const n=zA.length;if(n<3)return null;const pv=zA[n-1];if(!pv.prov)return null;const zc=zA.slice(0,-1),hyp=zc.concat([{...pv,prov:false}]);
+ const all={...cfg,waves:{'1':true,'3':true,'5':true,A:true,C:true},dir:'both'},m=eMatch(hyp,all),mr=eMatch(hyp,cfg),hi=pv.t>0,trig=hi?pv.p*(1-dev):pv.p*(1+dev);
+ const conf=`${hi?'Hoch':'Tief'} ${fmt(pv.p)} bestätigt sich ${hi?'unter':'über'} ${fmt(trig)}`;
+ if(mr){const nm=mr.names[mr.names.length-1];return{k:'m'+mr.wave+mr.side+nm,txt:`läuft Welle ${nm} · ${conf} → <b>${WNAME[mr.wave]} ${mr.side>0?'Long':'Short'}</b> ✓`}}
+ if(m){const nm=m.names[m.names.length-1];return{k:'x'+m.wave+m.side+nm,txt:`läuft Welle ${nm} · ${conf} → ${WNAME[m.wave]} ${m.side>0?'Long':'Short'} <span class="warn">✗ nicht eingestellt</span>`}}
+ const lp=zc[zc.length-1];return{k:'n'+(hi?1:-1),txt:`${hi?'Anstieg':'Rückgang'} seit ${fmt(lp.p)} läuft – an seinem Ende entsteht kein Handelssignal, der Bot wartet auf den nächsten Wellenpunkt danach`}}
   function eBotTick(onClose){let ch=false;
  AC.bots.filter(bt=>bt.type==='elliott'&&bt.state==='run'&&mine(bt)&&!svHold(bt)).forEach(bt=>{eMig(bt);
   const kr=bt.kelly?(bt.kr||kbCalc(bt,botRs(bt),eBotPnl(bt),nowT())):null;
@@ -464,7 +470,8 @@ function makeEngine(ctx) {
   bt.tfs.forEach(tf=>{const st=bt.st[tf]||(bt.st[tf]={});if(st.pend&&(!bt.fine||!ELT[tf]||(bt.tfOff||[]).includes(tf)))st.pend=null;if(st.pend&&eFineLive(bt,tf,st,kr))ch=true;
    const live=S.src==='binance'&&!S.full&&tf!==curTf();if(!onClose&&!live)return;
    const B=tfBars(tf);if(!B||B.length<30)return;if(st.sh){const k0=(st.shs||[]).length;shTick(st,B);if((st.shs||[]).length!==k0)ch=true}const dev=bt.dev||st.dev||(st.dev=devOf(B));
-   const z=zigzag(B,dev).filter(p=>!p.prov);if(z.length<3)return;const lp=z[z.length-1],lt=B[lp.i].t;if(st.lastT===lt)return;const first=st.lastT==null;st.lastT=lt;ch=true;
+   const zA=zigzag(B,dev),z=zA.filter(p=>!p.prov);{const v=eView(zA,eTfCfg(bt,tf),dev);if(v){if(!st.view||st.view.k!==v.k)ch=true;st.view=v}else if(st.view){st.view=null;ch=true}}
+   if(z.length<3)return;const lp=z[z.length-1],lt=B[lp.i].t;if(st.lastT===lt)return;const first=st.lastT==null;st.lastT=lt;ch=true;
    if(first&&bt.skipFirst)return;
    const m=eMatch(z,eTfCfg(bt,tf));if(!m)return;st.match={pts:z.slice(-m.len).map(q=>({t:B[q.i].t,p:q.p})),names:m.names,wave:m.wave,side:m.side};
    const tg=`${tfName(tf)}: ${WNAME[m.wave]} ${m.side>0?'Long':'Short'}`;
