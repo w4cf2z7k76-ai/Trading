@@ -12,7 +12,7 @@
 //   ANTHROPIC_API_KEY  (Secret)  für die Claude-Analyse in der App (console.anthropic.com)
 //   ALLOWED_ORIGIN     (Text)    https://w4cf2z7k76-ai.github.io
 
-const VERSION = '4.19';
+const VERSION = '4.20';
 const LTF = { '15m': '5m', '1h': '15m', '4h': '1h', '1D': '4h' }; // feiner Einstieg: kleinere Zeiteinheit
 const HOSTS = { demo: 'https://api-demo.bybit.com', live: 'https://api.bybit.com' };
 const RECV = '10000';
@@ -574,8 +574,40 @@ function makeEngine(ctx) {
   if(atr[i]!=null&&i>=60){let n=0,k=0;for(let j=Math.max(15,i-99);j<=i;j++){if(atr[j]!=null){n++;if(atr[j]<=atr[i])k++}}ap[i]=k/n}}
  return B._ind={k:ik,atr,rsi,vs,ap,hv}}
   function eFslAdj(mode,d,e,sl,stopW,aH){if(mode==='mittel'&&aH>0&&Math.abs(e-sl)<aH)return e-d*aH;if(mode==='weit'&&stopW>0){const w=stopW*(1-d*.0015);if(d*(e-w)>0&&d*(sl-w)>0)return w}return sl}
+  async function mkData(get,base){const S=base+'USDT',H=36e5,hr=t=>Math.floor(+t/H)*H,cg=u=>get(u).catch(()=>null),BF='https://fapi.binance.com',BY='https://api.bybit.com/v5/market/',OK='https://www.okx.com/api/v5/';
+ const [bk,yk,boi,bt,bpi,bgl,bs,yoi,ytk,yar,ooi,ots,otc,ofr]=await Promise.all([cg(`${BF}/fapi/v1/klines?symbol=${S}&interval=1h&limit=73`),cg(`${BY}kline?category=linear&symbol=${S}&interval=60&limit=73`),cg(`${BF}/futures/data/openInterestHist?symbol=${S}&period=1h&limit=73`),cg(`${BF}/futures/data/takerlongshortRatio?symbol=${S}&period=1h&limit=73`),cg(`${BF}/fapi/v1/premiumIndex?symbol=${S}`),cg(`${BF}/futures/data/globalLongShortAccountRatio?symbol=${S}&period=1h&limit=1`),cg(`https://api.binance.com/api/v3/klines?symbol=${S}&interval=1h&limit=73`),cg(`${BY}open-interest?category=linear&symbol=${S}&intervalTime=1h&limit=73`),cg(`${BY}tickers?category=linear&symbol=${S}`),cg(`${BY}account-ratio?category=linear&symbol=${S}&period=1h&limit=1`),cg(`${OK}rubik/stat/contracts/open-interest-volume?ccy=${base}&period=1H`),cg(`${OK}rubik/stat/taker-volume?ccy=${base}&instType=SPOT&period=1H`),cg(`${OK}rubik/stat/taker-volume-contract?instId=${base}-USDT-SWAP&period=1H&unit=0`),cg(`${OK}public/funding-rate?instId=${base}-USDT-SWAP`)]);
+ const okA=j=>j&&j.code==='0'&&Array.isArray(j.data)?j.data:[],byL=j=>j&&j.result&&Array.isArray(j.result.list)?j.result.list:[],P={};
+ if(Array.isArray(bk)&&bk.length)bk.forEach(k=>P[hr(k[0])]=+k[4]);else byL(yk).forEach(k=>P[hr(k[0])]=+k[4]);
+ const hs=Object.keys(P).map(Number).sort((a,b)=>a-b).slice(-72);if(hs.length<5)return{base,t:Date.now(),err:'Keine Kursdaten für '+S+' (gibt es den Coin als Futures?)'};
+ const pxAt=h=>{let v=null;for(const x of hs){if(x>h)break;v=P[x]}return v!=null?v:P[hs[0]]},ff1=(m)=>{const ks=Object.keys(m).map(Number).sort((a,b)=>a-b);if(!ks.length)return null;let i=0,v=null;return hs.map(h=>{while(i<ks.length&&ks[i]<=h){v=m[ks[i]];i++}return v!=null?v:m[ks[0]]})};
+ const cover=m=>hs.filter(h=>m[h]!=null).length>=hs.length*.6;
+ // Open Interest (in Coins)
+ const oiS={},mB={},mY={},mO={};if(Array.isArray(boi))boi.forEach(x=>mB[hr(x.timestamp)]=+x.sumOpenInterest);byL(yoi).forEach(x=>mY[hr(x.timestamp)]=+x.openInterest);okA(ooi).forEach(x=>{const h=hr(x[0]);if(h>=hs[0]-H)mO[h]=+x[1]/pxAt(h)});
+ [['Binance',mB],['Bybit',mY],['OKX',mO]].forEach(([n,m])=>{if(cover(m))oiS[n]=ff1(m)});const oiN=Object.keys(oiS),oi=oiN.length?hs.map((h,i)=>oiN.reduce((a,n)=>a+(oiS[n][i]||0),0)):null;
+ // Kaufdruck (Taker) in Coins
+ const fB={},fO={},sB={},sO={};if(Array.isArray(bt))bt.forEach(x=>fB[hr(x.timestamp)]=[+x.buyVol,+x.sellVol]);if(Array.isArray(bs))bs.forEach(k=>sB[hr(k[0])]=[+k[9],+k[5]-+k[9]]);okA(otc).forEach(x=>fO[hr(x[0])]=[+x[2],+x[1]]);okA(ots).forEach(x=>sO[hr(x[0])]=[+x[2],+x[1]]);
+ let ref=null;{const v=hs.map(h=>fB[h]).filter(Boolean);if(v.length)ref=v.reduce((a,x)=>a+x[0]+x[1],0)/v.length;else{const t=byL(ytk)[0];if(t&&+t.volume24h>0)ref=+t.volume24h/24}}
+ const fix=m=>{if(!ref)return;const v=hs.map(h=>m[h]).filter(Boolean);if(!v.length)return;const avg=v.reduce((a,x)=>a+x[0]+x[1],0)/v.length;if(avg>ref*30)for(const h in m){const p=pxAt(+h);m[h]=[m[h][0]/p,m[h][1]/p]}};fix(fO);fix(sO);
+ const tk=(L)=>{const use=L.filter(([,m])=>hs.filter(h=>m[h]).length>=hs.length*.5);if(!use.length)return null;return{src:use.map(x=>x[0]),b:hs.map(h=>use.reduce((a,[,m])=>a+(m[h]?m[h][0]:0),0)),s:hs.map(h=>use.reduce((a,[,m])=>a+(m[h]?m[h][1]:0),0))}};
+ const fu=tk([['Binance',fB],['OKX',fO]]),sp=tk([['Binance',sB],['OKX',sO]]);
+ // Funding (pro Abrechnung, in %)
+ const fr={};if(bpi&&bpi.lastFundingRate!=null&&isFinite(+bpi.lastFundingRate))fr.Binance=+bpi.lastFundingRate*100;{const t=byL(ytk)[0];if(t&&t.fundingRate!==''&&t.fundingRate!=null)fr.Bybit=+t.fundingRate*100}{const o=okA(ofr)[0];if(o&&o.fundingRate)fr.OKX=+o.fundingRate*100}
+ let m=null,mSrc=null;if(Array.isArray(bgl)&&bgl.length){m=+bgl[bgl.length-1].longAccount;mSrc='Binance'}else{const y=byL(yar)[0];if(y){m=+y.buyRatio;mSrc='Bybit'}}
+ return{base,t:Date.now(),hs,px:hs.map(h=>P[h]),oi,oiN,fu,sp,fr,m,mSrc}}
+  function mkScore(D){if(!D||D.err||!D.hs)return null;const n=D.hs.length,k=Math.min(24,n-1),ch=a=>a&&a[n-1-k]?(a[n-1]/a[n-1-k]-1)*100:null,sh=T=>{if(!T)return null;let b=0,s=0;for(let i=n-24<0?0:n-24;i<n;i++){b+=T.b[i];s+=T.s[i]}return b+s>0?b/(b+s):null};
+ const F=Object.values(D.fr||{}),x={pc:ch(D.px),oic:ch(D.oi),fr:F.length?F.reduce((a,v)=>a+v,0)/F.length:null,sp:sh(D.sp),fu:sh(D.fu),m:D.m},W=[],p=v=>(v>0?'+':'')+v.toFixed(1).replace('.',',')+' %',q=v=>Math.round(v*100)+' %';
+ if(x.fr!=null){if(x.fr<-.005)W.push({d:1,t:'Funding negativ – Shorts zahlen'});else if(x.fr>.03)W.push({d:-1,t:'Funding hoch – Longs zahlen viel (überfüllt)'});else W.push({d:0,t:'Funding normal'})}
+ if(x.pc!=null&&x.oic!=null){const P=x.pc,O=x.oic;if(P<=-1&&O>=3)W.push({d:1,t:`Kurs ${p(P)}, Open Interest ${p(O)} – viele neue Shorts (Squeeze-Gefahr nach oben)`});
+  else if(P>=1&&O>=3)W.push(x.fr!=null&&x.fr>.02?{d:-1,t:`Kurs ${p(P)}, Open Interest ${p(O)}, Funding hoch – Longs drängen rein (Long-Squeeze-Gefahr)`}:{d:1,t:`Kurs ${p(P)} mit neuem Geld (Open Interest ${p(O)}) – Anstieg ist stark`});
+  else if(P<=-1&&O<=-3)W.push({d:-1,t:`Kurs ${p(P)}, Open Interest ${p(O)} – Longs geben auf (Ausverkauf)`});
+  else if(P>=1&&O<=-3)W.push({d:0,t:`Kurs ${p(P)}, Open Interest ${p(O)} – Shorts schließen, wenig neues Geld`});
+  else W.push({d:0,t:`Open Interest ${p(O)} in 24 Std. – keine starke Bewegung`})}
+ if(x.sp!=null){if(x.sp>=.52)W.push({d:1,t:`Spot kauft (${q(x.sp)} Käufe) – echte Nachfrage`});else if(x.sp<=.48)W.push({d:-1,t:`Spot verkauft (${q(1-x.sp)} Verkäufe)`});else W.push({d:0,t:'Spot ausgeglichen'})}
+ if(x.sp!=null&&x.fu!=null){if(x.sp>=.5&&x.fu<=.48)W.push({d:1,t:'Spot kauft, Futures verkaufen – oft ein Boden'});else if(x.sp<=.5&&x.fu>=.52)W.push({d:-1,t:'Futures kaufen, Spot verkauft – Anstieg nur mit Hebel'})}
+ if(x.m!=null){if(x.m>=.7)W.push({d:-1,t:`Masse sehr Long (${q(x.m)})`});else if(x.m<=.4)W.push({d:1,t:`Masse sehr Short (${q(x.m)} Long)`});else W.push({d:0,t:`Masse normal (${q(x.m)} Long)`})}
+ const s=W.reduce((a,w)=>a+w.d,0);return{s,L:s>=2?'g':s<=-1?'r':'y',S:s<=-2?'g':s>=1?'r':'y',why:W,x}}
   // ---- Ende Code aus der App ----
-  return { S, AC, onPrice, eBotTick, TFMS, laProc, kbCalc, udBuild, udDir };
+  return { S, AC, onPrice, eBotTick, TFMS, laProc, kbCalc, udBuild, udDir, mkData, mkScore };
 }
 const jp = v => { try { return typeof v === 'string' ? JSON.parse(v) : (v || null); } catch (_) { return null; } };
 const ITV = { '1m': ['1', '1m', '1m'], '5m': ['5', '5m', '5m'], '15m': ['15', '15m', '15m'], '1h': ['60', '1h', '1H'], '4h': ['240', '4h', '4H'], '1D': ['D', '1d', '1Dutc'] };
@@ -1383,6 +1415,8 @@ async function fltEval(env, sym, code, dir, px) {
     if (s && Date.now() - s.t < 3 * 36e5 && s.cw != null && s.pw != null) { const blk = dir > 0 ? s.cw > px && (s.cw - px) / px < .015 : s.pw < px && (px - s.pw) / px < .015; out.o = blk ? 'block' : 'ok'; out.ow = dir > 0 ? s.cw : s.pw; } } catch (_) {} }
   try { const j = await oJ(`https://fapi.binance.com/futures/data/topLongShortPositionRatio?symbol=${code}&period=1h&limit=1`), r = Array.isArray(j) && j.length ? +j[j.length - 1].longShortRatio : null;
     if (r != null && isFinite(r)) { out.tr = +r.toFixed(3); out.t = (dir > 0 ? r < .8 : r > 1.25) ? 'block' : 'ok'; } } catch (_) {}
+  // 📊 Futures-Ampel (Open Interest, Funding, Kaufdruck, Masse) – gleiche Regeln wie im Markt-Reiter
+  try { const base = String(code || '').replace(/USDT$/, ''); if (base) { const E = makeEngine({ acct: { bal: 0 }, data: {}, notify: () => {} }), sc = E.mkScore(await E.mkData(u => oJ(u), base)); if (sc && sc.why.length >= 2) { const a = dir > 0 ? sc.L : sc.S; out.a = a === 'r' ? 'block' : 'ok'; out.as = sc.s; } } } catch (_) {}
   return Object.keys(out).length ? out : null;
 }
 // 🧲 Max-Pain-Bot (nur Bybit Demo): in den letzten 3 Tagen vor dem größten Verfall Richtung Max Pain, Ausstieg spätestens 15 Min. vor Verfall
@@ -1606,8 +1640,8 @@ export default {
       // ---- Marktdaten-Weiterleitung (nur öffentliche Daten, feste Liste von Adressen) – Börsen blockieren solche Abrufe direkt aus der Web-App ----
       if (url.pathname === '/px' && req.method === 'GET') {
         let u; try { u = new URL(url.searchParams.get('u') || ''); } catch (_) { return json(h, { error: 'bad', msg: 'Adresse fehlt' }, 400); }
-        const okHost = ['www.okx.com', 'api.gateio.ws', 'fx-api.gateio.ws', 'api.coingecko.com', 'www.deribit.com', 'api.bybit.com', 'eapi.binance.com', 'fapi.binance.com'];
-        const okPath = u.hostname === 'api.coingecko.com' ? /^\/api\/v3\/(coins\/markets|global)$/.test(u.pathname) : u.hostname === 'www.deribit.com' ? /^\/api\/v2\/public\/(get_book_summary_by_currency|get_volatility_index_data)$/.test(u.pathname) : u.hostname === 'api.bybit.com' ? (u.pathname === '/v5/market/tickers' && u.searchParams.get('category') === 'option') || u.pathname === '/v5/market/account-ratio' : u.hostname === 'eapi.binance.com' ? /^\/eapi\/v1\/(exchangeInfo|openInterest|mark|index)$/.test(u.pathname) : u.hostname === 'fapi.binance.com' ? /^\/futures\/data\/(topLongShortPositionRatio|topLongShortAccountRatio|globalLongShortAccountRatio|takerlongshortRatio)$/.test(u.pathname) : /^\/api\/v[45]\//.test(u.pathname);
+        const okHost = ['www.okx.com', 'api.gateio.ws', 'fx-api.gateio.ws', 'api.coingecko.com', 'www.deribit.com', 'api.bybit.com', 'eapi.binance.com', 'fapi.binance.com', 'api.binance.com'];
+        const okPath = u.hostname === 'api.coingecko.com' ? /^\/api\/v3\/(coins\/markets|global)$/.test(u.pathname) : u.hostname === 'www.deribit.com' ? /^\/api\/v2\/public\/(get_book_summary_by_currency|get_volatility_index_data)$/.test(u.pathname) : u.hostname === 'api.bybit.com' ? (u.pathname === '/v5/market/tickers' && ['option', 'linear'].includes(u.searchParams.get('category'))) || /^\/v5\/market\/(account-ratio|open-interest|kline)$/.test(u.pathname) : u.hostname === 'eapi.binance.com' ? /^\/eapi\/v1\/(exchangeInfo|openInterest|mark|index)$/.test(u.pathname) : u.hostname === 'fapi.binance.com' ? /^\/(futures\/data\/(topLongShortPositionRatio|topLongShortAccountRatio|globalLongShortAccountRatio|takerlongshortRatio|openInterestHist)|fapi\/v1\/(premiumIndex|klines))$/.test(u.pathname) : u.hostname === 'api.binance.com' ? u.pathname === '/api/v3/klines' : /^\/api\/v[45]\//.test(u.pathname);
         if (u.protocol !== 'https:' || !okHost.includes(u.hostname) || !okPath) return json(h, { error: 'bad', msg: 'Adresse nicht erlaubt' }, 400);
         const r = await fetch(u.toString(), { headers: { 'Accept': 'application/json', 'User-Agent': 'wellen-desk' }, cf: { cacheTtl: 30 } });
         const t = await r.text();
