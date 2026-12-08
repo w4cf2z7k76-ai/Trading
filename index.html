@@ -1235,9 +1235,9 @@ function renderDrawing(d,isCur){if(d.type==='meas'||d.type==='lpos'||d.type==='s
  R.lines.forEach(l=>{const x0=Math.max(0,xOf(pts[Math.min(l.x0,pts.length-1)].i));const y=Math.round(yOf(l.p))+.5;
   ctx.strokeStyle=l.color;ctx.lineWidth=1;ctx.setLineDash(l.dash?[5,4]:[]);ctx.beginPath();ctx.moveTo(x0,y);ctx.lineTo(PW,y);ctx.stroke();ctx.setLineDash([]);
   ctx.font='10px system-ui,sans-serif';ctx.textAlign='right';ctx.textBaseline='bottom';
-  // Beschriftung bleibt auf ihrer Linie: erst rechts, sonst nach links verschoben (über oder direkt unter der Linie); wird es eng, Kurzform; sonst weglassen
+  // Beschriftung bleibt rechts auf ihrer Linie (direkt darüber oder darunter); wird es eng: Kurzform, sonst weglassen – nie verschieben
   const lbOn=(t,k0,k1)=>{const w=ctx.measureText(t).width+4;for(let k=k0;k<=k1;k++){const xr=PW-6-k*(w+6);if(xr-w<Math.max(2,x0+4))break;for(const top of [y-13,y+1]){if(top<0||top+12>PH)continue;if(!lbHit(xr-w,top,w,12)){LB.push({x:xr-w,y:top,w,h:12});return{xr,top,w,t}}}}return null};
-  const sl=String(l.label).replace(/^GKL /,''),t1=l.label+' ('+fmt(l.p)+')',t2=sl+' · '+fmt(l.p);const P=lbOn(t1,0,0)||lbOn(t2,0,0)||lbOn(t2,1,5)||lbOn(t1,1,5)||lbOn(sl,0,5);if(!P)return;const t=P.t;
+  const sl=String(l.label).replace(/^GKL /,''),t1=l.label+' ('+fmt(l.p)+')',t2=sl+' · '+fmt(l.p);const P=lbOn(t1,0,0)||lbOn(t2,0,0)||lbOn(sl,0,0);if(!P)return;const t=P.t;
   ctx.fillStyle=TH.lbl;ctx.fillRect(P.xr-P.w,P.top,P.w,12);ctx.fillStyle=l.color;ctx.fillText(t,P.xr-2,P.top+11)});
  const xl=(u,v)=>{const p1=pts[u],p2=pts[v];const di=p2.i-p1.i;if(!di)return;const sl=(p2.p-p1.p)/di;ctx.strokeStyle=col;ctx.lineWidth=1;ctx.setLineDash([6,4]);ctx.beginPath();ctx.moveTo(xOf(p1.i),yOf(p1.p));const ie=iOf(PW);ctx.lineTo(PW,yOf(p1.p+sl*(ie-p1.i)));ctx.stroke();ctx.setLineDash([])};
  if(d.type==='tri'||d.type==='diag'){if(pts.length>=4)xl(1,3);if(pts.length>=5)xl(2,4)}
