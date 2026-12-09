@@ -12,7 +12,7 @@
 //   ANTHROPIC_API_KEY  (Secret)  für die Claude-Analyse in der App (console.anthropic.com)
 //   ALLOWED_ORIGIN     (Text)    https://w4cf2z7k76-ai.github.io
 
-const VERSION = '4.21';
+const VERSION = '4.22';
 const LTF = { '15m': '5m', '1h': '15m', '4h': '1h', '1D': '4h' }; // feiner Einstieg: kleinere Zeiteinheit
 const HOSTS = { demo: 'https://api-demo.bybit.com', live: 'https://api.bybit.com' };
 const RECV = '10000';
@@ -887,6 +887,20 @@ function bxEstSet(bx, h, v, ex) {
   if (h.bot != null) { const s = bx.bots[h.bot]; if (s) { s.pnl = (s.pnl || 0) + v - old; const e = (s.rs || []).find(x => x.t1 === h.t1); if (e) { if (R != null && isFinite(R)) e.R = R; else s.rs = s.rs.filter(x => x !== e); } } }
   h.R = R != null && isFinite(R) ? R : null;
 }
+// Positionen, die nicht aus der App/vom Server kamen (z. B. direkt bei Bybit), nach dem Schließen trotzdem im Verlauf buchen
+async function bxExtBook(env, bx, now, since, code, why) {
+  const q = { category: 'linear', startTime: String(Math.max(since, now - 7 * 864e5)), limit: '100' }; if (code) q.symbol = code;
+  const r = await bxCall(env, 'GET', '/v5/position/closed-pnl', q), done = new Set(bx.booked || []), busy = new Set(bx.pos.filter(p => p.mode !== 'spot').map(p => p.code)); let n = 0;
+  for (const x of (r.list || [])) {
+    const k = x.orderId + ':' + x.createdTime; if (done.has(k) || busy.has(x.symbol)) continue;
+    const dir = x.side === 'Buy' ? -1 : 1, qty = bxNum(x.closedSize, 0) || bxNum(x.qty, 0), t1 = +x.updatedTime || +x.createdTime;
+    if (bx.hist.some(h => h.code === x.symbol && !h.ext && Math.abs((h.t1 || 0) - t1) < 30 * 60e3)) continue; // gehört zu einer schon gebuchten App-/Bot-Position
+    bx.hist.push({ code: x.symbol, id: 'x' + x.orderId, bot: null, hand: true, ext: true, mode: 'fut', label: x.symbol.replace(/USDT$/, '/USDT') + ' 🔗', sym: x.symbol.replace(/USDT$/, '/USDT'), dir, entry: bxNum(x.avgEntryPrice, 0), exit: bxNum(x.avgExitPrice, 0), qty, pnl: bxNum(x.closedPnl, 0), R: null, why: why || 'außerhalb der App', tf: null, wave: null, strat: null, t0: +x.createdTime, t1, ex: 'bybit', lev: bxNum(x.leverage, 0) || null });
+    bx.booked = [k, ...(bx.booked || [])].slice(0, 200); done.add(k); n++;
+  }
+  if (n) { bx.hist.sort((a, b) => (b.t1 || 0) - (a.t1 || 0)); if (bx.hist.length > 100) bx.hist.length = 100; }
+  return n;
+}
 // geschlossene Position so buchen, wie Bybit abgerechnet hat
 async function bxBook(env, bx, p, now, ev) {
   let L = [];
@@ -1154,6 +1168,7 @@ async function bxHand(env, b, opt = {}) {
       const sz = bxNum(x.size, 0), q = op === 'close' ? sz : bxFloor(sz * Math.min(1, Math.max(.05, +b.pct || .5)), ins.step); if (!(q >= ins.min)) throw new Error('Teil zu klein');
       await bxCall(env, 'POST', '/v5/order/create', { category: 'linear', symbol: code, side: x.side === 'Buy' ? 'Sell' : 'Buy', orderType: 'Market', qty: bxS(q, ins.step), reduceOnly: true, positionIdx: +x.positionIdx || 0 });
       if (op === 'close') { try { await bxCall(env, 'POST', '/v5/order/cancel-all', { category: 'linear', symbol: code }); } catch (_) {} }
+      try { await new Promise(r => setTimeout(r, 1500)); if (await bxExtBook(env, bx, now, now - 5 * 60e3, code, op === 'close' ? 'Von Hand geschlossen' : 'Von Hand teilweise geschlossen')) await bxSave(KV, bx); } catch (_) {}
       ev.push({ title: `🟠 Bybit Demo: ${code} ${op === 'close' ? 'geschlossen' : 'teilweise geschlossen'}`, body: `${q} Stk. zum Marktpreis · von dir`, sym: code.replace(/USDT$/, '/USDT') });
       return { ok: true, events: ev.map(e => e.title + ' · ' + e.body) };
     }
@@ -1238,7 +1253,7 @@ async function bxRun(env, opt = {}) {
   const cpc = env.__live ? {} : ((await KV.get('cpcfg', 'json')) || {}), cpOn = !!(cpc.on && (cpc.wallets || []).length);
   if (!run.length && !mpOn && !cpOn && !bx.pos.length && !bx.hist.some(e => e.mode === 'spot' && !e.fix && e.entry > 0 && e.qty > 0 && e.pnl < -0.5 * e.entry * e.qty)) return { skip: 'nobots' };
   // flüchtige Werte (letzter Kurs, nachgezogener Stop – den kennt Bybit selbst) lösen kein Speichern aus
-  const sig = () => JSON.stringify(bx, (k, v) => (k === 'lastPx' || k === 'sl' || k === 'w') ? undefined : v);
+  const sig = () => JSON.stringify(bx, (k, v) => (k === 'lastPx' || k === 'sl' || k === 'w' || k === 'extT') ? undefined : v);
   const before = sig(), ev = [], res = { pos: [], ent: [] };
   const log = m => { bx.err.unshift({ t: now, m }); if (bx.err.length > 20) bx.err.length = 20; };
   let wal, pl;
@@ -1365,6 +1380,7 @@ async function bxRun(env, opt = {}) {
     } catch (e) { log(`${y}: ${e.message}`); }
   }
   if (mpOn && !cfg.lock && !dlb) { try { await mpRun(env, bx, cfg, mpc, equity, now, ev, log, bpos); } catch (e) { log('Max-Pain-Bot: ' + e.message); } }
+  if (now - (bx.extT || 0) > 10 * 60e3) { try { await bxExtBook(env, bx, now, (bx.extT || now - 3 * 864e5) - 10 * 60e3); bx.extT = now; } catch (e) { log('Verlauf nachbuchen: ' + e.message); } }
   if (cpOn && !env.__live && !cfg.lock) { try { await cpRun(env, bx, cpc, equity, now, ev, log, bpos, dlb); } catch (e) { log('Wallet-Kopie: ' + e.message); } }
   // Positionen, die gerade geschlossen werden sollen (Signalwechsel), sofort schließen
   for (const p of bx.pos.filter(p => p.close && !p.closing)) { try { await bxClose(env, p, bpos[p.code], p.close); } catch (e) { log(`${p.label}: Schließen fehlgeschlagen – ${e.message}`); } }
