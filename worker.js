@@ -12,7 +12,7 @@
 //   ANTHROPIC_API_KEY  (Secret)  für die Claude-Analyse in der App (console.anthropic.com)
 //   ALLOWED_ORIGIN     (Text)    https://w4cf2z7k76-ai.github.io
 
-const VERSION = '4.20';
+const VERSION = '4.21';
 const LTF = { '15m': '5m', '1h': '15m', '4h': '1h', '1D': '4h' }; // feiner Einstieg: kleinere Zeiteinheit
 const HOSTS = { demo: 'https://api-demo.bybit.com', live: 'https://api.bybit.com' };
 const RECV = '10000';
@@ -1146,7 +1146,18 @@ async function bxHand(env, b, opt = {}) {
       if (!p.filled) ev.push({ title: `🟠 Bybit Demo: Spot-Kauf ${ins.base} ${b.type === 'market' ? 'gesendet' : 'liegt'}`, body: `${qty} ${ins.base}${b.type !== 'market' ? ' bei ' + deNum(+b.price) : ''}`, sym: p.sym });
     }
   } else {
-    const p = find(); if (!p) throw new Error('Position/Order nicht gefunden – evtl. schon geschlossen');
+    const p = find();
+    // Position, die der Server nicht kennt (z. B. direkt bei Bybit eröffnet): trotzdem schließen / halb schließen
+    if (!p && (op === 'close' || op === 'part') && b.mode !== 'spot' && /^[A-Z0-9]{2,20}USDT$/.test(String(b.code || ''))) {
+      const code = String(b.code), ins = await bxInstr(env, code), pl = await bxCall(env, 'GET', '/v5/position/list', { category: 'linear', symbol: code }), x = (pl.list || []).find(y => bxNum(y.size, 0) > 0);
+      if (!x) throw new Error('Keine offene Position bei Bybit');
+      const sz = bxNum(x.size, 0), q = op === 'close' ? sz : bxFloor(sz * Math.min(1, Math.max(.05, +b.pct || .5)), ins.step); if (!(q >= ins.min)) throw new Error('Teil zu klein');
+      await bxCall(env, 'POST', '/v5/order/create', { category: 'linear', symbol: code, side: x.side === 'Buy' ? 'Sell' : 'Buy', orderType: 'Market', qty: bxS(q, ins.step), reduceOnly: true, positionIdx: +x.positionIdx || 0 });
+      if (op === 'close') { try { await bxCall(env, 'POST', '/v5/order/cancel-all', { category: 'linear', symbol: code }); } catch (_) {} }
+      ev.push({ title: `🟠 Bybit Demo: ${code} ${op === 'close' ? 'geschlossen' : 'teilweise geschlossen'}`, body: `${q} Stk. zum Marktpreis · von dir`, sym: code.replace(/USDT$/, '/USDT') });
+      return { ok: true, events: ev.map(e => e.title + ' · ' + e.body) };
+    }
+    if (!p) throw new Error('Position/Order nicht gefunden – evtl. schon geschlossen');
     const cat = p.mode === 'spot' ? 'spot' : 'linear';
     if (op === 'amend') { // Preis einer wartenden Einstiegs-Order ändern
       if (p.filled) throw new Error('Order ist schon ausgeführt');
@@ -1224,7 +1235,8 @@ async function bxRun(env, opt = {}) {
   const { bx, cfg } = await bxLoad(KV);
   const run = Object.values(cfg.bots).filter(b => b.state === 'run' && b.type === 'elliott');
   const mpc = env.__live ? {} : ((await KV.get('mpcfg', 'json')) || {}), mpOn = Object.values(mpc).some(c => c && c.on);
-  if (!run.length && !mpOn && !bx.pos.length && !bx.hist.some(e => e.mode === 'spot' && !e.fix && e.entry > 0 && e.qty > 0 && e.pnl < -0.5 * e.entry * e.qty)) return { skip: 'nobots' };
+  const cpc = env.__live ? {} : ((await KV.get('cpcfg', 'json')) || {}), cpOn = !!(cpc.on && (cpc.wallets || []).length);
+  if (!run.length && !mpOn && !cpOn && !bx.pos.length && !bx.hist.some(e => e.mode === 'spot' && !e.fix && e.entry > 0 && e.qty > 0 && e.pnl < -0.5 * e.entry * e.qty)) return { skip: 'nobots' };
   // flüchtige Werte (letzter Kurs, nachgezogener Stop – den kennt Bybit selbst) lösen kein Speichern aus
   const sig = () => JSON.stringify(bx, (k, v) => (k === 'lastPx' || k === 'sl' || k === 'w') ? undefined : v);
   const before = sig(), ev = [], res = { pos: [], ent: [] };
@@ -1279,9 +1291,9 @@ async function bxRun(env, opt = {}) {
         else { if (now - p.t0 > 3 * 60e3) { bx.pos = bx.pos.filter(q => q !== p); log(`${p.label}: Einstieg wurde bei Bybit nicht ausgeführt`); } continue; }
       }
       if (sz <= 0) { p.gone = p.gone || now; if (await bxBook(env, bx, p, now, ev)) { try { await bxCall(env, 'POST', '/v5/order/cancel-all', { category: 'linear', symbol: p.code }); } catch (_) {} } continue; }
-      const kill = !hand && cfg.kill && cfg.kill > p.t0, mpP = p.strat === 'mp';
+      const kill = !hand && cfg.kill && cfg.kill > p.t0, mpP = p.strat === 'mp', cpP = p.strat === 'cp';
       if (mpP && !p.close && p.texp && now >= p.texp - 15 * 60e3) p.close = 'Verfall';
-      if ((!hand && (mpP ? !(mpc[p.mpCur] && mpc[p.mpCur].on) : (!c || c.state !== 'run'))) || kill || p.close) { await bxClose(env, p, x, p.close || (kill ? 'Not-Aus' : 'Bot gestoppt')); continue; }
+      if ((!hand && (cpP ? !cpOn : mpP ? !(mpc[p.mpCur] && mpc[p.mpCur].on) : (!c || c.state !== 'run'))) || kill || p.close) { await bxClose(env, p, x, p.close || (kill ? 'Not-Aus' : cpP ? 'Kopieren ausgeschaltet' : 'Bot gestoppt')); continue; }
       const m = await bxManage(env, p, x, now, pref);
       if (m === 'be') { p.hitsSeen = p.hits; ev.push({ title: `🟠 Bybit Demo: ${p.label}`, body: `Ziel 1 erreicht · Stop auf Einstand ${deNum(p.sl)}`, sym: p.sym }); }
       else if (hand && (p.hits || 0) > (p.hitsSeen || 0)) { p.hitsSeen = p.hits; ev.push({ title: `🟠 Bybit Demo: ${p.label} Ziel ${p.hits} erreicht`, body: `Rest ${deNum(sz)} Stk. läuft weiter`, sym: p.sym }); }
@@ -1353,6 +1365,7 @@ async function bxRun(env, opt = {}) {
     } catch (e) { log(`${y}: ${e.message}`); }
   }
   if (mpOn && !cfg.lock && !dlb) { try { await mpRun(env, bx, cfg, mpc, equity, now, ev, log, bpos); } catch (e) { log('Max-Pain-Bot: ' + e.message); } }
+  if (cpOn && !env.__live && !cfg.lock) { try { await cpRun(env, bx, cpc, equity, now, ev, log, bpos, dlb); } catch (e) { log('Wallet-Kopie: ' + e.message); } }
   // Positionen, die gerade geschlossen werden sollen (Signalwechsel), sofort schließen
   for (const p of bx.pos.filter(p => p.close && !p.closing)) { try { await bxClose(env, p, bpos[p.code], p.close); } catch (e) { log(`${p.label}: Schließen fehlgeschlagen – ${e.message}`); } }
   res.ms = Date.now() - t0run; res.events = ev.map(e => e.title + ' · ' + e.body);
@@ -1420,6 +1433,45 @@ async function fltEval(env, sym, code, dir, px) {
   return Object.keys(out).length ? out : null;
 }
 // 🧲 Max-Pain-Bot (nur Bybit Demo): in den letzten 3 Tagen vor dem größten Verfall Richtung Max Pain, Ausstieg spätestens 15 Min. vor Verfall
+// 🐋 Wallet-Kopie auf Bybit Demo: gefolgte Hyperliquid-Wallets prüfen (jede Minute, auch bei geschlossener App) – eröffnen, drehen, schließen nachmachen
+async function cpRun(env, bx, cpc, equity, now, ev, log, bpos, dlb) {
+  const KV = env.WDESK, snap = (await KV.get('cpsnap', 'json')) || {}, snap0 = JSON.stringify(snap), s = bx.bots.cp || (bx.bots.cp = {}), slp = Math.min(10, Math.max(1, +cpc.slp || 3)) / 100, risk = Math.min(2, Math.max(.1, +cpc.risk || .5));
+  let errN = 0; const msgs = [];
+  for (const w of (cpc.wallets || []).slice(0, 10)) {
+    let st; try { const r = await fetch('https://api.hyperliquid.xyz/info', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ type: 'clearinghouseState', user: w.a }) }); if (!r.ok) throw new Error('HTTP ' + r.status); st = await r.json(); }
+    catch (e) { errN++; msgs.push(`${w.n || w.a.slice(0, 8)}: Hyperliquid nicht erreichbar (${e.message})`); continue; }
+    const cur = {}; ((st && st.assetPositions) || []).map(x => x.position).filter(p => p && +p.szi !== 0).forEach(p => { cur[p.coin] = { dir: +p.szi > 0 ? 1 : -1, sz: Math.abs(+p.szi) }; });
+    const old = snap[w.a], nm = w.n || (w.a.slice(0, 6) + '…' + w.a.slice(-4)); snap[w.a] = cur;
+    if (!old) { msgs.push(`${nm}: beobachtet (${Object.keys(cur).length} offen – bestehende werden nicht kopiert)`); continue; }
+    const mine = coin => bx.pos.filter(p => p.strat === 'cp' && p.cpA === w.a && p.cpCoin === coin && !p.close);
+    // geschlossen oder gedreht → eigene Kopie schließen
+    for (const coin of Object.keys(old)) {
+      const n = cur[coin]; if (n && n.dir === old[coin].dir) continue;
+      const had = mine(coin); for (const p of had) { p.close = n ? 'Wallet hat gedreht' : 'Wallet hat geschlossen'; msgs.push(`${nm}: ${coin} ${n ? 'gedreht' : 'geschlossen'} – Kopie wird geschlossen`); }
+      if (n && had.length) delete snap[w.a][coin]; // erst schließen, im nächsten Lauf in die neue Richtung eröffnen
+    }
+    // neu eröffnet → kopieren
+    for (const coin of Object.keys(cur)) {
+      if (old[coin] && old[coin].dir === cur[coin].dir) continue; if (!snap[w.a][coin]) continue;
+      if (dlb) { msgs.push(`${nm}: ${coin} nicht kopiert – Tagesverlust-Grenze erreicht`); continue; }
+      if (!/^[A-Z0-9]{2,12}$/.test(coin)) { msgs.push(`${nm}: ${coin} gibt es nicht auf Bybit`); continue; }
+      const code = coin + 'USDT', n = cur[coin];
+      if (bpos[code] || bx.pos.some(p => p.code === code && p.mode !== 'spot' && !p.close)) { msgs.push(`${nm}: ${coin} übersprungen – schon eine Position auf ${code}`); continue; }
+      if (bx.pos.filter(p => !p.close && !p.gone && p.mode !== 'spot').length >= BX_POS_MAX) { msgs.push(`${nm}: ${coin} übersprungen – max. ${BX_POS_MAX} Bybit-Positionen`); continue; }
+      let px = 0; try { const k = await klines(code, '1m', 2, 'bybit'); if (!k.err) px = k.bars[k.bars.length - 1].c; } catch (_) {}
+      if (!(px > 0)) { msgs.push(`${nm}: ${coin} gibt es nicht auf Bybit`); continue; }
+      const sl = px * (1 - n.dir * slp), r$ = equity * risk / 100, qty = r$ / (px * slp), lev = Math.max(1, Math.min(BX_LEV_MAX, Math.floor(.9 / (slp + .006))));
+      const np = { id: Math.max(Date.now(), ...bx.pos.map(p => +p.id || 0)) + 1, key: 'binance:' + coin + '/USDT', sym: coin + '/USDT', label: coin + '/USDT 🐋' + nm, mode: 'fut', lev, dir: n.dir, entry: px, qty, qty0: qty, sl, sl0: sl, tps: [], be: false, trail: 0, t0: now, risk$: r$, bot: 'cp', btf: 'Kopie', strat: 'cp', cpA: w.a, cpCoin: coin };
+      try { const errs = await bxOpen(env, np, code, now); bx.pos.push(np); msgs.push(`${nm}: ${coin} ${n.dir > 0 ? 'Long' : 'Short'} kopiert @ ${deNum(np.entry)}`);
+        ev.push({ title: `🐋 Bybit Demo: ${coin} ${n.dir > 0 ? 'Long' : 'Short'} kopiert`, body: `von ${nm} · @ ${deNum(np.entry)} · ${np.qty0b} Stk. · Stop ${deNum(np.sl)} (${Math.round(slp * 100)} %)`, sym: coin + '/USDT' }); errs.forEach(m => log(`${np.label}: ${m}`)); }
+      catch (e) { msgs.push(`${nm}: ${coin} Order fehlgeschlagen – ${e.message}`); log(`${np.label}: ${e.message}`); }
+    }
+  }
+  for (const a of Object.keys(snap)) if (!(cpc.wallets || []).some(w => w.a === a)) delete snap[a];
+  if (JSON.stringify(snap) !== snap0) await KV.put('cpsnap', JSON.stringify(snap)); // nur bei Änderung speichern (KV-Schreiblimit)
+  const t = msgs.length ? msgs.slice(-4).join(' · ') : (errN ? 'Hyperliquid nicht erreichbar' : `läuft · ${(cpc.wallets || []).length} Wallets · ${bx.pos.filter(p => p.strat === 'cp' && !p.close).length} Kopien offen`);
+  if ((msgs.length || !s.last || /^läuft/.test(s.last)) && s.last !== t) { s.last = t; s.t = now; }
+}
 async function mpRun(env, bx, cfg, mpc, equity, now, ev, log, bpos) {
   for (const cur of ['BTC', 'ETH']) {
     const c = mpc[cur]; if (!c || !c.on) continue; const id = 'mp-' + cur, s = bx.bots[id] || (bx.bots[id] = {}), setL = t => { if (s.last !== t) s.last = t; };
@@ -1667,6 +1719,18 @@ export default {
         if (last && now - last.t < 50 * 60e3 && !(last.big && last.px)) arr[arr.length - 1] = { ...clean, t: last.t, e: last.e }; else arr.push(clean);
         if (arr.length > 2200) arr.splice(0, arr.length - 2200); await KV.put(k, JSON.stringify(arr)); return json(h, { ok: true });
       }
+      if (url.pathname === '/cp/cfg') {
+        const KV = env.WDESK; if (!KV) return json(h, { error: 'nokv', msg: 'Speicher (KV) fehlt' }, 400);
+        let c = (await KV.get('cpcfg', 'json')) || {};
+        if (req.method === 'POST') {
+          if (!(env.BYBIT_DEMO_KEY && env.BYBIT_DEMO_SECRET)) return json(h, { error: 'nokey', msg: 'Bybit-Demo-Schlüssel fehlt im Server' }, 400);
+          const b = await req.json().catch(() => ({}));
+          const ws = (Array.isArray(b.wallets) ? b.wallets : []).filter(w => w && /^0x[0-9a-fA-F]{40}$/.test(w.a)).slice(0, 10).map(w => ({ a: w.a.toLowerCase(), n: String(w.n || '').slice(0, 24) }));
+          c = { on: !!b.on, risk: Math.min(2, Math.max(.1, +b.risk || .5)), slp: Math.min(10, Math.max(1, +b.slp || 3)), wallets: ws, t: Date.now() }; await KV.put('cpcfg', JSON.stringify(c));
+        }
+        const bx = (await KV.get('bx', 'json')) || {};
+        return json(h, { ok: true, cfg: c, st: (bx.bots || {}).cp || null, pos: (bx.pos || []).filter(p => p.strat === 'cp').map(p => ({ label: p.label, dir: p.dir, entry: p.entry, sl: p.sl, t0: p.t0, close: p.close || null })), hist: (bx.hist || []).filter(e => e.strat === 'cp').slice(0, 20).map(e => ({ label: e.label, dir: e.dir, pnl: e.pnl, R: e.R, t1: e.t1, why: e.why })) });
+      }
       if (url.pathname === '/opt/bot' && req.method === 'POST') {
         const KV = env.WDESK; if (!KV) return json(h, { error: 'nokv', msg: 'Speicher (KV) fehlt' }, 400);
         if (!(env.BYBIT_DEMO_KEY && env.BYBIT_DEMO_SECRET)) return json(h, { error: 'nokey', msg: 'Bybit-Demo-Schlüssel fehlt im Server' }, 400);
@@ -1793,7 +1857,7 @@ export default {
           try {
             const wal = await bxCall(env, 'GET', '/v5/account/wallet-balance', { accountType: 'UNIFIED' }); const a = (wal.list || [])[0] || {}; out.equity = bxNum(a.totalEquity, null); out.avail = bxNum(a.totalAvailableBalance, null);
             const pl = await bxCall(env, 'GET', '/v5/position/list', { category: 'linear', settleCoin: 'USDT', limit: '200' }); const L = (pl.list || []).filter(x => bxNum(x.size, 0) > 0);
-            out.pos = L.map(x => { const p = bx.pos.find(q => q.code === x.symbol && q.mode !== 'spot'); return { code: x.symbol, sym: p ? p.sym : x.symbol, bot: p ? p.bot : null, label: p ? p.label : x.symbol + ' (nicht aus der App)', hand: !!(p && p.kind === 'hand'), manual: !!(p && p.manual), id: p ? p.id : null, dir: x.side === 'Buy' ? 1 : -1, size: bxNum(x.size, 0), entry: bxNum(x.avgPrice, 0), mark: bxNum(x.markPrice, 0), sl: bxNum(x.stopLoss, 0) || null, upnl: bxNum(x.unrealisedPnl, 0), lev: bxNum(x.leverage, 0), tps: p ? p.tps.filter(t => !t.skip).map(t => t.pb || t.p) : [], hits: p ? p.hits || 0 : 0, wave: p ? p.wave : null, tf: p ? p.btf : null, lcs: p ? p.lcs || [] : [] }; });
+            out.pos = L.map(x => { const p = bx.pos.find(q => q.code === x.symbol && q.mode !== 'spot'); return { code: x.symbol, sym: p ? p.sym : x.symbol, bot: p ? p.bot : null, label: p ? p.label : x.symbol + ' (nicht aus der App)', hand: !!(p && p.kind === 'hand'), manual: !!(p && p.manual), id: p ? p.id : null, dir: x.side === 'Buy' ? 1 : -1, size: bxNum(x.size, 0), entry: bxNum(x.avgPrice, 0), mark: bxNum(x.markPrice, 0), sl: bxNum(x.stopLoss, 0) || null, upnl: bxNum(x.unrealisedPnl, 0), lev: bxNum(x.leverage, 0), tps: p ? p.tps.filter(t => !t.skip).map(t => t.pb || t.p) : [], hits: p ? p.hits || 0 : 0, wave: p ? p.wave : null, tf: p ? p.btf : null, lcs: p ? p.lcs || [] : [], strat: p ? p.strat || null : null }; });
           } catch (e) { out.bybitErr = e.message; }
         }
         return json(h, out);

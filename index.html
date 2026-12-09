@@ -2776,10 +2776,10 @@ function pcBxHand(x){const sp=x.mode==='spot',pos=!sp&&(LVD.pos||[]).find(p=>p.s
  return pcHTML({bx:true,fk:'h'+x.id,icon:isLvT()?'🔴':'🟠',id:x.id,code:x.code,mode:x.mode,sym:x.sym,spot:sp,base:x.base,dir:sp?1:x.dir,qty,entry,mark:cur,lev,liq:pos?+pos.liqPrice:null,margin:sp?qty*entry:qty*entry/lev,up,sl,tps:x.tps,lcs:x.lcs,can:{tpsl:true,lclose:true,be:true},
   note:[x.be?'Einstand nach Ziel 1':'',x.trail>0?'Nachzieh-Stop '+ff(x.trail)+' %':'',sp&&sl?'Stop überwacht dein Server':''].filter(Boolean).join(' · ')})}
 // Bybit-Demo: Bot-Positionen / direkt bei Bybit eröffnete → Karte
-function pcBxPos(p){const Lg=p.side==='Buy',bp=((BXS&&BXS.pos)||[]).find(x=>!x.hand&&BIN[x.sym]===p.symbol),bot=bp&&AC.bots.find(b=>b.ex==='bybit'&&b.key==='binance:'+bp.sym&&b.state==='run'),h=bp?bp.hits||0:0,T=bp&&bp.tps&&bp.tps.length?bp.tps:(+p.takeProfit?[+p.takeProfit]:[]);
+function pcBxPos(p){const Lg=p.side==='Buy',bp=((BXS&&BXS.pos)||[]).find(x=>!x.hand&&x.id!=null&&(x.code===p.symbol||BIN[x.sym]===p.symbol)),bot=bp&&AC.bots.find(b=>b.ex==='bybit'&&b.key==='binance:'+bp.sym&&b.state==='run'),h=bp?bp.hits||0:0,T=bp&&bp.tps&&bp.tps.length?bp.tps:(+p.takeProfit?[+p.takeProfit]:[]);
  const qty=+p.size,entry=+p.avgPrice,lev=+p.leverage||1;
- return pcHTML({bx:true,fk:'b'+p.symbol,icon:bp?'🤖':'🔗',id:bp?bp.id:null,code:p.symbol,mode:'fut',sym:bp?bp.sym:p.symbol,dir:Lg?1:-1,qty,entry,mark:+p.markPrice,lev,liq:+p.liqPrice,margin:qty*entry/lev,up:+p.unrealisedPnl,sl:+p.stopLoss,tps:T.map((t,i)=>({p:+t,hit:i<h})),lcs:bp&&bp.lcs,can:{tpsl:!!bp,lclose:!!bp,be:!!bp},
-  note:bp?(bp.manual?'✋ Von dir übernommen – Stop und Ziele steuerst du':'Verwaltet vom Elliott-Bot '+(bot?(bot.label||'').replace(/^Elliott-Bot\s*/,''):bp.sym||'')+' – Stop/Ziele steuert der Bot, bis du sie änderst'):'Direkt bei Bybit eröffnet – dort verwalten'})}
+ return pcHTML({bx:true,fk:'b'+p.symbol,icon:bp?(bp.strat==='cp'?'🐋':'🤖'):'🔗',id:bp?bp.id:null,code:p.symbol,mode:'fut',sym:bp?bp.sym:p.symbol,dir:Lg?1:-1,qty,entry,mark:+p.markPrice,lev,liq:+p.liqPrice,margin:qty*entry/lev,up:+p.unrealisedPnl,sl:+p.stopLoss,tps:T.map((t,i)=>({p:+t,hit:i<h})),lcs:bp&&bp.lcs,can:{tpsl:!!bp,lclose:!!bp,be:!!bp},
+  note:bp&&bp.strat==='cp'?'🐋 Wallet-Kopie (Server) – wird geschlossen, wenn die Wallet schließt oder dreht':bp&&bp.strat==='mp'?'🧲 Max-Pain-Bot – schließt spätestens 15 Min. vor dem Verfall':bp?(bp.manual?'✋ Von dir übernommen – Stop und Ziele steuerst du':'Verwaltet vom Elliott-Bot '+(bot?(bot.label||'').replace(/^Elliott-Bot\s*/,''):bp.sym||'')+' – Stop/Ziele steuert der Bot, bis du sie änderst'):'Nicht aus der App (z. B. direkt bei Bybit eröffnet) – Schließen geht trotzdem, Stop/Ziele bei Bybit ändern'})}
 // App-Demo → Karte
 function pcApp(p){const own=mine(p),bc=!own&&bgOf(p),m=own||!!bc,fut=pmode(p)==='fut';let u=null;try{u=own?upnl(p):bc?inCtx(bc,()=>upnl(p)):null}catch(_){}const cp=own?lastP():bc?bc.px:null;if(cp)p.lpx=cp;const mk=p.lpx||p.entry;if(u==null)u=(mk-p.entry)*p.dir*p.qty;
  return pcHTML({app:true,fk:'a'+p.id,p,pid:p.id,sym:p.label,spot:!fut,base:(p.label||'').split('/')[0],dir:p.dir,qty:p.qty,entry:p.entry,mark:mk,lev:p.lev||1,liq:p.liq,margin:fut?p.qty*p.entry/(p.lev||1):p.qty*p.entry,up:u,sl:p.sl,tps:p.tps,can:{tpsl:true,lclose:true,be:true,flip:fut&&m},extra:p.replay?'<span class="tg">Replay</span>':'',
@@ -4478,7 +4478,8 @@ async function smLoadTop(){if(SMV.busy)return;SMV.busy=true;SMV.stat='Lade Rangl
 async function smWallet(a){SMV.det={a,loading:true};renderSmart();$('#panel').scrollTop=0;
  try{const [st,fills]=await Promise.all([hl({type:'clearinghouseState',user:a}),hl({type:'userFills',user:a})]);SMV.det={a,st,fills:(fills||[]).slice(0,25)}}catch(e){SMV.det={a,err:netErr(e)}}renderSmart()}
 function smPositions(st){return((st&&st.assetPositions)||[]).map(x=>x.position).filter(p=>p&&+p.szi!==0).map(p=>({coin:p.coin,dir:+p.szi>0?1:-1,sz:Math.abs(+p.szi),entry:+p.entryPx,val:+p.positionValue,upnl:+p.unrealizedPnl,roe:+p.returnOnEquity,liq:p.liquidationPx!=null?+p.liquidationPx:null,lev:p.leverage?+p.leverage.value:1}))}
-function smFollow(a){if(SM.watch.some(w=>w.a===a)){SM.watch=SM.watch.filter(w=>w.a!==a);delete SM.snap[a];toast('Nicht mehr gefolgt')}
+function smFollow(a){smFollow0(a);cpSync()}
+function smFollow0(a){if(SM.watch.some(w=>w.a===a)){SM.watch=SM.watch.filter(w=>w.a!==a);delete SM.snap[a];toast('Nicht mehr gefolgt')}
  else{if(SM.watch.length>=10){toast('Maximal 10 Wallets');return}SM.watch.push({a,n:smName(a)});toast('Du folgst jetzt '+smName(a)+' – neue Trades werden gemeldet');smPoll(true)}smSave();renderSmart()}
 async function smCopyManual(coin,dir){const sym=HLSYM[coin];if(!sym)return;
  if(S.custom||S.sym!==sym){S.custom=null;S.sym=sym;$('#sym').value=sym;await loadData()}
@@ -4505,6 +4506,28 @@ function smCopyOpen(w,coin,n,px){const sym=HLSYM[coin],tag=w.a+'|'+coin;if(AC.po
  if(p){p.copy=tag;p.copyN=w.n;toast(`🐋 Kopiert: ${sym} ${n.dir>0?'Long':'Short'} @ ${fmt(px)} (Spielgeld)`)}}
 function smCopyClose(w,coin,px,why){AC.pos.filter(p=>p.copy===w.a+'|'+coin).forEach(p=>closePart(p,px,p.qty,why))}
 setInterval(()=>smPoll(),60000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)smPoll()});
+/* 🐋 Wallet-Kopie auf Bybit Demo über den Server (läuft auch bei geschlossener App) */
+const CP={r:null,t:0,busy:false};
+async function cpLoad(force){if(!lvTokOK())return null;if(CP.r&&!force&&Date.now()-CP.t<30000)return CP.r;try{CP.r=await lvApi('/cp/cfg');CP.t=Date.now()}catch(e){CP.r={err:e.message};CP.t=Date.now()}return CP.r}
+async function cpSet(o){if(CP.busy)return;CP.busy=true;try{const c=(CP.r&&CP.r.cfg)||{};const b={on:o.on!=null?o.on:!!c.on,risk:o.risk||c.risk||.5,slp:o.slp||c.slp||SM.slp||3,wallets:SM.watch.map(w=>({a:w.a,n:w.n}))};
+ if(b.on&&!b.wallets.length){toast('Erst einer Wallet folgen');CP.busy=false;return}
+ CP.r=await lvApi('/cp/cfg',b);CP.t=Date.now();if(o.on!=null)toast(b.on?'🐋 Kopie auf Bybit Demo läuft – auch bei geschlossener App':'🐋 Kopie auf Bybit Demo aus – offene Kopien werden geschlossen')}catch(e){toast('Server: '+e.message)}CP.busy=false;if(S.tab==='smart')renderSmart()}
+function cpSync(){if(CP.r&&CP.r.cfg&&CP.r.cfg.on)cpSet({})}
+function cpHtml(){let h=`<div class="card" style="border-color:#ffb347"><h4><span>🐋 Auf Bybit Demo kopieren (Server)</span></h4>`;
+ if(!lvTokOK())return h+`<div class="mut" style="font-size:12px">Dafür den Server mit Bybit Demo verbinden (oben auf BYBIT-DEMO umschalten und anmelden).</div></div>`;
+ const R=CP.r;if(!R){cpLoad().then(()=>{if(S.tab==='smart')renderSmart()});return h+'<div class="mut">Lade …</div></div>'}
+ if(R.err)return h+`<div class="warn" style="font-size:12px">${R.err}</div></div>`;
+ const c=R.cfg||{},on=!!c.on,st=R.st||{},dt=t=>new Date(t).toLocaleString('de-DE',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
+ h+=`<label class="row"><input type="checkbox" id="cpOn" ${on?'checked':''}> Neue Positionen der gefolgten Wallets (${SM.watch.length}) auf Bybit Demo nachtraden – und schließen, wenn die Wallet schließt oder dreht</label>
+ <div class="row">Risiko <span class="chips" id="cpRisk" style="margin:0">${[.25,.5,1].map(v=>`<button data-r="${v}" class="${v===(+c.risk||.5)?'on':''}">${ff(v)} %</button>`).join('')}</span></div>
+ <div class="row">Stop <span class="chips" id="cpSl" style="margin:0">${[2,3,5,8].map(v=>`<button data-s="${v}" class="${v===(+c.slp||3)?'on':''}">${v} %</button>`).join('')}</span></div>`;
+ if(on)h+=`<div style="font-size:12px;margin-top:4px"><b>Status:</b> ${st.last||'wartet auf ersten Lauf (jede Minute)'}${st.t?` <span class="mut">· ${dt(st.t)}</span>`:''}</div>`;
+ const P=(R.pos||[]).filter(p=>!p.close);if(P.length)h+=`<div style="font-size:12px;margin-top:6px"><b>Offene Kopien</b><br>${P.map(p=>`<span class="${p.dir>0?'ok':'bad'}">${p.dir>0?'Long':'Short'}</span> ${p.label} @ ${fmt(p.entry)} · Stop ${fmt(p.sl)}`).join('<br>')}</div>`;
+ const H=R.hist||[];if(H.length){const sum=H.reduce((a,e)=>a+(+e.pnl||0),0);h+=`<div style="font-size:12px;margin-top:6px"><b>Letzte Kopien</b> <span class="${sum>=0?'ok':'bad'}">${sum>=0?'+':''}${money(sum)}</span><br>${H.slice(0,6).map(e=>`${dt(e.t1)} ${e.label} <span class="${e.pnl>=0?'ok':'bad'}">${e.pnl>=0?'+':''}${money(e.pnl)}</span> <span class="mut">${e.why||''}</span>`).join('<br>')}</div>`}
+ h+=`<div class="mut" style="font-size:11px;margin-top:6px">Nur Bybit Demo, nie Live. Der Server prüft jede Minute – auch wenn die App zu ist. Bestehende Positionen einer Wallet werden nicht kopiert, nur neue. Coins, die es auf Bybit nicht gibt, werden übersprungen. Hebel automatisch passend zum Stop (max. 20×), höchstens ${15} Bybit-Positionen gleichzeitig, Tagesverlust-Grenze gilt.</div></div>`;
+ return h}
+function cpBind(){const o=$('#cpOn');if(!o)return;o.onchange=e=>cpSet({on:e.target.checked});
+ document.querySelectorAll('#cpRisk [data-r]').forEach(b=>b.onclick=()=>cpSet({risk:+b.dataset.r}));document.querySelectorAll('#cpSl [data-s]').forEach(b=>b.onclick=()=>cpSet({slp:+b.dataset.s}))}
 function renderSmart(){const el=$('#smOut');if(!el)return;const dt=t=>{const d=new Date(t);return `${d.getDate()}.${d.getMonth()+1}. ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`};
  let h=SMV.stat?`<div class="card" style="font-size:12px">${SMV.stat}</div>`:'';
  const D=SMV.det;
@@ -4513,7 +4536,7 @@ function renderSmart(){const el=$('#smOut');if(!el)return;const dt=t=>{const d=n
   else{const ps=smPositions(D.st),av=D.st.marginSummary?+D.st.marginSummary.accountValue:0;
    h+=`<div style="font-size:13px;margin:4px 0">Kontowert <b>${usd(av)}</b> · ${ps.length} offene Positionen</div>`;
    ps.forEach(p=>{const ok=!!HLSYM[p.coin];h+=`<div class="pos"><b class="${p.dir>0?'ok':'bad'}">${p.dir>0?'Long':'Short'}</b> <b>${p.coin}</b> ${p.lev}× · ${usd(p.val)}<br><span class="mut">Einstieg ${fmt(p.entry)}${p.liq?' · Liq '+fmt(p.liq):''} · G/V <span class="${p.upnl>=0?'ok':'bad'}">${usd(p.upnl)} (${pct(p.roe)})</span></span>
-    <div class="row"><button data-cp="${p.coin}|${p.dir}" ${ok?'':'disabled style="opacity:.4"'}>${ok?'↪ Mit Spielgeld nachtraden':'nicht in der App verfügbar'}</button></div></div>`});
+    <div class="row"><button data-cp="${p.coin}|${p.dir}" ${ok?'':'disabled style="opacity:.4"'}>${ok?(BYm()?(isLvT()?'↪ Auf Bybit LIVE nachtraden (Formular)':'↪ Auf Bybit Demo nachtraden (Formular)'):'↪ Mit Spielgeld nachtraden'):'nicht in der App verfügbar'}</button></div></div>`});
    if(D.fills&&D.fills.length){h+='<div style="font-size:13px;margin-top:8px"><b>Letzte Trades</b></div><table>';D.fills.slice(0,15).forEach(f=>h+=`<tr><td>${dt(f.time)} <b>${f.coin}</b> <span class="${/Long/.test(f.dir)===/Open/.test(f.dir)?'ok':'bad'}">${f.dir||(f.side==='B'?'Kauf':'Verkauf')}</span></td><td>${fmt(+f.px)}${+f.closedPnl?`<br><small class="${+f.closedPnl>0?'ok':'bad'}">${usd(+f.closedPnl)}</small>`:''}</td></tr>`);h+='</table>'}}
   const fw=SM.watch.some(w=>w.a===D.a);h+=`<div class="row" style="flex-wrap:wrap"><button id="smFol" class="${fw?'':'on'}">${fw?'Nicht mehr folgen':'★ Folgen'}</button><a href="https://app.hyperliquid.xyz/explorer/address/${D.a}" style="color:var(--blue);font-size:13px">Im Hyperliquid-Explorer</a></div></div>`}
  h+=`<div class="card"><h4><span>★ Gefolgte Wallets (${SM.watch.length}/10)</span></h4>`;
@@ -4523,7 +4546,8 @@ function renderSmart(){const el=$('#smOut');if(!el)return;const dt=t=>{const d=n
  h+=`<div class="card"><h4><span>🤖 Automatisch kopieren (Spielgeld)</span></h4><label class="row"><input type="checkbox" id="smAuto" ${SM.auto?'checked':''}> Neue Positionen gefolgter Wallets automatisch nachtraden und schließen, wenn sie schließen</label>
  <div class="row">Risiko <span class="chips" id="smRisk" style="margin:0">${[.5,1,2].map(v=>`<button data-r="${v}" class="${v===SM.risk?'on':''}">${ff(v)} %</button>`).join('')}</span></div>
  <div class="row">Eigener Stop <span class="chips" id="smSl" style="margin:0">${[2,3,5,8].map(v=>`<button data-s="${v}" class="${v===SM.slp?'on':''}">${v} %</button>`).join('')}</span></div>
- <div class="mut" style="font-size:11px">Nur BTC, ETH, SOL, XRP, BNB, DOGE. Prüfung jede Minute, solange die App offen ist – du kommst also immer etwas später rein als das Original. Hebel max. 20×. Der eigene Stop schützt dich, falls die Wallet ihren Verlust laufen lässt.</div></div>`;
+ <div class="warn" style="font-size:11px">Kopiert nur ins Spielgeld-Konto der App (APP-DEMO) – nicht auf Bybit. Für Bybit Demo: Karte „🐋 Auf Bybit Demo kopieren“.</div><div class="mut" style="font-size:11px">Nur BTC, ETH, SOL, XRP, BNB, DOGE. Prüfung jede Minute, solange die App offen ist – du kommst also immer etwas später rein als das Original. Hebel max. 20×. Der eigene Stop schützt dich, falls die Wallet ihren Verlust laufen lässt.</div></div>`;
+ h+=cpHtml();
  if(SM.alerts.length){h+=`<div class="card"><h4><span>🔔 Meldungen</span><button id="smClr">Leeren</button></h4><table>`;SM.alerts.slice(0,15).forEach(x=>h+=`<tr><td>${dt(x.t)} <b>${x.n}</b><br><span class="mut">${x.coin} ${x.txt}</span></td><td>${x.px?fmt(x.px):''}</td></tr>`);h+='</table></div>'}
  const srt={score:(a,b)=>b.score-a.score,month:(a,b)=>b.w.month.roi-a.w.month.roi,week:(a,b)=>b.w.week.pnl-a.w.week.pnl,size:(a,b)=>b.av-a.av}[SM.sort];
  h+=`<div class="card"><h4><span>🏆 Top-Trader Hyperliquid</span><button id="smLoad" ${SMV.busy?'disabled':''}>${SM.top.length?'Neu laden':'Laden'}</button></h4>`;
@@ -4540,7 +4564,7 @@ function renderSmart(){const el=$('#smOut');if(!el)return;const dt=t=>{const d=n
  on('#smRisk button',b=>{SM.risk=+b.dataset.r;smSave();renderSmart()});on('#smSl button',b=>{SM.slp=+b.dataset.s;smSave();renderSmart()});on('#smSort button',b=>{SM.sort=b.dataset.o;smSave();renderSmart()});
  if($('#smClose'))$('#smClose').onclick=()=>{SMV.det=null;renderSmart()};if($('#smFol'))$('#smFol').onclick=()=>smFollow(SMV.det.a);
  if($('#smClr'))$('#smClr').onclick=()=>{SM.alerts=[];smSave();renderSmart()};
- $('#smLoad').onclick=smLoadTop;$('#smAuto').onchange=e=>{SM.auto=e.target.checked;smSave();toast(SM.auto?'Auto-Kopie an (Spielgeld)':'Auto-Kopie aus')};
+ $('#smLoad').onclick=smLoadTop;$('#smAuto').onchange=e=>{SM.auto=e.target.checked;smSave();toast(SM.auto?'Auto-Kopie an (Spielgeld)':'Auto-Kopie aus')};cpBind();
  $('#smAdd').onclick=()=>{const a=$('#smAddr').value.trim().toLowerCase();if(!/^0x[0-9a-f]{40}$/.test(a)){toast('Ungültige Adresse (0x + 40 Zeichen)');return}if(!SM.watch.some(w=>w.a===a))smFollow(a);smWallet(a)}}
 
 /* ---------- Teiler Chart/Fenster + iPhone-Höhe ---------- */
