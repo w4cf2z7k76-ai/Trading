@@ -2410,7 +2410,8 @@ const lvTokOK=()=>!!(LVT&&LVT.exp>Date.now());
 // 🔴 Bybit LIVE handeln: nur wenn in der App freigeschaltet (Face ID) – Demo und Live sind auf dem Server getrennt
 const isLvT=()=>LIVE.mode==='blive'&&!!LIVE.trade&&LVU;const BYm=()=>LIVE.mode==='bdemo'||isLvT();const exAcc=()=>isLvT()?'bybitL':'bybit';
 const BXLIVE_OPS=['/bx/state','/bx/hand','/bx/hist','/bx/eqh','/bx/daylim','/bx/lim','/bx/mmode'];
-async function lvApi(path,body,ms){try{return await lvApi0(path,body,ms)}catch(e){elogApp(/^\/px/.test(path)?'daten':'verbindung',`Server ${String(path).split('?')[0]}: ${e.name==='AbortError'?'Zeitüberschreitung':e.message}`);throw e}}
+let KVFULL=0;const kvFull=()=>Date.now()<KVFULL;
+async function lvApi(path,body,ms){if(kvFull()&&body&&/^\/(sync|push\/alive)$/.test(path)){const e=new Error('Server-Speicher voll – bis 01:00 Uhr pausiert');e.code='kvfull';throw e}try{return await lvApi0(path,body,ms)}catch(e){if(/limit exceeded/i.test(e.message)){const d=new Date();d.setUTCHours(24,1,0,0);KVFULL=d.getTime()}elogApp(/^\/px/.test(path)?'daten':'verbindung',`Server ${String(path).split('?')[0]}: ${e.name==='AbortError'?'Zeitüberschreitung':e.message}`);throw e}}
 async function lvApi0(path,body,ms){if(!LIVE.url)throw new Error('Keine Server-Adresse eingetragen');
  if(isLvT()&&body&&BXLIVE_OPS.includes(path)){body={...body,acc:'live'};if(path==='/bx/hand'){if(!LIVE.pk)throw new Error('Für Live-Handel zuerst Face ID einrichten');if(!(await faceCheck()))throw new Error('Face ID abgebrochen – nichts gesendet')}}const ctl=new AbortController(),to=setTimeout(()=>ctl.abort(),ms||15000);let r;
  try{r=await fetch(LIVE.url.replace(/\/+$/,'')+path,{method:body?'POST':'GET',headers:{'Content-Type':'application/json',...(LVT&&path!=='/login'?{Authorization:'Bearer '+LVT.tok}:{})},body:body?JSON.stringify(body):undefined,signal:ctl.signal})}
@@ -3120,7 +3121,7 @@ setTimeout(()=>{updMode();lvRefresh(true)},1500);
 /* ---------- Menü oben rechts ---------- */
 /* 🩺 Fehler-Protokoll: App-, Verbindungs-, Daten- und Server/Bot-Fehler an einer Stelle */
 const ER=Object.assign({l:[],seen:0},store('wdesk_elog')||{});ER.srv=[];ER.srvT=0;ER.f=ER.f||'all';ER.open=null;
-const ER_KN=/Deribit.*(403|gesperrt)|Binance.*(403|451|gesperrt)|eapi\.binance|fapi\.binance|deribit\.com|Positionierung: keine Daten|HTTP 429|HTTP 451|\/px\b.*(404|nicht gefunden)|Face ID abgebrochen/i;
+const ER_KN=/Deribit.*(403|gesperrt)|Binance.*(403|451|gesperrt)|^(BTC|ETH) Bybit: HTTP 403|eapi\.binance|fapi\.binance|deribit\.com|Positionierung: keine Daten|HTTP 429|HTTP 451|\/px\b.*(404|nicht gefunden)|Face ID abgebrochen/i;
 function elogApp(a,m){try{m=String(m||'').replace(/(token|secret|key|sign|password)=?[^\s&,]*/gi,'$1=…').slice(0,300);const now=Date.now(),k=a+'|'+m.replace(/[0-9][0-9.,:]*/g,'#'),e=ER.l.find(x=>x.k===k);
  if(e){e.n++;e.t=now;e.m=m}else ER.l.unshift({k,a,m,n:1,t0:now,t:now,kn:ER_KN.test(m)||(navigator.onLine===false||document.hidden)&&/Failed to fetch|Load failed|NetworkError|Zeitüberschreitung/i.test(m)||undefined});ER.l=ER.l.filter(x=>now-x.t<7*864e5).slice(0,300);store('wdesk_elog',{l:ER.l,seen:ER.seen,f:ER.f});erBadge()}catch(_){}}
 window.addEventListener('error',e=>elogApp('app',`Programmfehler: ${e.message||e}${e.filename?' ('+String(e.filename).split('/').pop()+':'+e.lineno+')':''}`));
@@ -4131,8 +4132,10 @@ const COIN=()=>BIN[S.sym].replace('USDT','');
 const CTVAL={BTC:.01,ETH:.1,SOL:1,XRP:100,BNB:.01,DOGE:1000};
 async function okxCt(c){if(CTVAL[c]||CTVAL[c]===0)return CTVAL[c];try{const j=await pxJ(`https://www.okx.com/api/v5/public/instruments?instType=SWAP&instId=${c}-USDT-SWAP`);const v=j&&j.data&&j.data[0]&&+j.data[0].ctVal;CTVAL[c]=v>0?v:0}catch(e){CTVAL[c]=0}return CTVAL[c]}
 /* öffentliche Börsendaten, die direkte Abrufe aus der Web-App blockieren (OKX, Gate.io) → über den eigenen Server holen, sonst direkt versuchen */
-async function pxJ(u){if(LIVE.url&&lvTokOK()){try{return await lvApi('/px?u='+encodeURIComponent(u))}catch(e){if(e.code!=='bad'&&!/404|nicht gefunden/i.test(e.message))throw e}}return getJ(u)}
-async function getJ(u){try{return await getJ0(u)}catch(e){let h='';try{const U=new URL(u);h=U.host+U.pathname.slice(0,40)}catch(_){}elogApp('daten',`${h}: ${e.name==='AbortError'?'Zeitüberschreitung (10 s)':e.message}`);throw e}}
+async function pxJ(u){try{return await pxJ0(u)}catch(e){erNet(u,e);throw e}}
+async function pxJ0(u){if(LIVE.url&&lvTokOK()){try{return await lvApi0('/px?u='+encodeURIComponent(u))}catch(e){if(e.code!=='bad'&&!/404|nicht gefunden/i.test(e.message))throw e}}return getJ0(u)}
+function erNet(u,e){let h='';try{const U=new URL(u);h=U.host+U.pathname.slice(0,40)}catch(_){}elogApp('daten',`${h}: ${e&&e.name==='AbortError'?'Zeitüberschreitung (10 s)':e&&e.message}`)}
+async function getJ(u){try{return await getJ0(u)}catch(e){erNet(u,e);throw e}}
 async function getJ0(u){const ctl=new AbortController(),to=setTimeout(()=>ctl.abort(),10000);try{const r=await fetch(u,{signal:ctl.signal});if(!r.ok)throw new Error('HTTP '+r.status);return await r.json()}finally{clearTimeout(to)}}
 const OIF={
  binance:async(sym,tf)=>{const per={'1m':'5m','5m':'5m','15m':'15m','1h':'1h','4h':'4h','1D':'1d'}[tf];const [oi,ls]=await Promise.all([getJ(`https://fapi.binance.com/futures/data/openInterestHist?symbol=${sym}&period=${per}&limit=500`),getJ(`https://fapi.binance.com/futures/data/globalLongShortAccountRatio?symbol=${sym}&period=${per}&limit=500`).catch(()=>[])]);
@@ -4258,7 +4261,7 @@ const OPM={JAN:0,FEB:1,MAR:2,APR:3,MAY:4,JUN:5,JUL:6,AUG:7,SEP:8,OCT:9,NOV:10,DE
 function optParse(n){const m=/^([A-Z]+)-(\d{1,2})([A-Z]{3})(\d{2})-([\d.]+)-([CP])$/.exec(n||'');if(!m||OPM[m[3]]==null)return null;return{exp:Date.UTC(2000+ +m[4],OPM[m[3]],+m[2],8),k:+m[5],c:m[6]==='C'}}
 function optMaxPain(L){const ks=[...new Set(L.map(x=>x.k))].sort((a,b)=>a-b);let best=null,bv=Infinity;for(const X of ks){let v=0;for(const o of L)v+=o.oi*(o.c?Math.max(0,X-o.k):Math.max(0,o.k-X));if(v<bv){bv=v;best=X}}return best}
 // erst direkt (Deribit erlaubt Abrufe aus dem Browser), sonst über den eigenen Server
-async function optGet(u){try{return await getJ(u)}catch(e){return await pxJ(u)}}
+async function optGet(u){try{return await getJ0(u)}catch(e){try{return await pxJ0(u)}catch(e2){erNet(u,e2);throw e2}}}
 async function optDeribit(cur,now){const [bk,dv]=await Promise.all([optGet(`https://www.deribit.com/api/v2/public/get_book_summary_by_currency?currency=${cur}&kind=option`),optGet(`https://www.deribit.com/api/v2/public/get_volatility_index_data?currency=${cur}&start_timestamp=${now-3*864e5}&end_timestamp=${now}&resolution=3600`).catch(()=>null)]);
  const R=(bk&&bk.result)||[];if(!R.length)throw new Error('Deribit: keine Daten');const L=[];
  for(const r of R){const p=optParse(r.instrument_name);if(!p||!(p.exp>now))continue;L.push({...p,oi:+r.open_interest||0,vol:+r.volume||0,iv:+r.mark_iv||0,u:+r.underlying_price||0})}
