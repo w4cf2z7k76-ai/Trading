@@ -12,7 +12,7 @@
 //   ANTHROPIC_API_KEY  (Secret)  für die Claude-Analyse in der App (console.anthropic.com)
 //   ALLOWED_ORIGIN     (Text)    https://w4cf2z7k76-ai.github.io
 
-const VERSION = '4.23';
+const VERSION = '4.24';
 const LTF = { '15m': '5m', '1h': '15m', '4h': '1h', '1D': '4h' }; // feiner Einstieg: kleinere Zeiteinheit
 const HOSTS = { demo: 'https://api-demo.bybit.com', live: 'https://api.bybit.com' };
 const RECV = '10000';
@@ -117,6 +117,21 @@ async function sendPush(env, sub, msg) {
   const r = await fetch(sub.endpoint, { method: 'POST', body, headers: { 'Content-Encoding': 'aes128gcm', 'Content-Type': 'application/octet-stream', TTL: '86400', Urgency: 'high', Authorization: await vapidAuth(env, sub.endpoint) } });
   let txt = ''; try { txt = (await r.text()).slice(0, 160); } catch (_) {}
   return { status: r.status, txt };
+}
+// 🩺 Fehler-Protokoll: Fehler aus allen Server-Läufen sammeln (gleiche zusammengefasst), 7 Tage / max. 300 Einträge
+let ELOG = [];
+const ELOG_KNOWN = /Deribit.*(403|gesperrt)|Binance.*(403|451|gesperrt)|Positionierung: keine Daten|HTTP 429/i;
+function elogPush(a, m, imp) { ELOG.push({ a, m: String(m || '').replace(/(token|secret|key|sign|password)=?[^\s&,]*/gi, '$1=…').slice(0, 300), imp: !!imp, t: Date.now() }); }
+async function elogFlush(env) {
+  const items = ELOG; ELOG = []; if (!items.length || !env.WDESK) return;
+  const KV = env.WDESK, now = Date.now(), L = (await KV.get('elog', 'json')) || { w: 0, l: [] }; let neu = false; const imp = [];
+  for (const it of items) {
+    const k = it.a + '|' + it.m.replace(/[0-9][0-9.,:]*/g, '#'), e = L.l.find(x => x.k === k);
+    if (e) { e.n = (e.n || 1) + 1; e.t = Math.max(e.t, it.t); e.m = it.m; } else { L.l.unshift({ k, a: it.a, m: it.m, n: 1, t0: it.t, t: it.t, kn: ELOG_KNOWN.test(it.m) || undefined }); neu = true; if (it.imp) imp.push(it); }
+  }
+  L.l = L.l.filter(x => now - x.t < 7 * 864e5).sort((a, b) => b.t - a.t).slice(0, 300);
+  if (neu || now - (L.w || 0) > 15 * 60e3) { L.w = now; await KV.put('elog', JSON.stringify(L)); }
+  for (const it of imp.slice(0, 2)) { try { await pushAll(env, { title: '⚠️ Fehler: ' + (it.a === 'bot' ? 'Bot/Bybit' : it.a), body: it.m.slice(0, 160), sym: '' }); } catch (_) {} }
 }
 async function pushAll(env, msg, skipAlive) {
   const KV = env.__KV0 || env.WDESK; const subs = (await KV.get('subs', 'json')) || []; if (!subs.length) return { sent: 0 };
@@ -1255,7 +1270,7 @@ async function bxRun(env, opt = {}) {
   // flüchtige Werte (letzter Kurs, nachgezogener Stop – den kennt Bybit selbst) lösen kein Speichern aus
   const sig = () => JSON.stringify(bx, (k, v) => (k === 'lastPx' || k === 'sl' || k === 'w' || k === 'extT' || k === 'hl') ? undefined : v);
   const before = sig(), ev = [], res = { pos: [], ent: [] };
-  const log = m => { bx.err.unshift({ t: now, m }); if (bx.err.length > 20) bx.err.length = 20; };
+  const log = m => { bx.err.unshift({ t: now, m }); if (bx.err.length > 20) bx.err.length = 20; elogPush('bot', (env.__live ? '[LIVE] ' : '') + m, /order|stop|abgelehnt|fehlgeschlagen|insufficient|margin|nicht gesetzt|rejected/i.test(m)); };
   let wal, pl;
   try { wal = await bxCall(env, 'GET', '/v5/account/wallet-balance', { accountType: 'UNIFIED' }); pl = await bxCall(env, 'GET', '/v5/position/list', { category: 'linear', settleCoin: 'USDT', limit: '200' }); }
   catch (e) {
@@ -1426,6 +1441,7 @@ async function optRun(env) {
   T[cur] = now; await KV.put('osnapT', JSON.stringify(T));
   const { L, src, dvol, spot, err } = await oLoad(cur, now), P = await oPosi(cur + 'USDT');
   if (!P.ok) err.Positionierung = 'keine Daten';
+  for (const [k, v] of Object.entries(err)) elogPush('daten', `${cur} ${k}: ${v}`);
   const tot = L.reduce((s, o) => s + o.oi, 0); let snap = { t: now, cur, px: spot || null, dvol, P, e: Object.keys(err).length ? err : undefined, by: 'server' };
   if (L.length && spot) {
     const E = {}; L.forEach(o => (E[o.exp] = E[o.exp] || []).push(o));
@@ -1459,7 +1475,7 @@ async function cpRun(env, bx, cpc, equity, now, ev, log, bpos, dlb) {
     for (let k = 0; k < 3 && !st; k++) { try { if (k) await new Promise(r => setTimeout(r, 1200 * k)); const r = await fetch('https://api.hyperliquid.xyz/info', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ type: 'clearinghouseState', user: w.a }) }); if (!r.ok) throw new Error('HTTP ' + r.status); st = await r.json(); } catch (e) { em = e.message; } }
     const hs = s.hl || (s.hl = {}), hw = hs[w.a] || (hs[w.a] = { ok: 0, err: 0, f: 0, h: Math.floor(now / 36e5) });
     if (hw.h !== Math.floor(now / 36e5)) { hw.pok = hw.ok; hw.perr = hw.err; hw.ok = 0; hw.err = 0; hw.h = Math.floor(now / 36e5); }
-    if (!st) { errN++; hw.err++; hw.f = (hw.f || 0) + 1; if (hw.f === 15) msgs.push(`${w.n || w.a.slice(0, 8)}: Hyperliquid seit 15 Min. nicht erreichbar (${em}) – Kopien verzögern sich`); continue; }
+    if (!st) { errN++; hw.err++; hw.f = (hw.f || 0) + 1; if (hw.f === 15) { msgs.push(`${w.n || w.a.slice(0, 8)}: Hyperliquid seit 15 Min. nicht erreichbar (${em}) – Kopien verzögern sich`); elogPush('daten', `Hyperliquid seit 15 Min. nicht erreichbar (${em}) – Wallet ${w.n || w.a.slice(0, 8)}`, true); } continue; }
     hw.ok++; if (hw.f >= 15) msgs.push(`${w.n || w.a.slice(0, 8)}: Hyperliquid wieder erreichbar`); hw.f = 0;
     const cur = {}; ((st && st.assetPositions) || []).map(x => x.position).filter(p => p && +p.szi !== 0).forEach(p => { cur[p.coin] = { dir: +p.szi > 0 ? 1 : -1, sz: Math.abs(+p.szi) }; });
     const old = snap[w.a], nm = w.n || (w.a.slice(0, 6) + '…' + w.a.slice(-4)); snap[w.a] = cur;
@@ -1485,7 +1501,7 @@ async function cpRun(env, bx, cpc, equity, now, ev, log, bpos, dlb) {
       const np = { id: Math.max(Date.now(), ...bx.pos.map(p => +p.id || 0)) + 1, key: 'binance:' + coin + '/USDT', sym: coin + '/USDT', label: coin + '/USDT 🐋' + nm, mode: 'fut', lev, dir: n.dir, entry: px, qty, qty0: qty, sl, sl0: sl, tps: [], be: false, trail: 0, t0: now, risk$: r$, bot: 'cp', btf: 'Kopie', strat: 'cp', cpA: w.a, cpCoin: coin };
       try { const errs = await bxOpen(env, np, code, now); bx.pos.push(np); msgs.push(`${nm}: ${coin} ${n.dir > 0 ? 'Long' : 'Short'} kopiert @ ${deNum(np.entry)}`);
         ev.push({ title: `🐋 Bybit Demo: ${coin} ${n.dir > 0 ? 'Long' : 'Short'} kopiert`, body: `von ${nm} · @ ${deNum(np.entry)} · ${np.qty0b} Stk. · Stop ${deNum(np.sl)} (${Math.round(slp * 100)} %)`, sym: coin + '/USDT' }); errs.forEach(m => log(`${np.label}: ${m}`)); }
-      catch (e) { msgs.push(`${nm}: ${coin} Order fehlgeschlagen – ${e.message}`); log(`${np.label}: ${e.message}`); }
+      catch (e) { msgs.push(`${nm}: ${coin} Order fehlgeschlagen – ${e.message}`); log(`Wallet-Kopie ${np.label}: Order fehlgeschlagen – ${e.message}`); }
     }
   }
   for (const a of Object.keys(snap)) if (!(cpc.wallets || []).some(w => w.a === a)) delete snap[a];
@@ -1692,7 +1708,7 @@ async function repRun(env, opt = {}) {
 }
 
 export default {
-  async scheduled(event, env, ctx) { KENV = env; ctx.waitUntil(Promise.all([watchRun(env).catch(() => null), engRun(env).catch(() => null), bxRun(env).catch(() => null), optRun(env).catch(() => null), repRun(env).catch(() => null), eqRun(env).catch(() => null), ...(env.BYBIT_KEY && env.BYBIT_SECRET && env.WDESK ? [bxRun(liveEnv(env)).catch(() => null), eqRun(liveEnv(env)).catch(() => null)] : [])])); },
+  async scheduled(event, env, ctx) { KENV = env; const c = n => e => { elogPush('server', `${n}: ${e && e.message || e}`, true); return null; }; ctx.waitUntil(Promise.all([watchRun(env).catch(c('Alarme')), engRun(env).catch(c('Automatik')), bxRun(env).catch(c('Bybit-Demo-Lauf')), optRun(env).catch(c('Options-Schnappschuss')), repRun(env).catch(c('Bericht')), eqRun(env).catch(c('Kontostand')), ...(env.BYBIT_KEY && env.BYBIT_SECRET && env.WDESK ? [bxRun(liveEnv(env)).catch(c('Bybit-LIVE-Lauf')), eqRun(liveEnv(env)).catch(c('Kontostand LIVE'))] : [])]).then(() => elogFlush(env)).catch(() => null)); },
   async fetch(req, env) {
     KENV = env;
     const h = cors(env, req);
@@ -1742,6 +1758,11 @@ export default {
         if (last && now - last.t < 50 * 60e3 && last.big && last.px) return json(h, { ok: true, skip: 'frisch' });
         if (last && now - last.t < 50 * 60e3 && !(last.big && last.px)) arr[arr.length - 1] = { ...clean, t: last.t, e: last.e }; else arr.push(clean);
         if (arr.length > 2200) arr.splice(0, arr.length - 2200); await KV.put(k, JSON.stringify(arr)); return json(h, { ok: true });
+      }
+      if (url.pathname === '/elog') {
+        const KV = env.WDESK; if (!KV) return json(h, { ok: true, l: [] });
+        if (req.method === 'POST') { const b = await req.json().catch(() => ({})); if (b.clear) await KV.put('elog', JSON.stringify({ w: Date.now(), l: [] })); }
+        const L = (await KV.get('elog', 'json')) || { l: [] }; return json(h, { ok: true, l: L.l || [] });
       }
       if (url.pathname === '/cp/cfg') {
         const KV = env.WDESK; if (!KV) return json(h, { error: 'nokv', msg: 'Speicher (KV) fehlt' }, 400);

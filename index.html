@@ -25,6 +25,7 @@ button.on{background:var(--onbg);border-color:var(--acc);color:var(--acc)}
 #pcTile{position:absolute;left:10px;z-index:4;background:rgba(22,27,34,.86);border:1px solid #ff9800;color:#e6edf3;border-radius:12px;padding:5px 9px;font-size:11px;line-height:1.35;cursor:pointer;max-width:70%;backdrop-filter:blur(6px)}
 #syBar{position:fixed;left:8px;right:8px;top:calc(env(safe-area-inset-top,0px) + 6px);z-index:9000;background:#2b2f3a;border:1px solid #f0b90b;color:#fff;border-radius:14px;padding:8px 10px;font-size:13px;display:flex;align-items:center;gap:8px;justify-content:space-between;box-shadow:0 6px 24px rgba(0,0,0,.4)}#syBar button{flex:none}
 html.sync-ro #pnList button,html.sync-ro #bList button,html.sync-ro #tkSend{opacity:.45}
+#bMenu.has-e::before{content:'';position:absolute;left:5px;bottom:5px;width:9px;height:9px;border-radius:50%;background:#f7a600;box-shadow:0 0 0 2px var(--bg,#0d1117);pointer-events:none}
 #bMenu.has-n::after{content:attr(data-n);position:absolute;top:2px;right:2px;min-width:17px;height:17px;padding:0 4px;box-sizing:border-box;border-radius:9px;background:#ff3b5c;color:#fff;font:700 10px/17px system-ui,sans-serif;text-align:center;box-shadow:0 0 0 2px var(--bg,#0d1117);pointer-events:none}
 .inb{display:flex;gap:10px;align-items:flex-start;padding:10px 8px;border-bottom:1px solid var(--line);cursor:pointer}.inb.rd{opacity:.55}.inb-ic{position:relative;width:28px;text-align:center;font-size:18px}.inb-ic i{position:absolute;top:-1px;right:0;width:9px;height:9px;border-radius:50%;background:#ff3b5c}.inb-t{font-weight:600;font-size:14px}.inb-b{font-size:13px;margin-top:2px}.inb-w{font-size:11px;color:var(--mut);margin-top:3px}.inb-go{color:var(--mut);align-self:center}
 .mdot{display:inline-block;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:#ff3b5c;color:#fff;font:700 11px/18px system-ui;text-align:center;margin-left:6px}
@@ -422,6 +423,7 @@ html[data-theme=bybit] input[type=range]{accent-color:var(--acc)}html[data-theme
   <div class="row"><button data-close>Schließen</button></div>
 </div></div>
 
+<div class="modal" id="mElog"><div class="box" style="width:min(96%,520px)"><h3>🩺 Fehler-Protokoll</h3><div id="erOut"></div><div class="row"><button data-close class="on">Schließen</button></div></div></div>
 <div class="modal" id="mMenu"><div class="box" style="width:min(96%,460px)">
   <h3>☰ Menü</h3>
   <div id="menuOut"></div>
@@ -602,7 +604,7 @@ const pct=v=>(v*100).toFixed(1).replace('.',',')+' %';
 const ff=v=>String(v).replace('.',',');
 function rng(seed){let s=seed>>>0||1;return()=>{s^=s<<13;s>>>=0;s^=s>>>17;s^=s<<5;s>>>=0;return s/4294967296}}
 function hash(str){let h=2166136261;for(const c of str){h^=c.charCodeAt(0);h=Math.imul(h,16777619)}return h>>>0}
-function toast(t){const el=$('#toast');el.textContent=t;el.style.opacity=1;clearTimeout(toast.t);toast.t=setTimeout(()=>el.style.opacity=0,2600)}
+function toast(t){if(/fehler|nicht erreichbar|fehlgeschlagen|abgelehnt|abgelaufen|nicht möglich|^Server:|HTTP \d/i.test(t))elogApp('app','Meldung: '+t);const el=$('#toast');el.textContent=t;el.style.opacity=1;clearTimeout(toast.t);toast.t=setTimeout(()=>el.style.opacity=0,2600)}
 function store(k,v){try{if(v===undefined)return JSON.parse(localStorage.getItem(k));localStorage.setItem(k,JSON.stringify(v))}catch(e){return null}}
 
 /* ---------- demo data (wave-structured random walk) ---------- */
@@ -2408,7 +2410,8 @@ const lvTokOK=()=>!!(LVT&&LVT.exp>Date.now());
 // 🔴 Bybit LIVE handeln: nur wenn in der App freigeschaltet (Face ID) – Demo und Live sind auf dem Server getrennt
 const isLvT=()=>LIVE.mode==='blive'&&!!LIVE.trade&&LVU;const BYm=()=>LIVE.mode==='bdemo'||isLvT();const exAcc=()=>isLvT()?'bybitL':'bybit';
 const BXLIVE_OPS=['/bx/state','/bx/hand','/bx/hist','/bx/eqh','/bx/daylim','/bx/lim','/bx/mmode'];
-async function lvApi(path,body,ms){if(!LIVE.url)throw new Error('Keine Server-Adresse eingetragen');
+async function lvApi(path,body,ms){try{return await lvApi0(path,body,ms)}catch(e){elogApp(/^\/px/.test(path)?'daten':'verbindung',`Server ${String(path).split('?')[0]}: ${e.name==='AbortError'?'Zeitüberschreitung':e.message}`);throw e}}
+async function lvApi0(path,body,ms){if(!LIVE.url)throw new Error('Keine Server-Adresse eingetragen');
  if(isLvT()&&body&&BXLIVE_OPS.includes(path)){body={...body,acc:'live'};if(path==='/bx/hand'){if(!LIVE.pk)throw new Error('Für Live-Handel zuerst Face ID einrichten');if(!(await faceCheck()))throw new Error('Face ID abgebrochen – nichts gesendet')}}const ctl=new AbortController(),to=setTimeout(()=>ctl.abort(),ms||15000);let r;
  try{r=await fetch(LIVE.url.replace(/\/+$/,'')+path,{method:body?'POST':'GET',headers:{'Content-Type':'application/json',...(LVT&&path!=='/login'?{Authorization:'Bearer '+LVT.tok}:{})},body:body?JSON.stringify(body):undefined,signal:ctl.signal})}
  catch(e){throw new Error(e.name==='AbortError'?'Server antwortet nicht (Zeitüberschreitung)':'Server nicht erreichbar – Adresse prüfen')}finally{clearTimeout(to)}
@@ -3114,6 +3117,35 @@ $('#modeBtn').onclick=()=>{if(LIVE.mode==='blive'&&!LVU)lvUnlock();else lvOpen()
 setTimeout(()=>{updMode();lvRefresh(true)},1500);
 
 /* ---------- Menü oben rechts ---------- */
+/* 🩺 Fehler-Protokoll: App-, Verbindungs-, Daten- und Server/Bot-Fehler an einer Stelle */
+const ER=Object.assign({l:[],seen:0},store('wdesk_elog')||{});ER.srv=[];ER.srvT=0;ER.f=ER.f||'all';ER.open=null;
+const ER_KN=/Deribit.*(403|gesperrt)|Binance.*(403|451|gesperrt)|eapi\.binance|fapi\.binance|deribit\.com|Positionierung: keine Daten|HTTP 429|HTTP 451|\/px\b.*(404|nicht gefunden)|Face ID abgebrochen/i;
+function elogApp(a,m){try{m=String(m||'').replace(/(token|secret|key|sign|password)=?[^\s&,]*/gi,'$1=…').slice(0,300);const now=Date.now(),k=a+'|'+m.replace(/[0-9][0-9.,:]*/g,'#'),e=ER.l.find(x=>x.k===k);
+ if(e){e.n++;e.t=now;e.m=m}else ER.l.unshift({k,a,m,n:1,t0:now,t:now,kn:ER_KN.test(m)||(navigator.onLine===false||document.hidden)&&/Failed to fetch|Load failed|NetworkError|Zeitüberschreitung/i.test(m)||undefined});ER.l=ER.l.filter(x=>now-x.t<7*864e5).slice(0,300);store('wdesk_elog',{l:ER.l,seen:ER.seen,f:ER.f});erBadge()}catch(_){}}
+window.addEventListener('error',e=>elogApp('app',`Programmfehler: ${e.message||e}${e.filename?' ('+String(e.filename).split('/').pop()+':'+e.lineno+')':''}`));
+window.addEventListener('unhandledrejection',e=>{const r=e.reason;elogApp('app','Unbehandelter Fehler: '+(r&&r.message||r))});
+async function erLoad(force){if(!lvTokOK())return;if(!force&&Date.now()-ER.srvT<5*60e3)return;ER.srvT=Date.now();try{const r=await lvApi0('/elog');ER.srv=(r.l||[]).map(x=>({...x,s:1}))}catch(_){}erBadge()}
+const erAll=()=>[...ER.l,...ER.srv].sort((a,b)=>b.t-a.t);
+function erBadge(){const n=erAll().filter(x=>!x.kn&&x.t>ER.seen).length,b=$('#bMenu');if(b)b.classList.toggle('has-e',n>0);return n}
+const ER_A={app:['📱','App'],verbindung:['🔌','Verbindung'],daten:['📡','Datenquellen'],bot:['🤖','Bots/Bybit'],server:['🖥️','Server']};
+function erText(){const L=erAll(),d=t=>new Date(t).toLocaleString('de-DE',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
+ return['Wellen-Desk Fehler-Protokoll · '+d(Date.now())+' · '+L.length+' Einträge','Spalten: zuletzt | Bereich | Quelle | Anzahl | seit | bekannt | Meldung',...L.map(x=>[d(x.t),(ER_A[x.a]||['',x.a])[1],x.s?'Server':'App',x.n+'×',d(x.t0),x.kn?'bekannt':'-',x.m].join(' | '))].join('\n')}
+function erRender(){const el=$('#erOut');if(!el)return;const L=erAll().filter(x=>ER.f==='all'||(ER.f==='bot'?x.a==='bot'||x.a==='server':x.a===ER.f)),d=t=>new Date(t).toLocaleString('de-DE',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
+ const cnt=a=>erAll().filter(x=>a==='all'||(a==='bot'?x.a==='bot'||x.a==='server':x.a===a)).length;
+ el.innerHTML=`<div class="seg" id="erF" style="flex-wrap:wrap;margin-bottom:8px">${[['all','Alle'],['app','📱 App'],['verbindung','🔌 Verbindung'],['daten','📡 Daten'],['bot','🤖 Server/Bots']].map(([k,t])=>`<button data-f="${k}" class="${ER.f===k?'on':''}">${t} ${cnt(k)}</button>`).join('')}</div>
+ ${lvTokOK()?'':'<div class="mut" style="font-size:12px;margin-bottom:6px">Server nicht verbunden – nur Fehler aus der App.</div>'}
+ ${L.length?L.map((x,i)=>{const A=ER_A[x.a]||['•',x.a],op=ER.open===x.k+(x.s||'');return`<div class="pos" data-k="${i}" style="padding:8px;margin:4px 0;${x.kn?'opacity:.6':''}"><div style="display:flex;gap:6px;font-size:13px"><span>${A[0]}</span><span style="flex:1;word-break:break-word">${String(x.m).replace(/&/g,'&amp;').replace(/</g,'&lt;')}</span></div>
+  <div class="mut" style="font-size:11px;margin-top:2px">${x.n>1?`<b>${x.n}×</b> · `:''}zuletzt ${d(x.t)} · ${x.s?'Server':'App'}${x.kn?' · <span style="color:#8b949e">bekannt/harmlos</span>':x.t>ER.seen?' · <b style="color:#f7a600">neu</b>':''}</div>
+  ${op?`<div class="mut" style="font-size:11px;margin-top:4px">Bereich: ${A[1]} · zuerst: ${d(x.t0)} · Anzahl: ${x.n}${x.kn?'<br>Bekannt: kommt durch Sperren/Bremsen der Börsen beim Server – stört nichts, die App liefert die Daten nach.':''}</div>`:''}</div>`}).join(''):'<div class="mut" style="padding:12px 0">✅ Keine Fehler in den letzten 7 Tagen.</div>'}
+ <div class="row" style="margin-top:8px;flex-wrap:wrap"><button id="erRe">⟳ Neu laden</button><button id="erCp">📋 Für Claude kopieren</button><button id="erClr" class="bad">Leeren</button></div>
+ <div class="mut" style="font-size:11px;margin-top:4px">Gleiche Fehler werden zusammengefasst. Gespeichert: 7 Tage, max. 300. Beim Kopieren werden Passwörter, Schlüssel und Tokens entfernt.</div>`;
+ el.querySelectorAll('#erF [data-f]').forEach(b=>b.onclick=()=>{ER.f=b.dataset.f;erRender()});
+ el.querySelectorAll('[data-k]').forEach(b=>b.onclick=()=>{const x=L[+b.dataset.k],k=x.k+(x.s||'');ER.open=ER.open===k?null:k;erRender()});
+ $('#erRe').onclick=async()=>{await erLoad(true);erRender()};
+ $('#erCp').onclick=()=>{const t=erText(),done=()=>toast('📋 Kopiert – jetzt im Chat bei Claude einfügen'),fb=()=>{const a=document.createElement('textarea');a.value=t;a.style.position='fixed';a.style.opacity='0';document.body.appendChild(a);a.select();try{document.execCommand('copy');done()}catch(_){}a.remove()};if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(t).then(done,fb);else fb()};
+ $('#erClr').onclick=async()=>{if(!confirm('Fehler-Protokoll leeren (App und Server)?'))return;ER.l=[];ER.srv=[];store('wdesk_elog',{l:[],seen:Date.now(),f:ER.f});if(lvTokOK()){try{await lvApi0('/elog',{clear:true})}catch(_){}}erBadge();erRender()}}
+async function erOpen(){$('#mElog').classList.add('open');erRender();await erLoad(true);ER.seen=Date.now();store('wdesk_elog',{l:ER.l,seen:ER.seen,f:ER.f});erBadge();erRender()}
+setInterval(()=>erLoad(),5*60e3);setTimeout(()=>erLoad(true),4000);
 function renderMenu(){const ok=ntOK()&&NT.on,lb=store('wdesk_lastbk'),days=lb?Math.floor((Date.now()-lb)/864e5):null,th=(THEMES[document.documentElement.dataset.theme]||{}).name||'';
  const hid=[!VIS.pos&&'Positionen',!VIS.bots&&'Bots',!VIS.draw&&'Zeichnungen'].filter(Boolean);
  const R=(id,ic,t,sub)=>`<button class="mrow" data-m="${id}"><span style="width:24px;text-align:center">${ic}</span>${t}<small>${sub||''} ›</small></button>`;
@@ -3145,12 +3177,13 @@ function renderMenu(){const ok=ntOK()&&NT.on,lb=store('wdesk_lastbk'),days=lb?Ma
   ${R('bk','💾','Datensicherung',days==null?'noch nie':days===0?'heute':'vor '+days+' T.')}
   ${R('csv','📂','CSV-Kurse importieren','')}
   ${R('reset','🗑️','Konto zurücksetzen','')}</div>
-  <div class="mgt">Hilfe</div><div class="mgrp">${R('help','❓','Anleitung & Erklärungen','')}</div>`;
+  <div class="mgt">Hilfe</div><div class="mgrp"><button class="mrow" data-m="elog"><span style="width:24px;text-align:center">🩺</span>Fehler-Protokoll${erBadge()?`<span class="mdot" style="background:#f7a600">${erBadge()}</span>`:''}<small>${erAll().length?erAll().length+' Einträge':'keine Fehler'} ›</small></button>${R('help','❓','Anleitung & Erklärungen','')}</div>`;
  const close=()=>$('#mMenu').classList.remove('open');
  $('#menuOut').querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>{const m=b.dataset.m;
   if(m==='ntq'||m==='bk'){close();renderSet();$('#mSet').classList.add('open');return}
   close();
   if(m==='sbk'){bkOpen();return}
+  if(m==='elog'){erOpen();return}
   if(m==='ai')aiOpen();
   else if(m==='jr')acOpen();
   else if(m==='stat'){acOpen();setTimeout(()=>{const c=$('#sgC');if(c)c.scrollIntoView({block:'start'})},60)}
@@ -4097,7 +4130,8 @@ const CTVAL={BTC:.01,ETH:.1,SOL:1,XRP:100,BNB:.01,DOGE:1000};
 async function okxCt(c){if(CTVAL[c]||CTVAL[c]===0)return CTVAL[c];try{const j=await pxJ(`https://www.okx.com/api/v5/public/instruments?instType=SWAP&instId=${c}-USDT-SWAP`);const v=j&&j.data&&j.data[0]&&+j.data[0].ctVal;CTVAL[c]=v>0?v:0}catch(e){CTVAL[c]=0}return CTVAL[c]}
 /* öffentliche Börsendaten, die direkte Abrufe aus der Web-App blockieren (OKX, Gate.io) → über den eigenen Server holen, sonst direkt versuchen */
 async function pxJ(u){if(LIVE.url&&lvTokOK()){try{return await lvApi('/px?u='+encodeURIComponent(u))}catch(e){if(e.code!=='bad'&&!/404|nicht gefunden/i.test(e.message))throw e}}return getJ(u)}
-async function getJ(u){const ctl=new AbortController(),to=setTimeout(()=>ctl.abort(),10000);try{const r=await fetch(u,{signal:ctl.signal});if(!r.ok)throw new Error('HTTP '+r.status);return await r.json()}finally{clearTimeout(to)}}
+async function getJ(u){try{return await getJ0(u)}catch(e){let h='';try{const U=new URL(u);h=U.host+U.pathname.slice(0,40)}catch(_){}elogApp('daten',`${h}: ${e.name==='AbortError'?'Zeitüberschreitung (10 s)':e.message}`);throw e}}
+async function getJ0(u){const ctl=new AbortController(),to=setTimeout(()=>ctl.abort(),10000);try{const r=await fetch(u,{signal:ctl.signal});if(!r.ok)throw new Error('HTTP '+r.status);return await r.json()}finally{clearTimeout(to)}}
 const OIF={
  binance:async(sym,tf)=>{const per={'1m':'5m','5m':'5m','15m':'15m','1h':'1h','4h':'4h','1D':'1d'}[tf];const [oi,ls]=await Promise.all([getJ(`https://fapi.binance.com/futures/data/openInterestHist?symbol=${sym}&period=${per}&limit=500`),getJ(`https://fapi.binance.com/futures/data/globalLongShortAccountRatio?symbol=${sym}&period=${per}&limit=500`).catch(()=>[])]);
   if(!Array.isArray(oi)||!oi.length)throw new Error('keine Daten');return{oi:oi.map(x=>({t:+x.timestamp,v:+x.sumOpenInterestValue})),ls:(Array.isArray(ls)?ls:[]).map(x=>({t:+x.timestamp,l:+x.longAccount}))}},
