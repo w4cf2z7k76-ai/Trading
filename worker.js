@@ -12,7 +12,7 @@
 //   ANTHROPIC_API_KEY  (Secret)  für die Claude-Analyse in der App (console.anthropic.com)
 //   ALLOWED_ORIGIN     (Text)    https://w4cf2z7k76-ai.github.io
 
-const VERSION = '4.22';
+const VERSION = '4.23';
 const LTF = { '15m': '5m', '1h': '15m', '4h': '1h', '1D': '4h' }; // feiner Einstieg: kleinere Zeiteinheit
 const HOSTS = { demo: 'https://api-demo.bybit.com', live: 'https://api.bybit.com' };
 const RECV = '10000';
@@ -1253,7 +1253,7 @@ async function bxRun(env, opt = {}) {
   const cpc = env.__live ? {} : ((await KV.get('cpcfg', 'json')) || {}), cpOn = !!(cpc.on && (cpc.wallets || []).length);
   if (!run.length && !mpOn && !cpOn && !bx.pos.length && !bx.hist.some(e => e.mode === 'spot' && !e.fix && e.entry > 0 && e.qty > 0 && e.pnl < -0.5 * e.entry * e.qty)) return { skip: 'nobots' };
   // flüchtige Werte (letzter Kurs, nachgezogener Stop – den kennt Bybit selbst) lösen kein Speichern aus
-  const sig = () => JSON.stringify(bx, (k, v) => (k === 'lastPx' || k === 'sl' || k === 'w' || k === 'extT') ? undefined : v);
+  const sig = () => JSON.stringify(bx, (k, v) => (k === 'lastPx' || k === 'sl' || k === 'w' || k === 'extT' || k === 'hl') ? undefined : v);
   const before = sig(), ev = [], res = { pos: [], ent: [] };
   const log = m => { bx.err.unshift({ t: now, m }); if (bx.err.length > 20) bx.err.length = 20; };
   let wal, pl;
@@ -1454,8 +1454,13 @@ async function cpRun(env, bx, cpc, equity, now, ev, log, bpos, dlb) {
   const KV = env.WDESK, snap = (await KV.get('cpsnap', 'json')) || {}, snap0 = JSON.stringify(snap), s = bx.bots.cp || (bx.bots.cp = {}), slp = Math.min(10, Math.max(1, +cpc.slp || 3)) / 100, risk = Math.min(2, Math.max(.1, +cpc.risk || .5));
   let errN = 0; const msgs = [];
   for (const w of (cpc.wallets || []).slice(0, 10)) {
-    let st; try { const r = await fetch('https://api.hyperliquid.xyz/info', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ type: 'clearinghouseState', user: w.a }) }); if (!r.ok) throw new Error('HTTP ' + r.status); st = await r.json(); }
-    catch (e) { errN++; msgs.push(`${w.n || w.a.slice(0, 8)}: Hyperliquid nicht erreichbar (${e.message})`); continue; }
+    // Hyperliquid bremst geteilte Server-Adressen manchmal (HTTP 429) → kurz warten und erneut versuchen; verpasste Änderungen holt der nächste erfolgreiche Abruf nach
+    let st = null, em = '';
+    for (let k = 0; k < 3 && !st; k++) { try { if (k) await new Promise(r => setTimeout(r, 1200 * k)); const r = await fetch('https://api.hyperliquid.xyz/info', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ type: 'clearinghouseState', user: w.a }) }); if (!r.ok) throw new Error('HTTP ' + r.status); st = await r.json(); } catch (e) { em = e.message; } }
+    const hs = s.hl || (s.hl = {}), hw = hs[w.a] || (hs[w.a] = { ok: 0, err: 0, f: 0, h: Math.floor(now / 36e5) });
+    if (hw.h !== Math.floor(now / 36e5)) { hw.pok = hw.ok; hw.perr = hw.err; hw.ok = 0; hw.err = 0; hw.h = Math.floor(now / 36e5); }
+    if (!st) { errN++; hw.err++; hw.f = (hw.f || 0) + 1; if (hw.f === 15) msgs.push(`${w.n || w.a.slice(0, 8)}: Hyperliquid seit 15 Min. nicht erreichbar (${em}) – Kopien verzögern sich`); continue; }
+    hw.ok++; if (hw.f >= 15) msgs.push(`${w.n || w.a.slice(0, 8)}: Hyperliquid wieder erreichbar`); hw.f = 0;
     const cur = {}; ((st && st.assetPositions) || []).map(x => x.position).filter(p => p && +p.szi !== 0).forEach(p => { cur[p.coin] = { dir: +p.szi > 0 ? 1 : -1, sz: Math.abs(+p.szi) }; });
     const old = snap[w.a], nm = w.n || (w.a.slice(0, 6) + '…' + w.a.slice(-4)); snap[w.a] = cur;
     if (!old) { msgs.push(`${nm}: beobachtet (${Object.keys(cur).length} offen – bestehende werden nicht kopiert)`); continue; }
@@ -1485,8 +1490,11 @@ async function cpRun(env, bx, cpc, equity, now, ev, log, bpos, dlb) {
   }
   for (const a of Object.keys(snap)) if (!(cpc.wallets || []).some(w => w.a === a)) delete snap[a];
   if (JSON.stringify(snap) !== snap0) await KV.put('cpsnap', JSON.stringify(snap)); // nur bei Änderung speichern (KV-Schreiblimit)
-  const t = msgs.length ? msgs.slice(-4).join(' · ') : (errN ? 'Hyperliquid nicht erreichbar' : `läuft · ${(cpc.wallets || []).length} Wallets · ${bx.pos.filter(p => p.strat === 'cp' && !p.close).length} Kopien offen`);
-  if ((msgs.length || !s.last || /^läuft/.test(s.last)) && s.last !== t) { s.last = t; s.t = now; }
+  for (const a of Object.keys(s.hl || {})) if (!(cpc.wallets || []).some(w => w.a === a)) delete s.hl[a];
+  const H = Object.values(s.hl || {}), ok = H.reduce((a, x) => a + (x.pok != null ? x.pok : x.ok), 0), er = H.reduce((a, x) => a + (x.perr != null ? x.perr : x.err), 0);
+  s.hq = ok + er ? Math.round(ok / (ok + er) * 100) : null; // Anteil erfolgreicher Abrufe (letzte volle Stunde)
+  const t = msgs.length ? msgs.slice(-4).join(' · ') : `läuft · ${(cpc.wallets || []).length} Wallets · ${bx.pos.filter(p => p.strat === 'cp' && !p.close).length} Kopien offen`;
+  if ((msgs.length || !s.last || /^läuft|nicht erreichbar \(HTTP/.test(s.last)) && s.last !== t) { s.last = t; s.t = now; }
 }
 async function mpRun(env, bx, cfg, mpc, equity, now, ev, log, bpos) {
   for (const cur of ['BTC', 'ETH']) {
