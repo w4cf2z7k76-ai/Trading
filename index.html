@@ -3126,7 +3126,7 @@ function elogApp(a,m){try{m=String(m||'').replace(/(token|secret|key|sign|passwo
  if(e){e.n++;e.t=now;e.m=m}else ER.l.unshift({k,a,m,n:1,t0:now,t:now,kn:ER_KN.test(m)||(navigator.onLine===false||document.hidden)&&/Failed to fetch|Load failed|NetworkError|Zeitüberschreitung/i.test(m)||undefined});ER.l=ER.l.filter(x=>now-x.t<7*864e5).slice(0,300);store('wdesk_elog',{l:ER.l,seen:ER.seen,f:ER.f});erBadge()}catch(_){}}
 window.addEventListener('error',e=>elogApp('app',`Programmfehler: ${e.message||e}${e.filename?' ('+String(e.filename).split('/').pop()+':'+e.lineno+')':''}`));
 window.addEventListener('unhandledrejection',e=>{const r=e.reason;elogApp('app','Unbehandelter Fehler: '+(r&&r.message||r))});
-async function erLoad(force){if(!lvTokOK())return;if(!force&&Date.now()-ER.srvT<5*60e3)return;ER.srvT=Date.now();try{const r=await lvApi0('/elog');ER.srv=(r.l||[]).map(x=>({...x,s:1}));ER.kvw=r.kvw}catch(_){}erBadge()}
+async function erLoad(force){if(!lvTokOK())return;if(!force&&Date.now()-ER.srvT<5*60e3)return;ER.srvT=Date.now();try{const r=await lvApi0('/elog');ER.srv=(r.l||[]).map(x=>({...x,s:1,kn:x.kn||ER_KN.test(x.m)||undefined}));ER.kvw=r.kvw}catch(_){}erBadge()}
 const erAll=()=>[...ER.l,...ER.srv].sort((a,b)=>b.t-a.t);
 function erBadge(){const n=erAll().filter(x=>!x.kn&&x.t>ER.seen).length,b=$('#bMenu');if(b)b.classList.toggle('has-e',n>0);return n}
 const ER_A={app:['📱','App'],verbindung:['🔌','Verbindung'],daten:['📡','Datenquellen'],bot:['🤖','Bots/Bybit'],server:['🖥️','Server']};

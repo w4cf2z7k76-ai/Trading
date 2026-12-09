@@ -125,7 +125,7 @@ function kvFullNote(env) { elogPush('server', 'Cloudflare-Speicher voll (Tagesli
 async function kvOK(env, cache) { if (cache && cache.v != null) return cache.v; const K = env.__KV0 || env.WDESK; let ok = true; try { await K.put('kvt', String(Date.now())); } catch (e) { ok = !/limit exceeded/i.test(e && e.message); } if (cache) cache.v = ok; return ok; }
 // 🩺 Fehler-Protokoll: Fehler aus allen Server-Läufen sammeln (gleiche zusammengefasst), 7 Tage / max. 300 Einträge
 let ELOG = [];
-const ELOG_KNOWN = /Deribit.*(403|gesperrt)|Binance.*(403|451|gesperrt)|Positionierung: keine Daten|HTTP 429/i;
+const ELOG_KNOWN = /Deribit.*(403|gesperrt)|^(BTC|ETH) Bybit: HTTP 403|Binance.*(403|451|gesperrt)|Positionierung: keine Daten|HTTP 429/i;
 function elogPush(a, m, imp) { ELOG.push({ a, m: String(m || '').replace(/(token|secret|key|sign|password)=?[^\s&,]*/gi, '$1=…').slice(0, 300), imp: !!imp, t: Date.now() }); }
 async function elogFlush(env) {
   const items = ELOG; ELOG = []; if (!env.WDESK) return;
