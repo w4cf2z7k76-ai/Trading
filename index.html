@@ -2583,7 +2583,8 @@ function syMerge(sd){const kh=syKHget(),out={...sd};if(kh){const ld=sySnap();
  if(out.wdesk_la)out.wdesk_la=laTomb(out.wdesk_la);return out}
 function syApply(r,full){const sd=r.data||{},md=full?{...sd}:syMerge(sd),keep=new Set(Object.keys(md));syKeys().forEach(k=>{if(!keep.has(k))localStorage.removeItem(k)});Object.entries(md).forEach(([k,v])=>{if(v!=null)localStorage.setItem(k,v)});
  SY.v=r.v;SY.h=syHash(JSON.stringify(sd));syKH(sd);SY.last=Date.now();syMeta();try{sessionStorage.setItem('wdesk_synced',(r.head&&r.head.name)||'Server')}catch(_){}location.reload()}
-async function syPush(force){if(!SY.on||SY.ro||!lvTokOK()||SY.busy)return;const d=sySnap(),h=syHash(JSON.stringify(d));if(!force&&h===SY.h)return;SY.busy=true;
+async function syPush(force){if(!SY.on||SY.ro||!lvTokOK()||SY.busy)return;const d=sySnap(),h=syHash(JSON.stringify(d));if(!force&&h===SY.h)return;
+ if(!force&&SY.pushT&&Date.now()-SY.pushT<5*60e3){clearTimeout(SYN);SYN=setTimeout(()=>syPush(),5*60e3-(Date.now()-SY.pushT)+500);return} // Server-Schreiblimit schonen: höchstens alle 5 Min. (beim Schließen sofort)SY.busy=true;
  try{const r=await lvApi('/sync',{base:SY.v,data:d,dev:DEVID,name:DEVN,force:force==='force',shrinkOk:!!SY.shrinkOk});SY.v=r.v;SY.h=h;SY.pushT=Date.now();SY.err=null;SY.lead=r.lead;SY.shrinkOk=false;syKH(d);syMeta()}
  catch(e){if(e.code==='conflict'){SY.busy=false;await syCheck(true);return}
   if(e.code==='shrink'){const o=(e.j&&e.j.old)||{},nw=(e.j&&e.j.now)||{};SY.busy=false;if(confirm(`🗂 Achtung: Auf deinem Server liegen ${o.n} Trades und ${o.bots} Bots, dieses Gerät hat nur ${nw.n} Trades.\n\nOK = trotzdem mit diesem (kleineren) Stand überschreiben\nAbbrechen = nichts überschreiben (Sicherung bleibt)`)){SY.shrinkOk=true;return syPush('force')}SY.err='Hochladen angehalten – Server hat einen größeren Stand (☰ › Datensicherung)';syBadge();return}SY.err=e.message}finally{SY.busy=false}syBadge()}
@@ -2609,8 +2610,8 @@ function syBind(){const on=$('#syOn');if(on)on.onclick=async()=>{const a=$('#syA
   catch(e){a.innerHTML=`<span class="bad">${e.code==='nokv'?'Speicher fehlt: in Cloudflare unter Bindings einen KV-Namespace mit Namen WDESK verbinden.':e.message}</span>`}};
  const nw=$('#syNow');if(nw)nw.onclick=async()=>{await syCheck(true);await syPush();syBadge();toast('Abgeglichen ✅')};
  const of=$('#syOff');if(of)of.onclick=()=>{SY.on=false;SY.ro=false;syMeta();syBadge();lvOpen()}}
-setInterval(()=>{if(!SY.on||!lvTokOK())return;syCheck(false).then(()=>{if(!SY.ro&&Date.now()-SY.pushT>90000)syPush()})},20000);
-document.addEventListener('visibilitychange',()=>{if(!SY.on)return;if(document.hidden)syPush();else{SV.wait=svAct();syCheck(true).finally(()=>{SV.wait=false})}});
+setInterval(()=>{if(!SY.on||!lvTokOK())return;syCheck(false).then(()=>{if(!SY.ro&&Date.now()-SY.pushT>5*60e3)syPush()})},20000);
+document.addEventListener('visibilitychange',()=>{if(!SY.on)return;if(document.hidden)syPush('hide');else{SV.wait=svAct();syCheck(true).finally(()=>{SV.wait=false})}});
 setTimeout(()=>{let n=null;try{n=sessionStorage.getItem('wdesk_synced');if(n){sessionStorage.removeItem('wdesk_synced');toast('🔄 Stand von '+n+' geladen')}}catch(_){}if(SY.on){SV.wait=svAct();syCheck(!n).finally(()=>{SV.wait=false})}},1200);
 
 
@@ -3124,16 +3125,17 @@ function elogApp(a,m){try{m=String(m||'').replace(/(token|secret|key|sign|passwo
  if(e){e.n++;e.t=now;e.m=m}else ER.l.unshift({k,a,m,n:1,t0:now,t:now,kn:ER_KN.test(m)||(navigator.onLine===false||document.hidden)&&/Failed to fetch|Load failed|NetworkError|Zeitüberschreitung/i.test(m)||undefined});ER.l=ER.l.filter(x=>now-x.t<7*864e5).slice(0,300);store('wdesk_elog',{l:ER.l,seen:ER.seen,f:ER.f});erBadge()}catch(_){}}
 window.addEventListener('error',e=>elogApp('app',`Programmfehler: ${e.message||e}${e.filename?' ('+String(e.filename).split('/').pop()+':'+e.lineno+')':''}`));
 window.addEventListener('unhandledrejection',e=>{const r=e.reason;elogApp('app','Unbehandelter Fehler: '+(r&&r.message||r))});
-async function erLoad(force){if(!lvTokOK())return;if(!force&&Date.now()-ER.srvT<5*60e3)return;ER.srvT=Date.now();try{const r=await lvApi0('/elog');ER.srv=(r.l||[]).map(x=>({...x,s:1}))}catch(_){}erBadge()}
+async function erLoad(force){if(!lvTokOK())return;if(!force&&Date.now()-ER.srvT<5*60e3)return;ER.srvT=Date.now();try{const r=await lvApi0('/elog');ER.srv=(r.l||[]).map(x=>({...x,s:1}));ER.kvw=r.kvw}catch(_){}erBadge()}
 const erAll=()=>[...ER.l,...ER.srv].sort((a,b)=>b.t-a.t);
 function erBadge(){const n=erAll().filter(x=>!x.kn&&x.t>ER.seen).length,b=$('#bMenu');if(b)b.classList.toggle('has-e',n>0);return n}
 const ER_A={app:['📱','App'],verbindung:['🔌','Verbindung'],daten:['📡','Datenquellen'],bot:['🤖','Bots/Bybit'],server:['🖥️','Server']};
 function erText(){const L=erAll(),d=t=>new Date(t).toLocaleString('de-DE',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
- return['Wellen-Desk Fehler-Protokoll · '+d(Date.now())+' · '+L.length+' Einträge','Spalten: zuletzt | Bereich | Quelle | Anzahl | seit | bekannt | Meldung',...L.map(x=>[d(x.t),(ER_A[x.a]||['',x.a])[1],x.s?'Server':'App',x.n+'×',d(x.t0),x.kn?'bekannt':'-',x.m].join(' | '))].join('\n')}
+ return['Wellen-Desk Fehler-Protokoll · '+d(Date.now())+' · '+L.length+' Einträge'+(ER.kvw!=null?' · KV-Schreibvorgänge heute ca. '+ER.kvw:''),'Spalten: zuletzt | Bereich | Quelle | Anzahl | seit | bekannt | Meldung',...L.map(x=>[d(x.t),(ER_A[x.a]||['',x.a])[1],x.s?'Server':'App',x.n+'×',d(x.t0),x.kn?'bekannt':'-',x.m].join(' | '))].join('\n')}
 function erRender(){const el=$('#erOut');if(!el)return;const L=erAll().filter(x=>ER.f==='all'||(ER.f==='bot'?x.a==='bot'||x.a==='server':x.a===ER.f)),d=t=>new Date(t).toLocaleString('de-DE',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
  const cnt=a=>erAll().filter(x=>a==='all'||(a==='bot'?x.a==='bot'||x.a==='server':x.a===a)).length;
  el.innerHTML=`<div class="seg" id="erF" style="flex-wrap:wrap;margin-bottom:8px">${[['all','Alle'],['app','📱 App'],['verbindung','🔌 Verbindung'],['daten','📡 Daten'],['bot','🤖 Server/Bots']].map(([k,t])=>`<button data-f="${k}" class="${ER.f===k?'on':''}">${t} ${cnt(k)}</button>`).join('')}</div>
  ${lvTokOK()?'':'<div class="mut" style="font-size:12px;margin-bottom:6px">Server nicht verbunden – nur Fehler aus der App.</div>'}
+ ${ER.kvw!=null?`<div style="font-size:12px;margin-bottom:6px">💾 Server-Schreibvorgänge heute: ca. <b style="color:${ER.kvw>850?'var(--dn)':ER.kvw>600?'#f7a600':'var(--up)'}">${ER.kvw}</b> von 1.000 <span class="mut">(Cloudflare kostenlos · zurückgesetzt 01:00 Uhr)</span></div>`:''}
  ${L.length?L.map((x,i)=>{const A=ER_A[x.a]||['•',x.a],op=ER.open===x.k+(x.s||'');return`<div class="pos" data-k="${i}" style="padding:8px;margin:4px 0;${x.kn?'opacity:.6':''}"><div style="display:flex;gap:6px;font-size:13px"><span>${A[0]}</span><span style="flex:1;word-break:break-word">${String(x.m).replace(/&/g,'&amp;').replace(/</g,'&lt;')}</span></div>
   <div class="mut" style="font-size:11px;margin-top:2px">${x.n>1?`<b>${x.n}×</b> · `:''}zuletzt ${d(x.t)} · ${x.s?'Server':'App'}${x.kn?' · <span style="color:#8b949e">bekannt/harmlos</span>':x.t>ER.seen?' · <b style="color:#f7a600">neu</b>':''}</div>
   ${op?`<div class="mut" style="font-size:11px;margin-top:4px">Bereich: ${A[1]} · zuerst: ${d(x.t0)} · Anzahl: ${x.n}${x.kn?'<br>Bekannt: kommt durch Sperren/Bremsen der Börsen beim Server – stört nichts, die App liefert die Daten nach.':''}</div>`:''}</div>`}).join(''):'<div class="mut" style="padding:12px 0">✅ Keine Fehler in den letzten 7 Tagen.</div>'}
