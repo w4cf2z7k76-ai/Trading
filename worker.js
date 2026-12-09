@@ -12,7 +12,7 @@
 //   ANTHROPIC_API_KEY  (Secret)  für die Claude-Analyse in der App (console.anthropic.com)
 //   ALLOWED_ORIGIN     (Text)    https://w4cf2z7k76-ai.github.io
 
-const VERSION = '4.25';
+const VERSION = '4.26';
 const LTF = { '15m': '5m', '1h': '15m', '4h': '1h', '1D': '4h' }; // feiner Einstieg: kleinere Zeiteinheit
 const HOSTS = { demo: 'https://api-demo.bybit.com', live: 'https://api.bybit.com' };
 const RECV = '10000';
@@ -1089,11 +1089,18 @@ async function bxSpotRun(env, bx, p, now, ev, log) {
 }
 async function bxSpotSell(env, p, q) {
   await bxCancelTPs(env, p);
-  const f = await bxSpotFills(env, p), rem = bxFloor(Math.max(0, p.qtyNet - f.sq), p.step), qq = Math.min(bxFloor(q, p.step), rem);
+  // auch verwaiste Ziel-Orders dieser Position stornieren (z. B. wenn ihre Nummer nicht gespeichert werden konnte) – sie sperren sonst die Coins
+  try { const o = await bxCall(env, 'GET', '/v5/order/realtime', { category: 'spot', symbol: p.code, limit: '50' }); let n = 0;
+    for (const x of (o.list || [])) if (x.side === 'Sell' && String(x.orderLinkId || '').startsWith('wh' + p.id)) { try { await bxCall(env, 'POST', '/v5/order/cancel', { category: 'spot', symbol: p.code, orderId: x.orderId }); n++; } catch (_) {} }
+    if (n) await new Promise(r => setTimeout(r, 800)); } catch (_) {}
+  const f = await bxSpotFills(env, p), rem = bxFloor(Math.max(0, p.qtyNet - f.sq), p.step);
+  // nie mehr verkaufen, als frei im Konto liegt (Gebühren/Rundung) → sonst „Insufficient balance“
+  let free = null; try { const w = await bxCall(env, 'GET', '/v5/account/wallet-balance', { accountType: 'UNIFIED', coin: p.base }), c = (((w.list || [])[0] || {}).coin || []).find(x => x.coin === p.base); if (c) free = Math.max(0, bxNum(c.walletBalance, 0) - bxNum(c.locked, 0)); } catch (_) {}
+  const qq = Math.min(bxFloor(q, p.step), rem, free != null ? bxFloor(free, p.step) : Infinity);
   if (!(qq > 0)) { p.sold = true; return; }
   p.sv = (p.sv || 0) + 1;
   await bxCall(env, 'POST', '/v5/order/create', { category: 'spot', symbol: p.code, side: 'Sell', orderType: 'Market', qty: bxS(qq, p.step), marketUnit: 'baseCoin', orderLinkId: 'wh' + p.id + 's' + p.sv });
-  if (qq >= rem - p.step / 2) p.sold = true; else await bxPlaceTPs(env, p, rem - qq);
+  if (qq >= rem - p.step / 2 || (free != null && bxFloor(free, p.step) < rem && qq >= bxFloor(free, p.step) - p.step / 2)) p.sold = true; else await bxPlaceTPs(env, p, rem - qq);
 }
 // 📈 Kontostand jede Stunde merken (für die Equity-Kurve in der App), 1 Jahr
 async function eqRun(env) {
