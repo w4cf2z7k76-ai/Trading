@@ -1901,11 +1901,12 @@ function eBotTick(onClose){let ch=false;
    eOpenBot(bt,tf,st,m,px,sl,dev,kr,tg)})});
  return ch}
 /* USDT.D im Browser: Coin-Mengen 1×/Tag von CoinGecko, Kerzen von Bybit */
-async function udSup(){const c=store('wdesk_udsup');if(c&&Date.now()-c.t<864e5)return c;
+let UDS_FAIL=0;
+async function udSup(){const c=store('wdesk_udsup');if(c&&Date.now()-c.t<864e5)return c;if(Date.now()-UDS_FAIL<30*60e3)return c||null; // CoinGecko bremst (429): 30 Min. Pause
  try{const G='bitcoin,ethereum,ripple,binancecoin,solana,dogecoin,tron,cardano,chainlink,avalanche-2',[mk,gl]=await Promise.all([pxJ(`https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&ids=${G},tether,usd-coin`),pxJ('https://api.coingecko.com/api/v3/global')]);
   const by={};(mk||[]).forEach(x=>by[x.id]=x);const s=G.split(',').map(id=>by[id]?+by[id].circulating_supply:0);if(s.some(v=>!(v>0)))throw 0;
   const usdt=+(by.tether||{}).market_cap,stab=usdt+(+(by['usd-coin']||{}).market_cap||0),total=+(((gl||{}).data||{}).total_market_cap||{}).usd;if(!(usdt>0&&total>0))throw 0;
-  const o={t:Date.now(),s,usdt,stab,total};store('wdesk_udsup',o);return o}catch(_){return c||null}}
+  const o={t:Date.now(),s,usdt,stab,total};store('wdesk_udsup',o);return o}catch(_){UDS_FAIL=Date.now();return c||null}}
 const UDX={};
 async function udBars(tf,force){const x=UDX[tf];if(!force&&x&&Date.now()-x.t<Math.min(60e3,TFMS[tf]/4))return x.bars;
  const [sup,...L]=await Promise.all([udSup(),...UDC.map(c=>fetchByCode(c,tf,1000))]);const B=udBuild(sup,L);if(B.length<60)throw new Error('zu wenig Daten');UDX[tf]={t:Date.now(),bars:B};return B}
@@ -3171,7 +3172,8 @@ const pfSave=()=>{if(pfSaveT)return;pfSaveT=setTimeout(()=>{pfSaveT=0;PF.h=PF.h.
 function pfNet(u,ms){if(ms<3000||document.hidden)return;let h=String(u);try{if(/^https?:/.test(h)){const U=new URL(h);h=U.host+U.pathname.slice(0,40)}}catch(_){}PF.n.push({t:Date.now(),u:h,ms:Math.round(ms)});pfSave()}
 document.addEventListener('click',e=>{const b=e.target.closest('button,[data-tab],[data-m],select,label,.pos,.mrow');if(!b)return;const tab=b.dataset&&b.dataset.tab;let a=tab?'Reiter '+((b.textContent||'').trim()||tab):((b.getAttribute&&b.getAttribute('aria-label'))||(b.textContent||'')).trim().replace(/\s+/g,' ').slice(0,40);if(a)pfAct={a,t:performance.now()}},true);
 document.addEventListener('change',e=>{const t=e.target;if(t&&t.id)pfAct={a:'Einstellung '+t.id,t:performance.now()}},true);
-{let last=performance.now(),vis=0;const loop=n=>{const gap=n-last;last=n;if(gap>220&&!document.hidden&&n-vis>1500){const a=n-pfAct.t<4000?pfAct.a:'Hintergrund (Kurse/Bots/Daten)';PF.h.push({t:Date.now(),ms:Math.round(gap),a,tab:S.tab,sym:S.sym});pfSave()}requestAnimationFrame(loop)};requestAnimationFrame(loop);
+let pfDlg=0;['confirm','alert','prompt'].forEach(k=>{const f=window[k];if(f)window[k]=function(...a){try{return f.apply(window,a)}finally{pfDlg=performance.now()}}});
+{let last=performance.now(),vis=0;const loop=n=>{const gap=n-last;last=n;if(gap>220&&!document.hidden&&n-vis>1500&&n-pfDlg>500){const a=n-pfAct.t<4000?pfAct.a:'Hintergrund (Kurse/Bots/Daten)';PF.h.push({t:Date.now(),ms:Math.round(gap),a,tab:S.tab,sym:S.sym});pfSave()}requestAnimationFrame(loop)};requestAnimationFrame(loop);
  document.addEventListener('visibilitychange',()=>{vis=last=performance.now()})} // Bild-Lücke > 0,22 s = Hänger
 {const t0=performance.now(),iv=setInterval(()=>{if(S.bars&&S.bars.length){clearInterval(iv);PF.st.push({t:Date.now(),ms:Math.round(performance.now()),tab:S.tab});pfSave()}else if(performance.now()-t0>60000)clearInterval(iv)},100)}
 function pfSum(){const g={};PF.h.forEach(x=>{const k=x.a;const o=g[k]||(g[k]={a:k,n:0,max:0,sum:0});o.n++;o.max=Math.max(o.max,x.ms);o.sum+=x.ms});const H=Object.values(g).sort((a,b)=>b.sum-a.sum);
@@ -3186,9 +3188,12 @@ function pfHtml(){const P=pfSum(),s=ms=>(ms/1000).toFixed(1).replace('.',',')+' 
 function pfText(){const P=pfSum(),s=ms=>(ms/1000).toFixed(2)+'s';return['--- Leistung ---','Start bis Chart: '+(P.stMed!=null?'Median '+s(P.stMed)+', max '+s(P.stMax)+', '+P.st.length+' Starts':'-'),'Hänger >0,2s (Aktion | Anzahl | Ø | max):',...P.H.slice(0,15).map(x=>`${x.a} | ${x.n} | ${s(x.sum/x.n)} | ${s(x.max)}`),'Langsame Abrufe >3s (Adresse | Anzahl | Ø | max):',...P.N.slice(0,15).map(x=>`${x.u} | ${x.n} | ${s(x.sum/x.n)} | ${s(x.max)}`),'Letzte Hänger:',...PF.h.slice(-10).map(x=>`${new Date(x.t).toLocaleTimeString('de-DE')} ${s(x.ms)} ${x.a} [${x.tab||''} ${x.sym||''}]`)].join('\n')}
 /* 🩺 Fehler-Protokoll: App-, Verbindungs-, Daten- und Server/Bot-Fehler an einer Stelle */
 const ER=Object.assign({l:[],seen:0},store('wdesk_elog')||{});ER.srv=[];ER.srvT=0;ER.f=ER.f||'all';ER.open=null;
-const ER_KN=/Deribit.*(403|gesperrt)|Binance.*(403|451|gesperrt)|^(BTC|ETH) Bybit: HTTP 403|eapi\.binance|fapi\.binance|deribit\.com|Positionierung: keine Daten|HTTP 429|HTTP 451|\/px\b.*(404|nicht gefunden)|Face ID abgebrochen/i;
-function elogApp(a,m){try{m=String(m||'').replace(/(token|secret|key|sign|password)=?[^\s&,]*/gi,'$1=…').slice(0,300);const now=Date.now(),k=a+'|'+m.replace(/[0-9][0-9.,:]*/g,'#'),e=ER.l.find(x=>x.k===k);
- if(e){e.n++;e.t=now;e.m=m}else ER.l.unshift({k,a,m,n:1,t0:now,t:now,kn:ER_KN.test(m)||(navigator.onLine===false||document.hidden)&&/Failed to fetch|Load failed|NetworkError|Zeitüberschreitung/i.test(m)||undefined});ER.l=ER.l.filter(x=>now-x.t<7*864e5).slice(0,300);store('wdesk_elog',{l:ER.l,seen:ER.seen,f:ER.f});erBadge()}catch(_){}}
+const ER_KN=/^Netz kurz weg|Deribit.*(403|gesperrt)|Binance.*(403|451|gesperrt)|^(BTC|ETH) Bybit: HTTP 403|eapi\.binance|fapi\.binance|deribit\.com|Positionierung: keine Daten|HTTP 429|HTTP 451|\/px\b.*(404|nicht gefunden)|Face ID abgebrochen/i;
+// Netz kurz weg: fallen in wenigen Sekunden mehrere Abrufe mit Netzfehler aus, nur EIN harmloser Eintrag statt vieler
+const ER_NET=/Failed to fetch|Load failed|NetworkError|Server nicht erreichbar|Zeitüberschreitung|network connection was lost/i;let erNetQ=[],erNetT=0;
+function elogApp(a,m){if((a==='daten'||a==='verbindung')&&ER_NET.test(String(m||''))){erNetQ.push([a,m]);if(!erNetT)erNetT=setTimeout(()=>{const Q=erNetQ;erNetQ=[];erNetT=0;if(Q.length>=3)elogApp0('verbindung',`Netz kurz weg (${Q.length} Abrufe gleichzeitig ohne Antwort – z. B. Handy aufgeweckt, WLAN/Mobilfunk gewechselt)`,true);else Q.forEach(([x,y])=>elogApp0(x,y))},4000);return}elogApp0(a,m)}
+function elogApp0(a,m,kn){try{m=String(m||'').replace(/(token|secret|key|sign|password)=?[^\s&,]*/gi,'$1=…').slice(0,300);const now=Date.now(),k=a+'|'+m.replace(/[0-9][0-9.,:]*/g,'#'),e=ER.l.find(x=>x.k===k);
+ if(e){e.n++;e.t=now;e.m=m}else ER.l.unshift({k,a,m,n:1,t0:now,t:now,kn:kn||ER_KN.test(m)||(navigator.onLine===false||document.hidden)&&/Failed to fetch|Load failed|NetworkError|Zeitüberschreitung/i.test(m)||undefined});ER.l=ER.l.filter(x=>now-x.t<7*864e5).slice(0,300);store('wdesk_elog',{l:ER.l,seen:ER.seen,f:ER.f});erBadge()}catch(_){}}
 window.addEventListener('error',e=>elogApp('app',`Programmfehler: ${e.message||e}${e.filename?' ('+String(e.filename).split('/').pop()+':'+e.lineno+')':''}`));
 window.addEventListener('unhandledrejection',e=>{const r=e.reason;elogApp('app','Unbehandelter Fehler: '+(r&&r.message||r))});
 async function erLoad(force){if(!lvTokOK())return;if(!force&&Date.now()-ER.srvT<5*60e3)return;ER.srvT=Date.now();try{const r=await lvApi0('/elog');ER.srv=(r.l||[]).map(x=>({...x,s:1,kn:x.kn||ER_KN.test(x.m)||undefined}));ER.kvw=r.kvw}catch(_){}erBadge()}
