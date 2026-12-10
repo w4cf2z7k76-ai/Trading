@@ -214,6 +214,11 @@ html[data-theme=bybit] input[type=range]{accent-color:var(--acc)}html[data-theme
 #calBar{display:flex;align-items:center;gap:7px;padding:4px 10px;font-size:12px;line-height:1.3;background:var(--panel,#101215);border-bottom:1px solid var(--line);color:var(--txt);cursor:pointer;min-height:26px}#calBar .d{flex:none;width:8px;height:8px;border-radius:4px}#calBar .t{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#calBar .t b{font-weight:600}#calBar .n{flex:none;color:var(--mut);font-size:11px}#calBar .x{flex:none;background:none;border:none;color:var(--mut);font-size:14px;padding:0 2px;min-height:0}
 #tkL #rRisk{margin:2px 0 6px}#tkL #rRisk .chips{display:flex;gap:3px;flex-wrap:nowrap}#tkL #rRisk .chips button{flex:1;min-width:0;padding:4px 1px;font-size:11px;line-height:1.15;border-radius:6px}#tkL #rRisk .chips button small{font-size:9.5px;color:var(--mut)}#tkL #rRisk .chips button.on small{color:inherit}#tkL #rRisk.off .chips button.on{background:none;border-color:var(--line);color:var(--txt)}#tkL #tkKelly button{width:100%;margin:3px 0 0!important;padding:4px;font-size:11px}#tkL #tkKelly small{font-size:10px}
 #tkL #rRisk.nosl .chips,#tkL #rRisk.nosl #tkKelly{opacity:.35;pointer-events:none}
+/* sichtbares Drücken: jede Taste wird beim Antippen kurz kleiner und heller */
+button,.btn,.mrow,label.row,.chips button,.seg button{-webkit-tap-highlight-color:transparent;transition:transform .09s ease,filter .09s ease}
+button.pressed,.btn.pressed,.mrow.pressed,label.row.pressed{transform:scale(.95);filter:brightness(1.45)}
+button:disabled.pressed{transform:none;filter:none}
+@media (prefers-reduced-motion:reduce){button.pressed,.btn.pressed,.mrow.pressed{transform:none}}
 </style>
 </head>
 <body>
@@ -3172,6 +3177,8 @@ const pfSave=()=>{if(pfSaveT)return;pfSaveT=setTimeout(()=>{pfSaveT=0;PF.h=PF.h.
 function pfNet(u,ms){if(ms<3000||document.hidden)return;let h=String(u);try{if(/^https?:/.test(h)){const U=new URL(h);h=U.host+U.pathname.slice(0,40)}}catch(_){}PF.n.push({t:Date.now(),u:h,ms:Math.round(ms)});pfSave()}
 document.addEventListener('click',e=>{const b=e.target.closest('button,[data-tab],[data-m],select,label,.pos,.mrow');if(!b)return;const tab=b.dataset&&b.dataset.tab;let a=tab?'Reiter '+((b.textContent||'').trim()||tab):((b.getAttribute&&b.getAttribute('aria-label'))||(b.textContent||'')).trim().replace(/\s+/g,' ').slice(0,40);if(a)pfAct={a,t:performance.now()}},true);
 document.addEventListener('change',e=>{const t=e.target;if(t&&t.id)pfAct={a:'Einstellung '+t.id,t:performance.now()}},true);
+// sichtbares Drücken (auch auf dem iPhone zuverlässig, unabhängig von :active)
+document.addEventListener('pointerdown',e=>{const b=e.target.closest('button,.btn,.mrow,label.row');if(!b||b.disabled)return;b.classList.add('pressed');const t0=performance.now(),off=()=>setTimeout(()=>b.classList.remove('pressed'),Math.max(0,140-(performance.now()-t0)));b.addEventListener('pointerup',off,{once:true});b.addEventListener('pointercancel',off,{once:true});b.addEventListener('pointerleave',off,{once:true});setTimeout(()=>b.classList.remove('pressed'),900)},{passive:true});
 let pfDlg=0;['confirm','alert','prompt'].forEach(k=>{const f=window[k];if(f)window[k]=function(...a){try{return f.apply(window,a)}finally{pfDlg=performance.now()}}});
 {let last=performance.now(),vis=0;const loop=n=>{const gap=n-last;last=n;if(gap>220&&gap<10000&&!document.hidden&&n-vis>1500&&n-pfDlg>500){ // > 10 s = iPhone hat die App angehalten (Sperre, Kontrollzentrum), kein Hänger
 const a=n-pfAct.t<4000?pfAct.a:'Hintergrund (Kurse/Bots/Daten)';PF.h.push({t:Date.now(),ms:Math.round(gap),a,tab:S.tab,sym:S.sym});pfSave()}requestAnimationFrame(loop)};requestAnimationFrame(loop);
