@@ -12,7 +12,7 @@
 //   ANTHROPIC_API_KEY  (Secret)  für die Claude-Analyse in der App (console.anthropic.com)
 //   ALLOWED_ORIGIN     (Text)    https://w4cf2z7k76-ai.github.io
 
-const VERSION = '4.26';
+const VERSION = '4.27';
 const LTF = { '15m': '5m', '1h': '15m', '4h': '1h', '1D': '4h' }; // feiner Einstieg: kleinere Zeiteinheit
 const HOSTS = { demo: 'https://api-demo.bybit.com', live: 'https://api.bybit.com' };
 const RECV = '10000';
@@ -118,10 +118,10 @@ async function sendPush(env, sub, msg) {
   let txt = ''; try { txt = (await r.text()).slice(0, 160); } catch (_) {}
   return { status: r.status, txt };
 }
-// 💾 KV-Schreiblimit (Free: 1.000/Tag): vor neuen Trades prüfen, ob der Server noch speichern kann – sonst würde er neue Positionen vergessen
+// 💾 KV nicht beschreibbar (Limit/Störung): vor neuen Trades prüfen, ob der Server noch speichern kann – sonst würde er neue Positionen vergessen
 let KVW = 0, KVFULL_PUSH = 0;
 function kvWrap(env) { const K = env && env.WDESK; if (!K || K.__g) return; try { const put = K.put.bind(K); K.put = async (...a) => { KVW++; try { return await put(...a); } catch (e) { if (/limit exceeded/i.test(e && e.message)) kvFullNote(env); throw e; } }; K.__g = true; } catch (_) {} }
-function kvFullNote(env) { elogPush('server', 'Cloudflare-Speicher voll (Tageslimit 1.000 Schreibvorgänge) – bis 01:00 Uhr werden keine neuen Trades eröffnet', false); if (Date.now() - KVFULL_PUSH > 3 * 36e5) { KVFULL_PUSH = Date.now(); pushAll(env, { title: '⚠️ Server-Speicher voll', body: 'Cloudflare-Tageslimit erreicht – bis 01:00 Uhr keine neuen Trades. Offene Positionen: Stop/Ziele liegen bei Bybit.' }).catch(() => null); } }
+function kvFullNote(env) { elogPush('server', 'Server-Speicher voll / nicht beschreibbar (Cloudflare KV) – keine neuen Trades, bis wieder gespeichert werden kann', false); if (Date.now() - KVFULL_PUSH > 3 * 36e5) { KVFULL_PUSH = Date.now(); pushAll(env, { title: '⚠️ Server-Speicher voll', body: 'Cloudflare KV nimmt nichts an – vorerst keine neuen Trades. Offene Positionen: Stop/Ziele liegen bei Bybit.' }).catch(() => null); } }
 async function kvOK(env, cache) { if (cache && cache.v != null) return cache.v; const K = env.__KV0 || env.WDESK; let ok = true; try { await K.put('kvt', String(Date.now())); } catch (e) { ok = !/limit exceeded/i.test(e && e.message); } if (cache) cache.v = ok; return ok; }
 // 🩺 Fehler-Protokoll: Fehler aus allen Server-Läufen sammeln (gleiche zusammengefasst), 7 Tage / max. 300 Einträge
 let ELOG = [];
@@ -1395,7 +1395,7 @@ async function bxRun(env, opt = {}) {
         if (bx.pos.filter(p => !p.close && !p.gone && p.mode !== 'spot').length >= BX_POS_MAX) { if (st) st.last = tg + ` – übersprungen (max. ${BX_POS_MAX} Bybit-Positionen)`; continue; }
         if (cfg.rmax > 0 && equity > 0) { const rk = q => { const n = q.qtyNet || q.qty0b || q.qty || 0; return q.sl > 0 && q.entry > 0 && n > 0 ? Math.max(0, q.dir * (q.entry - q.sl)) * n : 0; }, tot = bx.pos.filter(q => !q.close && !q.gone).reduce((a, q) => a + rk(q), 0) + rk(np), pc = tot / equity * 100;
           if (pc > cfg.rmax) { if (st) st.last = tg + ` – übersprungen (Gesamtrisiko ${String(+pc.toFixed(1)).replace('.', ',')} % > ${String(cfg.rmax).replace('.', ',')} %)`; continue; } }
-        if (!(await kvOK(env, kvc))) { if (st) st.last = tg + ' – übersprungen (Server-Speicher voll, ab 01:00 wieder)'; continue; }
+        if (!(await kvOK(env, kvc))) { if (st) st.last = tg + ' – übersprungen (Server-Speicher voll)'; continue; }
         try {
           const errs = await bxOpen(env, np, code, now); bx.pos.push(np); res.ent.push(y);
           if (!env.__live) { try { const f = await fltEval(env, y, code, np.dir, np.entry); if (f) np.flt = f; } catch (_) {} }
@@ -1513,7 +1513,7 @@ async function cpRun(env, bx, cpc, equity, now, ev, log, bpos, dlb) {
       const code = coin + 'USDT', n = cur[coin];
       if (bpos[code] || bx.pos.some(p => p.code === code && p.mode !== 'spot' && !p.close)) { msgs.push(`${nm}: ${coin} übersprungen – schon eine Position auf ${code}`); continue; }
       if (bx.pos.filter(p => !p.close && !p.gone && p.mode !== 'spot').length >= BX_POS_MAX) { msgs.push(`${nm}: ${coin} übersprungen – max. ${BX_POS_MAX} Bybit-Positionen`); continue; }
-      if (!(await kvOK(env, kvc))) { msgs.push(`${nm}: ${coin} nicht kopiert – Server-Speicher voll (ab 01:00 wieder)`); continue; }
+      if (!(await kvOK(env, kvc))) { msgs.push(`${nm}: ${coin} nicht kopiert – Server-Speicher voll`); continue; }
       let px = 0; try { const k = await klines(code, '1m', 2, 'bybit'); if (!k.err) px = k.bars[k.bars.length - 1].c; } catch (_) {}
       if (!(px > 0)) { msgs.push(`${nm}: ${coin} gibt es nicht auf Bybit`); continue; }
       const sl = px * (1 - n.dir * slp), r$ = equity * risk / 100, qty = r$ / (px * slp), lev = Math.max(1, Math.min(BX_LEV_MAX, Math.floor(.9 / (slp + .006))));
@@ -1560,7 +1560,7 @@ async function mpRun(env, bx, cfg, mpc, equity, now, ev, log, bpos) {
     const np = { id: Math.max(Date.now(), ...bx.pos.map(p => +p.id || 0)) + 1, key: 'binance:' + cur + '/USDT', sym: cur + '/USDT', label: cur + '/USDT 🧲Max-Pain', mode: 'fut', lev, dir: d, entry: px, qty, qty0: qty, sl, sl0: sl, tps: [{ p: px + d * Math.abs(gap) / 2, pct: 50, hit: false }, { p: E.mp, pct: 50, hit: false }], be: true, trail: 0, t0: now, risk$: r$, bot: id, btf: 'Verfall', strat: 'mp', mpCur: cur, texp: E.t };
     if (bpos[code] || bx.pos.some(p => p.code === code && p.mode !== 'spot' && !p.close)) { setL('übersprungen: schon eine Position auf ' + code); continue; }
     if (bx.pos.filter(p => !p.close && !p.gone && p.mode !== 'spot').length >= BX_POS_MAX) { setL(`übersprungen (max. ${BX_POS_MAX} Bybit-Positionen)`); continue; }
-    if (!(await kvOK(env, {}))) { setL('Server-Speicher voll – kein neuer Trade (ab 01:00 wieder)'); continue; }
+    if (!(await kvOK(env, {}))) { setL('Server-Speicher voll – kein neuer Trade'); continue; }
     try { const errs = await bxOpen(env, np, code, now); bx.pos.push(np); s.mpE = E.t; setL(`${d > 0 ? 'Long' : 'Short'} eröffnet @ ${deNum(np.entry)} Richtung Max Pain ${deNum(E.mp)}`);
       ev.push({ title: `🟠 Bybit Demo: ${np.label} ${d > 0 ? 'Long' : 'Short'} eröffnet`, body: `@ ${deNum(np.entry)} · Ziel Max Pain ${deNum(E.mp)} · Stop ${deNum(np.sl)} · Ausstieg spätestens ${dt(E.t - 15 * 60e3)}`, sym: cur + '/USDT' }); errs.forEach(m => log(`${np.label}: ${m}`)); }
     catch (e) { s.mpE = E.t; setL('Order fehlgeschlagen: ' + e.message); log(`${np.label}: ${e.message}`); }
