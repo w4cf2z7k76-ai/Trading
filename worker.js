@@ -12,7 +12,7 @@
 //   ANTHROPIC_API_KEY  (Secret)  für die Claude-Analyse in der App (console.anthropic.com)
 //   ALLOWED_ORIGIN     (Text)    https://w4cf2z7k76-ai.github.io
 
-const VERSION = '4.28';
+const VERSION = '4.29';
 const LTF = { '15m': '5m', '1h': '15m', '4h': '1h', '1D': '4h' }; // feiner Einstieg: kleinere Zeiteinheit
 const HOSTS = { demo: 'https://api-demo.bybit.com', live: 'https://api.bybit.com' };
 const RECV = '10000';
@@ -389,7 +389,7 @@ function makeEngine(ctx) {
   function closePart(p,px,q,why){if(SY.ro)return;q=Math.min(q,p.qty);if(q<=0)return;const fee=px*q*AC.fee,pnl=(px-p.entry)*p.dir*q-fee;AC.bal+=pnl;p.real+=pnl;p.qty-=q;p.exits.push({px,q,why});
  if(p.qty<=p.qty0*1e-6)finishPos(p,why)}
   function finishPos(p,why){AC.pos=AC.pos.filter(x=>x!==p);const qx=p.exits.reduce((s,e)=>s+e.q,0)||1,avg=p.exits.reduce((s,e)=>s+e.px*e.q,0)/qx,r=p.real/(p.risk$||1);
- AC.hist.push({key:p.key,label:p.label,mode:pmode(p),lev:p.lev||1,dir:p.dir,entry:p.entry,exit:avg,pnl:p.real,R:r,t0:p.t0,t1:nowT(),why,replay:!!p.replay,bot:p.bot||null,wave:p.wave||null,id:p.id,tf:p.btf||p.tf||null,strat:p.bot?'Elliott-Bot':(p.strat||null),note:''});shotLater(p,'b');
+ AC.hist.push({key:p.key,label:p.label,mode:pmode(p),lev:p.lev||1,dir:p.dir,entry:p.entry,exit:avg,pnl:p.real,R:r,t0:p.t0,t1:nowT(),why,replay:!!p.replay,bot:p.bot||null,wave:p.wave||null,id:p.id,tf:p.btf||p.tf||null,strat:p.bot?'Elliott-Bot':(p.strat||null),copy:p.copy||undefined,note:''});shotLater(p,'b');
  toast(`${p.dir>0?'Long':'Short'} geschlossen (${why}): ${money(p.real)} · ${fR(r)}`);if(!p.replay)notify(p.bot?'bot':'trade',`${p.real>=0?'✅':'❌'} ${p.label} ${p.dir>0?'Long':'Short'} geschlossen`,`${why} · ${money(p.real)} · ${fR(r)}`,{tab:p.bot?'bots':pmode(p),pid:p.id})}
   function whySL(p){if(p.sl===p.sl0)return'Stop';if(p.sl===p.entry)return'Break-even';return p.dir*(p.sl-p.entry)>0?'Trailing-Stop':'Stop'}
   function onPrice(h,l,c,closed){if(SY.ro)return;let ch=false;const fresh=new Set();if(fin(c))AC.pos.forEach(p=>{if(mine(p))p.lpx=c});try{alCheck(h,l,c);if(closed&&!S.bg)setTimeout(divNotify,50)}catch(_){}
@@ -939,7 +939,7 @@ async function bxBook(env, bx, p, now, ev) {
   const nT = L.filter(onTP).length, rest = L.length - nT, beSL = p.sl != null && p.dir * (p.sl - p.entry) >= -1.5 * (p.tick || 0);
   const stopWhy = p.slMoved ? 'Nachzieh-Stop' : beSL ? 'Einstand' : 'Stop';
   const why = (p.closing || (L.length && !rest ? (nT >= tpP.length && tpP.length > 1 ? 'Ziele erreicht' : 'Ziel erreicht') : nT || (p.hits || 0) ? 'Ziel 1 + ' + stopWhy : stopWhy)) + (est ? ' (geschätzt)' : '');
-  const h = { est: est || undefined, code: p.code, r$: p.risk$ || null, id: p.id, bot: p.kind === 'hand' ? null : p.bot, hand: p.kind === 'hand', mode: 'fut', label: p.label, sym: p.sym, dir: p.dir, entry: p.entry, exit, qty: p.qty0b, pnl, R: p.risk$ ? pnl / p.risk$ : null, why, tf: p.btf || null, wave: p.wave || null, strat: p.strat || null, flt: p.flt || undefined, t0: p.t0, t1: now, ex: 'bybit', lev: p.levB };
+  const h = { est: est || undefined, code: p.code, r$: p.risk$ || null, id: p.id, bot: p.kind === 'hand' ? null : p.bot, hand: p.kind === 'hand', mode: 'fut', label: p.label, sym: p.sym, dir: p.dir, entry: p.entry, exit, qty: p.qty0b, pnl, R: p.risk$ ? pnl / p.risk$ : null, why, tf: p.btf || null, wave: p.wave || null, strat: p.strat || null, cpA: p.cpA || undefined, flt: p.flt || undefined, t0: p.t0, t1: now, ex: 'bybit', lev: p.levB };
   bx.hist.unshift(h); if (bx.hist.length > 100) bx.hist.length = 100;
   bx.booked = [...L.map(x => x.orderId + ':' + x.createdTime), ...(bx.booked || [])].slice(0, 200); // nie doppelt buchen
   if (p.kind !== 'hand') { const s = bx.bots[p.bot] || (bx.bots[p.bot] = {}); s.trades = (s.trades || 0) + 1; s.pnl = (s.pnl || 0) + pnl; if (h.R != null && isFinite(h.R)) s.rs = [...(s.rs || []), { R: h.R, t1: now, tf: p.btf || null, wave: p.wave || null }].slice(-300); }
@@ -1708,6 +1708,34 @@ async function bybit(env, which, method, path, params) {
 
 // 📈 Wochenbericht als Mitteilung: sonntags ab 18 Uhr (deutsche Zeit), auch wenn die App zu ist
 function bkMeta(data) { let n = 0, bots = 0, bal = null; try { const a = JSON.parse(data.wdesk_acct || 'null'); if (a) { n = (a.hist || []).filter(t => !t.replay).length; bots = (a.bots || []).length; bal = a.bal; } } catch (_) {} return { n, bots, bal, kb: Math.round(JSON.stringify(data).length / 1024) }; }
+// ☀️ Morgen-Bericht: täglich zur gewählten Uhrzeit (Berlin) – gestern, jetzt offen, Hinweise
+async function mrRun(env, opt = {}) {
+  const KV = env.WDESK; if (!KV) return null; const c = (await KV.get('mrcfg', 'json')) || { on: true, h: 8 };
+  const now = opt.now || Date.now(), P = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Berlin', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(now)).map(x => [x.type, x.value]));
+  // 🔄 am 1. des Monats ab 9 Uhr einmal an die Coin-Prüfung erinnern (auch wenn der Morgen-Bericht aus ist)
+  if (!opt.force && P.day === '01' && +P.hour >= 9) { const mk = `${P.year}-${P.month}`; if ((await KV.get('rotn')) !== mk) { await KV.put('rotn', mk); const cf = (await KV.get('bxcfg', 'json')) || {}, run = Object.values(cf.bots || {}).filter(b => b && b.state === 'run' && b.type === 'elliott').length;
+    if (run) await pushAll(env, { title: '🔄 Monatliche Coin-Prüfung', body: `${run} Elliott-Bots laufen. Öffne Bots → „Coin-Prüfung“: Die App rechnet 6 Monate auf 20 Coins und schlägt Tausch-Kandidaten vor (1–3 Min.).`, tag: 'rot-' + mk }, false); } }
+  if (c.on === false && !opt.force) return { off: true };
+  const day = `${P.year}-${P.month}-${P.day}`; if (!opt.force) { if (+P.hour < (+c.h || 8)) return null; if ((await KV.get('mrn')) === day) return null; await KV.put('mrn', day); }
+  const mid = now - ((+P.hour) * 60 + (+P.minute)) * 60e3, y0 = mid - 864e5, y1 = mid; // gestern 00:00–24:00 (Berlin, auf die Minute)
+  const R = v => (v >= 0 ? '+' : '') + v.toFixed(1).replace('.', ',') + ' R', part = (A, nm) => { if (!A.length) return null; const w = A.filter(t => (t.pnl || 0) > 0).length, pnl = A.reduce((a, t) => a + (+t.pnl || 0), 0), sr = A.reduce((a, t) => a + (isFinite(t.R) ? +t.R : 0), 0);
+    return `${nm}: ${bxMoney(pnl)} (${R(sr)}) · ${A.length} Trade${A.length > 1 ? 's' : ''} · ${Math.round(w / A.length * 100)} % Treffer`; };
+  const bx = (await KV.get('bx', 'json')) || { pos: [], hist: [] }, Hb = (bx.hist || []).filter(t => t.t1 >= y0 && t.t1 < y1);
+  const snap = await KV.get('snap', 'json'), acct = snap && snap.data ? jp(snap.data.wdesk_acct) : null, Hs = (acct && Array.isArray(acct.hist) ? acct.hist : []).filter(t => !t.replay && t.ex !== 'bybit' && t.t1 >= y0 && t.t1 < y1);
+  const lines = [part(Hb, '🟠 Bybit Demo'), part(Hs, 'Spielgeld')].filter(Boolean); if (!lines.length) lines.push('Gestern keine abgeschlossenen Trades.');
+  const all = [...Hb, ...Hs].filter(t => isFinite(t.pnl)).sort((a, b) => b.pnl - a.pnl);
+  if (all.length > 1) lines.push(`Bester: ${String(all[0].label || '').replace(/ 🤖.*| 🟠/g, '')} ${bxMoney(all[0].pnl)} · Schwächster: ${String(all[all.length - 1].label || '').replace(/ 🤖.*| 🟠/g, '')} ${bxMoney(all[all.length - 1].pnl)}`);
+  // jetzt offen (Bybit Demo)
+  const op = (bx.pos || []).filter(p => !p.close && !p.gone); if (op.length) { let up = null; if (env.BYBIT_DEMO_KEY && env.BYBIT_DEMO_SECRET) { try { const pl = await bxCall(env, 'GET', '/v5/position/list', { category: 'linear', settleCoin: 'USDT' }); up = (pl.list || []).reduce((a, x) => a + bxNum(x.unrealisedPnl, 0), 0); } catch (_) {} }
+    const rk = op.reduce((a, p) => a + (+p.risk$ || 0), 0); lines.push(`Offen: ${op.length} Position${op.length > 1 ? 'en' : ''} · Risiko ${bxMoney(rk).replace('+', '')}${up != null ? ` · offen ${bxMoney(up)}` : ''}`); }
+  else lines.push('Offen: keine Bybit-Demo-Positionen.');
+  // Hinweise
+  try { const L = (await KV.get('elog', 'json')) || { l: [] }, E = (L.l || []).filter(x => !x.kn && x.t >= now - 864e5); if (E.length) lines.push(`⚠️ ${E.length === 1 ? '1 neuer Fehler' : E.length + ' neue Fehler'} – z. B. ${E[0].m.slice(0, 60)}`); } catch (_) {}
+  Object.entries(bx.bots || {}).filter(([k, v]) => /^mp-/.test(k) && v && /Fenster|handelt/.test(v.last || '')).forEach(([k, v]) => lines.push(`🧲 ${k.slice(3)}: ${String(v.last).replace(/^wartet auf Fenster: /, '').slice(0, 90)}`));
+  if (P.day === '01') lines.push('🔄 Monatliche Coin-Prüfung fällig – App öffnen (Bots).');
+  await pushAll(env, { title: `☀️ Morgen-Bericht ${P.day}.${P.month}.`, body: lines.join('\n'), tag: 'mr-' + day, nav: { act: 'rep' } }, false);
+  return { ok: true, lines };
+}
 async function repRun(env, opt = {}) {
   const KV = env.WDESK; if (!KV) return null; const now = opt.now || Date.now();
   const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Berlin', weekday: 'short', hour: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(now)).map(x => [x.type, x.value]));
@@ -1728,7 +1756,7 @@ async function repRun(env, opt = {}) {
 }
 
 export default {
-  async scheduled(event, env, ctx) { KENV = env; kvWrap(env); const c = n => e => { elogPush('server', `${n}: ${e && e.message || e}`, true); return null; }; ctx.waitUntil(Promise.all([watchRun(env).catch(c('Alarme')), engRun(env).catch(c('Automatik')), bxRun(env).catch(c('Bybit-Demo-Lauf')), optRun(env).catch(c('Options-Schnappschuss')), repRun(env).catch(c('Bericht')), eqRun(env).catch(c('Kontostand')), ...(env.BYBIT_KEY && env.BYBIT_SECRET && env.WDESK ? [bxRun(liveEnv(env)).catch(c('Bybit-LIVE-Lauf')), eqRun(liveEnv(env)).catch(c('Kontostand LIVE'))] : [])]).then(() => elogFlush(env)).catch(() => null)); },
+  async scheduled(event, env, ctx) { KENV = env; kvWrap(env); const c = n => e => { elogPush('server', `${n}: ${e && e.message || e}`, true); return null; }; ctx.waitUntil(Promise.all([watchRun(env).catch(c('Alarme')), engRun(env).catch(c('Automatik')), bxRun(env).catch(c('Bybit-Demo-Lauf')), optRun(env).catch(c('Options-Schnappschuss')), repRun(env).catch(c('Bericht')), mrRun(env).catch(c('Morgen-Bericht')), eqRun(env).catch(c('Kontostand')), ...(env.BYBIT_KEY && env.BYBIT_SECRET && env.WDESK ? [bxRun(liveEnv(env)).catch(c('Bybit-LIVE-Lauf')), eqRun(liveEnv(env)).catch(c('Kontostand LIVE'))] : [])]).then(() => elogFlush(env)).catch(() => null)); },
   async fetch(req, env) {
     KENV = env; kvWrap(env);
     const h = cors(env, req);
@@ -1779,6 +1807,12 @@ export default {
         if (last && now - last.t < 50 * 60e3 && !(last.big && last.px)) arr[arr.length - 1] = { ...clean, t: last.t, e: last.e }; else arr.push(clean);
         if (arr.length > 2200) arr.splice(0, arr.length - 2200); await KV.put(k, JSON.stringify(arr)); return json(h, { ok: true });
       }
+      if (url.pathname === '/mr/cfg') {
+        const KV = env.WDESK; if (!KV) return json(h, { error: 'nokv', msg: 'Speicher (KV) fehlt' }, 400);
+        let c = (await KV.get('mrcfg', 'json')) || { on: true, h: 8 };
+        if (req.method === 'POST') { const b = await req.json().catch(() => ({})); if (b.test) return json(h, await mrRun(env, { force: true })); c = { on: b.on !== false, h: [6, 7, 8, 9, 10].includes(+b.h) ? +b.h : 8 }; await KV.put('mrcfg', JSON.stringify(c)); }
+        return json(h, { ok: true, cfg: c });
+      }
       if (url.pathname === '/elog') {
         const KV = env.WDESK; if (!KV) return json(h, { ok: true, l: [] });
         if (req.method === 'POST') { const b = await req.json().catch(() => ({})); if (b.clear) await KV.put('elog', JSON.stringify({ w: Date.now(), l: [] })); }
@@ -1794,7 +1828,8 @@ export default {
           c = { on: !!b.on, risk: Math.min(2, Math.max(.1, +b.risk || .5)), slp: Math.min(10, Math.max(1, +b.slp || 3)), wallets: ws, t: Date.now() }; await KV.put('cpcfg', JSON.stringify(c));
         }
         const bx = (await KV.get('bx', 'json')) || {};
-        return json(h, { ok: true, cfg: c, st: (bx.bots || {}).cp || null, pos: (bx.pos || []).filter(p => p.strat === 'cp').map(p => ({ label: p.label, dir: p.dir, entry: p.entry, sl: p.sl, t0: p.t0, close: p.close || null })), hist: (bx.hist || []).filter(e => e.strat === 'cp').slice(0, 20).map(e => ({ label: e.label, dir: e.dir, pnl: e.pnl, R: e.R, t1: e.t1, why: e.why })) });
+        const rank = {}; (bx.hist || []).filter(e => e.strat === 'cp').forEach(e => { let a = e.cpA; if (!a) { const w = (c.wallets || []).find(w => w.n && String(e.label || '').includes('🐋' + w.n)); a = w ? w.a : null; } if (!a) return; const r = rank[a] || (rank[a] = { n: 0, w: 0, pnl: 0, R: 0, n30: 0, R30: 0 }); r.n++; if (e.pnl > 0) r.w++; r.pnl += +e.pnl || 0; r.R += isFinite(e.R) ? +e.R : 0; if (e.t1 >= Date.now() - 30 * 864e5) { r.n30++; r.R30 += isFinite(e.R) ? +e.R : 0; } });
+        return json(h, { ok: true, cfg: c, rank, st: (bx.bots || {}).cp || null, pos: (bx.pos || []).filter(p => p.strat === 'cp').map(p => ({ label: p.label, dir: p.dir, entry: p.entry, sl: p.sl, t0: p.t0, close: p.close || null })), hist: (bx.hist || []).filter(e => e.strat === 'cp').slice(0, 20).map(e => ({ label: e.label, dir: e.dir, pnl: e.pnl, R: e.R, t1: e.t1, why: e.why })) });
       }
       if (url.pathname === '/opt/bot' && req.method === 'POST') {
         const KV = env.WDESK; if (!KV) return json(h, { error: 'nokv', msg: 'Speicher (KV) fehlt' }, 400);
