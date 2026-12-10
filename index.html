@@ -2585,7 +2585,7 @@ function syMerge(sd){const kh=syKHget(),out={...sd};if(kh){const ld=sySnap();
 function syApply(r,full){const sd=r.data||{},md=full?{...sd}:syMerge(sd),keep=new Set(Object.keys(md));syKeys().forEach(k=>{if(!keep.has(k))localStorage.removeItem(k)});Object.entries(md).forEach(([k,v])=>{if(v!=null)localStorage.setItem(k,v)});
  SY.v=r.v;SY.h=syHash(JSON.stringify(sd));syKH(sd);SY.last=Date.now();syMeta();try{sessionStorage.setItem('wdesk_synced',(r.head&&r.head.name)||'Server')}catch(_){}location.reload()}
 async function syPush(force){if(!SY.on||SY.ro||!lvTokOK()||SY.busy)return;const d=sySnap(),h=syHash(JSON.stringify(d));if(!force&&h===SY.h)return;
- if(!force&&SY.pushT&&Date.now()-SY.pushT<5*60e3){clearTimeout(SYN);SYN=setTimeout(()=>syPush(),5*60e3-(Date.now()-SY.pushT)+500);return} // Server-Schreiblimit schonen: höchstens alle 5 Min. (beim Schließen sofort)SY.busy=true;
+ if(!force&&SY.pushT&&Date.now()-SY.pushT<60e3){clearTimeout(SYN);SYN=setTimeout(()=>syPush(),60e3-(Date.now()-SY.pushT)+500);return} // Server-Schreiblimit schonen: höchstens alle 5 Min. (beim Schließen sofort)SY.busy=true;
  try{const r=await lvApi('/sync',{base:SY.v,data:d,dev:DEVID,name:DEVN,force:force==='force',shrinkOk:!!SY.shrinkOk});SY.v=r.v;SY.h=h;SY.pushT=Date.now();SY.err=null;SY.lead=r.lead;SY.shrinkOk=false;syKH(d);syMeta()}
  catch(e){if(e.code==='conflict'){SY.busy=false;await syCheck(true);return}
   if(e.code==='shrink'){const o=(e.j&&e.j.old)||{},nw=(e.j&&e.j.now)||{};SY.busy=false;if(confirm(`🗂 Achtung: Auf deinem Server liegen ${o.n} Trades und ${o.bots} Bots, dieses Gerät hat nur ${nw.n} Trades.\n\nOK = trotzdem mit diesem (kleineren) Stand überschreiben\nAbbrechen = nichts überschreiben (Sicherung bleibt)`)){SY.shrinkOk=true;return syPush('force')}SY.err='Hochladen angehalten – Server hat einen größeren Stand (☰ › Datensicherung)';syBadge();return}SY.err=e.message}finally{SY.busy=false}syBadge()}
@@ -2611,7 +2611,7 @@ function syBind(){const on=$('#syOn');if(on)on.onclick=async()=>{const a=$('#syA
   catch(e){a.innerHTML=`<span class="bad">${e.code==='nokv'?'Speicher fehlt: in Cloudflare unter Bindings einen KV-Namespace mit Namen WDESK verbinden.':e.message}</span>`}};
  const nw=$('#syNow');if(nw)nw.onclick=async()=>{await syCheck(true);await syPush();syBadge();toast('Abgeglichen ✅')};
  const of=$('#syOff');if(of)of.onclick=()=>{SY.on=false;SY.ro=false;syMeta();syBadge();lvOpen()}}
-setInterval(()=>{if(!SY.on||!lvTokOK())return;syCheck(false).then(()=>{if(!SY.ro&&Date.now()-SY.pushT>5*60e3)syPush()})},20000);
+setInterval(()=>{if(!SY.on||!lvTokOK())return;syCheck(false).then(()=>{if(!SY.ro&&Date.now()-SY.pushT>90000)syPush()})},20000);
 document.addEventListener('visibilitychange',()=>{if(!SY.on)return;if(document.hidden)syPush('hide');else{SV.wait=svAct();syCheck(true).finally(()=>{SV.wait=false})}});
 setTimeout(()=>{let n=null;try{n=sessionStorage.getItem('wdesk_synced');if(n){sessionStorage.removeItem('wdesk_synced');toast('🔄 Stand von '+n+' geladen')}}catch(_){}if(SY.on){SV.wait=svAct();syCheck(!n).finally(()=>{SV.wait=false})}},1200);
 

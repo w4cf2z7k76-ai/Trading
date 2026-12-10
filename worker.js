@@ -12,7 +12,7 @@
 //   ANTHROPIC_API_KEY  (Secret)  für die Claude-Analyse in der App (console.anthropic.com)
 //   ALLOWED_ORIGIN     (Text)    https://w4cf2z7k76-ai.github.io
 
-const VERSION = '4.27';
+const VERSION = '4.28';
 const LTF = { '15m': '5m', '1h': '15m', '4h': '1h', '1D': '4h' }; // feiner Einstieg: kleinere Zeiteinheit
 const HOSTS = { demo: 'https://api-demo.bybit.com', live: 'https://api.bybit.com' };
 const RECV = '10000';
@@ -146,7 +146,7 @@ async function pushAll(env, msg, skipAlive) {
   const alive = skipAlive ? ((await KV.get('alive', 'json')) || {}) : {}; const keep = [], res = []; let sent = 0, gone = false;
   for (const s of subs) {
     const host = (() => { try { return new URL(s.endpoint).host; } catch (_) { return '?'; } })();
-    if (skipAlive && alive[s.dev] && Date.now() - alive[s.dev] < 14 * 60e3) { keep.push(s); res.push({ name: s.name, host, skip: 'App offen' }); continue; } // App ist offen → meldet selbst
+    if (skipAlive && alive[s.dev] && Date.now() - alive[s.dev] < 6 * 60e3) { keep.push(s); res.push({ name: s.name, host, skip: 'App offen' }); continue; } // App ist offen → meldet selbst
     try { const r = await sendPush(env, s, msg); res.push({ name: s.name, host, status: r.status, txt: r.txt }); if (r.status === 404 || r.status === 410) { gone = true; continue; } if (r.status < 300) sent++; }
     catch (e) { res.push({ name: s.name, host, err: String(e && e.message || e) }); }
     keep.push(s);
@@ -651,7 +651,7 @@ async function klines(sym, tf, limit, pref) {
   for (const n of order) { try { const b = await tries[n](); if (b && b.length && b.every(x => isFinite(x.c))) return { bars: b, src: n }; } catch (_) {} }
   return { err: 'keine Kursquelle erreichbar' };
 }
-const ENG_WRITE = 30 * 60e3; // Zwischenstände spätestens alle 15 Min. speichern (KV-Schreiblimit schonen)
+const ENG_WRITE = 15 * 60e3; // Zwischenstände spätestens alle 15 Min. speichern (KV-Schreiblimit schonen)
 // opt: { now, dry, force }
 // ---- 📊 USDT.D nachgebaut (wie in der App): Coin-Mengen 1×/Tag von CoinGecko, Richtung je Zeiteinheit 1× pro Kerze ----
 const UD_TF = { '5m': 3e5, '15m': 9e5, '1h': 36e5, '4h': 144e5, '1D': 864e5 };
@@ -1418,7 +1418,7 @@ async function bxRun(env, opt = {}) {
   res.ms = Date.now() - t0run; res.events = ev.map(e => e.title + ' · ' + e.body);
   bxInb(env, bx, ev, now);
   const sigNL = () => JSON.stringify(bx, (k, v) => (k === 'lastPx' || k === 'sl' || k === 'w' || k === 'extT' || k === 'hl' || k === 'last') ? undefined : v);
-  if (sig() !== before && (sigNL() !== beforeNL || now - (bx.w || 0) > 10 * 60e3)) { bx.w = now; await bxSave(KV, bx); } // nur Status-Text geändert → höchstens alle 10 Min. speichern
+  if (sig() !== before && (sigNL() !== beforeNL || now - (bx.w || 0) > 60e3)) { bx.w = now; await bxSave(KV, bx); } // Status-Text sofort aktuell (Bezahlplan)
   for (const e of ev.slice(0, 6)) await bxPush(env, e.title, e.body, e.sym);
   return res;
 }
@@ -1857,7 +1857,7 @@ export default {
         }
         if (url.pathname === '/push/unsub') { const subs = ((await KV.get('subs', 'json')) || []).filter(s => s.dev !== b.dev); await KV.put('subs', JSON.stringify(subs)); return json(h, { ok: true }); }
         if (url.pathname === '/push/test') { if (!j) return json(h, { error: 'novapid', msg: 'VAPID_JWK fehlt in Cloudflare' }, 400); return json(h, await pushAll(env, { title: '📲 Wellen-Desk', body: 'Push vom Server funktioniert ✅', tag: 'test' }, false)); }
-        if (url.pathname === '/push/alive') { const a = (await KV.get('alive', 'json')) || {}, dk = String(b.dev || ''), nw = b.on === false ? 0 : Date.now(); if (nw ? (a[dk] && nw - a[dk] < 10 * 60e3) : !a[dk]) return json(h, { ok: true, same: true }); a[dk] = nw; await KV.put('alive', JSON.stringify(a)); return json(h, { ok: true }); }
+        if (url.pathname === '/push/alive') { const a = (await KV.get('alive', 'json')) || {}, dk = String(b.dev || ''), nw = b.on === false ? 0 : Date.now(); if (nw ? (a[dk] && nw - a[dk] < 150e3) : !a[dk]) return json(h, { ok: true, same: true }); a[dk] = nw; await KV.put('alive', JSON.stringify(a)); return json(h, { ok: true }); }
         if (url.pathname === '/watch' && req.method === 'POST') { const items = Array.isArray(b.items) ? b.items.slice(0, 200) : []; await KV.put('watch', JSON.stringify({ t: Date.now(), dev: String(b.dev || ''), items })); return json(h, { ok: true, n: items.length }); }
         if (url.pathname === '/push/run') return json(h, await watchRun(env));
         if (url.pathname === '/push/diag') {
