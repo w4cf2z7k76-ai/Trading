@@ -1903,7 +1903,7 @@ function eBotTick(onClose){let ch=false;
 /* USDT.D im Browser: Coin-Mengen 1×/Tag von CoinGecko, Kerzen von Bybit */
 let UDS_FAIL=0;
 async function udSup(){const c=store('wdesk_udsup');if(c&&Date.now()-c.t<864e5)return c;if(Date.now()-UDS_FAIL<30*60e3)return c||null; // CoinGecko bremst (429): 30 Min. Pause
- try{const G='bitcoin,ethereum,ripple,binancecoin,solana,dogecoin,tron,cardano,chainlink,avalanche-2',[mk,gl]=await Promise.all([pxJ(`https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&ids=${G},tether,usd-coin`),pxJ('https://api.coingecko.com/api/v3/global')]);
+ try{const G='bitcoin,ethereum,ripple,binancecoin,solana,dogecoin,tron,cardano,chainlink,avalanche-2',[mk,gl]=await Promise.all([optGet(`https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&ids=${G},tether,usd-coin`),optGet('https://api.coingecko.com/api/v3/global')]); // erst direkt vom Handy (Server-Adressen bremst CoinGecko öfter)
   const by={};(mk||[]).forEach(x=>by[x.id]=x);const s=G.split(',').map(id=>by[id]?+by[id].circulating_supply:0);if(s.some(v=>!(v>0)))throw 0;
   const usdt=+(by.tether||{}).market_cap,stab=usdt+(+(by['usd-coin']||{}).market_cap||0),total=+(((gl||{}).data||{}).total_market_cap||{}).usd;if(!(usdt>0&&total>0))throw 0;
   const o={t:Date.now(),s,usdt,stab,total};store('wdesk_udsup',o);return o}catch(_){UDS_FAIL=Date.now();return c||null}}
@@ -3173,7 +3173,8 @@ function pfNet(u,ms){if(ms<3000||document.hidden)return;let h=String(u);try{if(/
 document.addEventListener('click',e=>{const b=e.target.closest('button,[data-tab],[data-m],select,label,.pos,.mrow');if(!b)return;const tab=b.dataset&&b.dataset.tab;let a=tab?'Reiter '+((b.textContent||'').trim()||tab):((b.getAttribute&&b.getAttribute('aria-label'))||(b.textContent||'')).trim().replace(/\s+/g,' ').slice(0,40);if(a)pfAct={a,t:performance.now()}},true);
 document.addEventListener('change',e=>{const t=e.target;if(t&&t.id)pfAct={a:'Einstellung '+t.id,t:performance.now()}},true);
 let pfDlg=0;['confirm','alert','prompt'].forEach(k=>{const f=window[k];if(f)window[k]=function(...a){try{return f.apply(window,a)}finally{pfDlg=performance.now()}}});
-{let last=performance.now(),vis=0;const loop=n=>{const gap=n-last;last=n;if(gap>220&&!document.hidden&&n-vis>1500&&n-pfDlg>500){const a=n-pfAct.t<4000?pfAct.a:'Hintergrund (Kurse/Bots/Daten)';PF.h.push({t:Date.now(),ms:Math.round(gap),a,tab:S.tab,sym:S.sym});pfSave()}requestAnimationFrame(loop)};requestAnimationFrame(loop);
+{let last=performance.now(),vis=0;const loop=n=>{const gap=n-last;last=n;if(gap>220&&gap<10000&&!document.hidden&&n-vis>1500&&n-pfDlg>500){ // > 10 s = iPhone hat die App angehalten (Sperre, Kontrollzentrum), kein Hänger
+const a=n-pfAct.t<4000?pfAct.a:'Hintergrund (Kurse/Bots/Daten)';PF.h.push({t:Date.now(),ms:Math.round(gap),a,tab:S.tab,sym:S.sym});pfSave()}requestAnimationFrame(loop)};requestAnimationFrame(loop);
  document.addEventListener('visibilitychange',()=>{vis=last=performance.now()})} // Bild-Lücke > 0,22 s = Hänger
 {const t0=performance.now(),iv=setInterval(()=>{if(S.bars&&S.bars.length){clearInterval(iv);PF.st.push({t:Date.now(),ms:Math.round(performance.now()),tab:S.tab});pfSave()}else if(performance.now()-t0>60000)clearInterval(iv)},100)}
 function pfSum(){const g={};PF.h.forEach(x=>{const k=x.a;const o=g[k]||(g[k]={a:k,n:0,max:0,sum:0});o.n++;o.max=Math.max(o.max,x.ms);o.sum+=x.ms});const H=Object.values(g).sort((a,b)=>b.sum-a.sum);
