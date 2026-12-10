@@ -12,7 +12,7 @@
 //   ANTHROPIC_API_KEY  (Secret)  für die Claude-Analyse in der App (console.anthropic.com)
 //   ALLOWED_ORIGIN     (Text)    https://w4cf2z7k76-ai.github.io
 
-const VERSION = '4.29';
+const VERSION = '4.30';
 const LTF = { '15m': '5m', '1h': '15m', '4h': '1h', '1D': '4h' }; // feiner Einstieg: kleinere Zeiteinheit
 const HOSTS = { demo: 'https://api-demo.bybit.com', live: 'https://api.bybit.com' };
 const RECV = '10000';
@@ -649,6 +649,8 @@ async function klines(sym, tf, limit, pref) {
   };
   const order = pref === 'binance' ? ['binance-vision', 'binance', 'bybit', 'okx'] : ['bybit', 'binance-vision', 'binance', 'okx'];
   for (const n of order) { try { const b = await tries[n](); if (b && b.length && b.every(x => isFinite(x.c))) return { bars: b, src: n }; } catch (_) {} }
+  // alles ausgefallen (z. B. Silber/Gold/Aktien gibt es nur bei Bybit): Bybit noch 2× mit kurzer Pause
+  for (const ms of [800, 1600]) { await new Promise(r => setTimeout(r, ms)); try { const b = await tries.bybit(); if (b && b.length && b.every(x => isFinite(x.c))) return { bars: b, src: 'bybit' }; } catch (_) {} }
   return { err: 'keine Kursquelle erreichbar' };
 }
 const ENG_WRITE = 15 * 60e3; // Zwischenstände spätestens alle 15 Min. speichern (KV-Schreiblimit schonen)
@@ -1372,7 +1374,9 @@ async function bxRun(env, opt = {}) {
       const L = b.fine && LTF[tf], lm = L && TFM[L]; if (lm && st[tf] && st[tf].pend && now - Math.floor(now / lm) * lm < Math.min(lm, 30 * 60e3)) need.add(L); }));
     if (!need.size) continue;
     try {
-      const m1 = await klines(code, '1m', 3, pref); if (m1.err) throw new Error(m1.err);
+      const m1 = await klines(code, '1m', 3, pref);
+      // Kursquelle weg: erst nach 3 Minuten hintereinander melden (einzelne Aussetzer zur vollen Stunde holt der nächste Lauf nach)
+      { const kf = bx.kf || (bx.kf = {}); if (m1.err) { kf[y] = (kf[y] || 0) + 1; if (kf[y] === 3) throw new Error(m1.err + ' (seit 3 Min.)'); continue; } if (kf[y]) delete kf[y]; }
       const lb = m1.bars.filter(b => b.t + 60e3 <= now).pop() || m1.bars[m1.bars.length - 1];
       const tfData = {}; for (const tf of need) { const r = await klines(code, tf, 1000, pref); if (!r.err) tfData[tf] = { bars: r.bars, ts: now, sym: y }; }
       const copies = bots.map(b => ({ ...JSON.parse(JSON.stringify(b)), tp1r: false, htf: false, st: JSON.parse(JSON.stringify((bx.bots[b.id] || {}).st || {})), kr: b.kelly && b.kc ? (bx.bots[b.id] || {}).kr || null : null, krs: (bx.bots[b.id] || {}).rs || [], dlb: dlb }));
