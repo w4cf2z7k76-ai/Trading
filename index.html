@@ -1762,7 +1762,7 @@ async function rotRun(){if(ROT.busy)return;const g=rotGroup();if(!g){toast('Kein
   let done=0;const res=await eMultiRun(c,todo,()=>{done++;const el=$('#rotProg');if(el)el.textContent=`${done}/${todo.length} Märkte gerechnet …`});
   const cut=Date.now()-61*864e5,f=c.fine?(c.fsl||'eng'):null,T=r=>f?(r.tF&&r.tF[f])||[]:r.tr||[],sm=a=>a.reduce((x,t)=>x+(t.R||0),0);
   const S=res.map(r=>{const A=T(r);return{y:r.y,n:r.n,all:sm(A),nA:A.length,l:sm(A.filter(t=>t.t<cut)),p:sm(A.filter(t=>t.t>=cut)),np:A.filter(t=>t.t>=cut).length,run:run.has(r.y)}});
-  const out=S.filter(x=>x.run&&(x.all<0||x.p<=-3)).sort((a,b)=>a.all-b.all),cand=S.filter(x=>!x.run&&x.nA>=15&&x.all>0&&x.l>0&&x.p>0).sort((a,b)=>b.all-a.all),inn=cand.slice(0,out.length);
+  const out=S.filter(x=>x.run&&(x.all<0||x.p<=-3)).sort((a,b)=>a.all-b.all),anyRun=new Set(AC.bots.filter(b=>b.type==='elliott'&&b.state==='run'&&!b.replay).map(b=>b.label)),cand=S.filter(x=>!x.run&&!anyRun.has(x.y)&&x.nA>=15&&x.all>0&&x.l>0&&x.p>0).sort((a,b)=>b.all-a.all),inn=cand.slice(0,out.length);
   ROT.ck={};ROT.sug={t:Date.now(),c,out,inn,more:cand.slice(out.length,out.length+3),keep:S.filter(x=>x.run&&!out.includes(x)).sort((a,b)=>b.all-a.all)};ROT.m=monKey();ROT.t=Date.now();rotSave()}
  catch(e){toast('Coin-Prüfung: '+e.message)}finally{VCP.long=L0;ROT.busy=false;rotRender()}}
 function rotApply(){const S=ROT.sug;if(!S)return;if(!Object.values(ROT.ck).some(Boolean)){toast('Nichts angehakt – Häkchen bei den Coins setzen');return}const chk=k=>!!ROT.ck[k];
