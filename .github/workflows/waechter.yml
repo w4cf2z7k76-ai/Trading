@@ -15,7 +15,7 @@ jobs:
     steps:
       - name: Server prüfen
         env:
-          URL: ${{ vars.SERVER_URL }}
+          URL: ${{ vars.SERVER_URL || secrets.SERVER_URL }}
         run: |
           if [ -z "$URL" ]; then echo "Variable SERVER_URL fehlt – Wächter ist noch aus."; exit 0; fi
           code=$(curl -s -o r.json -w '%{http_code}' --max-time 30 "${URL%/}/health" || echo 000)
