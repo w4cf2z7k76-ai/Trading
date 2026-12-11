@@ -21,3 +21,4 @@ jobs:
           code=$(curl -s -o r.json -w '%{http_code}' --max-time 30 "${URL%/}/health" || echo 000)
           echo "HTTP $code"; cat r.json 2>/dev/null; echo
           if [ "$code" != "200" ]; then echo "::warning::Server-Läufe stehen oder Server nicht erreichbar (HTTP $code)"; exit 1; fi
+
