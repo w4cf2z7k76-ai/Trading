@@ -4694,7 +4694,26 @@ function renderMkt(force){const o=$('#mktOut');if(!o)return;if(!MKT.cur){const b
  o.querySelectorAll('[data-mc]').forEach(b=>b.onclick=()=>{MKT.cur=b.dataset.mc;renderMkt()});$('#mkRe').onclick=()=>renderMkt(true);
  $('#mkIn').onchange=e=>{const v=(e.target.value||'').toUpperCase().replace(/[^A-Z0-9]/g,'').replace(/USDT$/,'');if(v){MKT.cur=v;renderMkt()}};
  mktLoad(cur,force).then(D=>{if(MKT.cur!==cur||S.tab!=='mkt')return;$('#mkBody').innerHTML=mkHtml(D);bind()}).catch(e=>{const b=$('#mkBody');if(b)b.innerHTML=`<div class="warn">Fehler: ${e.message}</div>`});
+ corrRender();
  if(lvTokOK())opSrvLoad('BTC').then(R=>{const f=$('#mkFlt');if(f&&R&&!R.error)f.innerHTML=fltHtml(R)}).catch(()=>{})}
+/* 🔗 Korrelation: läuft BTC gerade mit Nasdaq, Gold oder Dollar? 30 Tagesrenditen, Tagesschlusskurse von Bybit (nur gemeinsame Handelstage) */
+const CORR={t:0,d:null,busy:false};
+const CORRS=[['Nasdaq',['NAS100','US100','NDX','QQQ'],false],['Gold',['XAUT','XAU','PAXG'],false],['Dollar',['EURUSD','EUR'],true]];
+function corrCode(qs){const L=BYL.lin||[];for(const q of qs){const x=L.find(([c,b])=>b===q||c===q+'USDT'||b===q+'X');if(x)return x[0]}return qs[0]==='XAUT'?'XAUTUSDT':null}
+async function corrBars(code){const j=await getJ(`https://api.bybit.com/v5/market/kline?category=linear&symbol=${code}&interval=D&limit=120`);return ((j&&j.result&&j.result.list)||[]).map(r=>({t:+r[0],c:+r[4]})).filter(x=>x.c>0).sort((a,b)=>a.t-b.t)}
+function corrOf(A,B,n,inv){const m=new Map(B.map(x=>[x.t,x.c])),P=A.filter(x=>m.has(x.t)).map(x=>[x.c,m.get(x.t)]);if(P.length<n+1)return null;const Q=P.slice(-(n+1)),ra=[],rb=[];
+ for(let i=1;i<Q.length;i++){ra.push(Math.log(Q[i][0]/Q[i-1][0]));rb.push(Math.log(Q[i][1]/Q[i-1][1])*(inv?-1:1))}const ma=ra.reduce((s,x)=>s+x,0)/ra.length,mb=rb.reduce((s,x)=>s+x,0)/rb.length;let ab=0,aa=0,bb=0;
+ for(let i=0;i<ra.length;i++){const a=ra[i]-ma,b=rb[i]-mb;ab+=a*b;aa+=a*a;bb+=b*b}return aa>0&&bb>0?ab/Math.sqrt(aa*bb):null}
+async function corrLoad(force){if(CORR.busy||(!force&&CORR.d&&Date.now()-CORR.t<36e5))return CORR.d;CORR.busy=true;try{const btc=await corrBars('BTCUSDT'),d=[];
+  for(const [n,qs,inv] of CORRS){const code=corrCode(qs);if(!code){d.push({n,err:'bei Bybit nicht gefunden'});continue}try{const B=await corrBars(code),r=corrOf(btc,B,30,inv);d.push(r==null?{n,code,err:'zu wenig gemeinsame Tage'}:{n,code,r})}catch(e){d.push({n,code,err:'nicht ladbar'})}}
+  CORR.d=d;CORR.t=Date.now();return d}finally{CORR.busy=false}}
+function corrTxt(r){const a=Math.abs(r);return a<.3?['unabhängig','mut']:r>0?[a>=.6?'läuft stark mit':'läuft mit','ok']:[a>=.6?'läuft stark gegen':'läuft gegen','bad']}
+function corrHtml(d){if(!d)return`<div class="card" style="font-size:13px"><h4><span>🔗 Korrelation mit BTC (30 Tage)</span></h4><span class="mut">lädt …</span></div>`;
+ return`<div class="card" style="font-size:13px"><h4><span>🔗 Korrelation mit BTC (30 Tage)</span></h4><table style="width:100%">${d.map(x=>{if(x.err)return`<tr><td>${x.n}</td><td colspan="2" class="mut" style="text-align:right">${x.err}</td></tr>`;const [t,c]=corrTxt(x.r),w=Math.abs(x.r)*50;
+  return`<tr><td style="width:64px">${x.n}</td><td style="width:38%"><div style="position:relative;height:8px;background:var(--line);border-radius:4px"><i style="position:absolute;top:0;bottom:0;${x.r>=0?'left:50%':'right:50%'};width:${w.toFixed(1)}%;background:${x.r>=0?'var(--up)':'var(--dn)'};border-radius:4px"></i><i style="position:absolute;left:50%;top:-2px;bottom:-2px;width:1px;background:var(--mut)"></i></div></td><td style="text-align:right;white-space:nowrap"><b>${(x.r>=0?'+':'−')+ff(Math.abs(x.r).toFixed(2))}</b> <span class="${c}">${t}</span></td></tr>`}).join('')}</table>
+ <div class="mut" style="font-size:11px;margin-top:4px">+1 = gleiche Richtung, −1 = Gegenrichtung, um 0 = kein Zusammenhang. Dollar = EUR/USD umgedreht (DXY gibt es nicht). Tagesschlusskurse von Bybit, nur Tage, an denen beide gehandelt wurden.</div></div>`}
+function corrRender(){const o=$('#mktOut');if(!o)return;let el=$('#mkCorr');if(!el){el=document.createElement('div');el.id='mkCorr';o.appendChild(el)}el.innerHTML=corrHtml(CORR.d);
+ corrLoad().then(d=>{const e=$('#mkCorr');if(e&&d)e.innerHTML=corrHtml(d)}).catch(()=>{const e=$('#mkCorr');if(e)e.innerHTML=`<div class="card warn" style="font-size:12px">🔗 Korrelation: Kurse von Bybit gerade nicht ladbar</div>`})}
 function opSrvHtml(cur,R){if(!lvTokOK())return`<div class="card mut" style="font-size:12px">🧲 Max-Pain-Bot, Verlauf und Schatten-Filter laufen auf deinem Server – bitte erst im Menü mit dem Server verbinden (Bybit Demo).</div>`;
  if(!R)return`<div class="card mut" style="font-size:12px">Lade Server-Daten …</div>`;if(R.error)return`<div class="card warn" style="font-size:12px">Server: ${R.msg||R.error}${R.error==='notfound'?' – Server noch alt, kommt mit dem nächsten Update':''}</div>`;
  const b=R.bot||{},st=R.st||{},on=!!b.on,L=R.list||[],dt=t=>new Date(t).toLocaleString('de-DE',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}),mph=R.mph||[],sum=mph.reduce((a,h)=>a+(h.pnl||0),0);
