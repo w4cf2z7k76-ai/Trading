@@ -12,7 +12,7 @@
 //   ANTHROPIC_API_KEY  (Secret)  für die Claude-Analyse in der App (console.anthropic.com)
 //   ALLOWED_ORIGIN     (Text)    https://w4cf2z7k76-ai.github.io
 
-const VERSION = '4.32';
+const VERSION = '4.33';
 const LTF = { '15m': '5m', '1h': '15m', '4h': '1h', '1D': '4h' }; // feiner Einstieg: kleinere Zeiteinheit
 const HOSTS = { demo: 'https://api-demo.bybit.com', live: 'https://api.bybit.com' };
 const RECV = '10000';
@@ -1848,8 +1848,9 @@ export default {
         const okHost = ['www.okx.com', 'api.gateio.ws', 'fx-api.gateio.ws', 'api.coingecko.com', 'www.deribit.com', 'api.bybit.com', 'eapi.binance.com', 'fapi.binance.com', 'api.binance.com'];
         const okPath = u.hostname === 'api.coingecko.com' ? /^\/api\/v3\/(coins\/markets|global)$/.test(u.pathname) : u.hostname === 'www.deribit.com' ? /^\/api\/v2\/public\/(get_book_summary_by_currency|get_volatility_index_data)$/.test(u.pathname) : u.hostname === 'api.bybit.com' ? (u.pathname === '/v5/market/tickers' && ['option', 'linear'].includes(u.searchParams.get('category'))) || /^\/v5\/market\/(account-ratio|open-interest|kline)$/.test(u.pathname) : u.hostname === 'eapi.binance.com' ? /^\/eapi\/v1\/(exchangeInfo|openInterest|mark|index)$/.test(u.pathname) : u.hostname === 'fapi.binance.com' ? /^\/(futures\/data\/(topLongShortPositionRatio|topLongShortAccountRatio|globalLongShortAccountRatio|takerlongshortRatio|openInterestHist)|fapi\/v1\/(premiumIndex|klines))$/.test(u.pathname) : u.hostname === 'api.binance.com' ? u.pathname === '/api/v3/klines' : /^\/api\/v[45]\//.test(u.pathname);
         if (u.protocol !== 'https:' || !okHost.includes(u.hostname) || !okPath) return json(h, { error: 'bad', msg: 'Adresse nicht erlaubt' }, 400);
-        const r = await fetch(u.toString(), { headers: { 'Accept': 'application/json', 'User-Agent': 'wellen-desk' }, cf: { cacheTtl: 30 } });
-        const t = await r.text();
+        // fremde Quellen höchstens 8 s abwarten – sonst hängt die App bis zu ihrem eigenen Zeitlimit
+        let r, t; try { r = await fetch(u.toString(), { headers: { 'Accept': 'application/json', 'User-Agent': 'wellen-desk' }, cf: { cacheTtl: 30 }, signal: AbortSignal.timeout(8000) }); t = await r.text(); }
+        catch (e) { return json(h, { error: 'up', msg: u.hostname + (e && (e.name === 'TimeoutError' || e.name === 'AbortError') ? ' antwortet nicht (8 s)' : ' nicht erreichbar') }, 504); }
         if (!r.ok) return json(h, { error: 'up', msg: u.hostname + ' antwortet mit HTTP ' + r.status }, 502);
         return new Response(t, { status: 200, headers: { ...h, 'Content-Type': 'application/json' } });
       }

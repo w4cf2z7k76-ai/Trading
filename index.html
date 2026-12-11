@@ -3242,9 +3242,10 @@ setTimeout(()=>{updMode();lvRefresh(true)},1500);
 
 /* ---------- Menü oben rechts ---------- */
 /* ⏱ Leistungs-Messung auf dem echten Handy: Hänger > 0,2 s (mit letzter Aktion), langsame Abrufe > 3 s, Startzeit */
-const PF=Object.assign({h:[],n:[],st:[]},store('wdesk_perf')||{});let pfAct={a:'Start der App',t:performance.now()},pfSaveT=0;
+const PF=Object.assign({h:[],n:[],st:[]},store('wdesk_perf')||{});if(!PF.v2){PF.n=[];PF.v2=1}/* alte Abruf-Zeiten enthielten Schlafzeiten des Handys */
+let pfHidT=-1;document.addEventListener('visibilitychange',()=>{if(document.hidden)pfHidT=performance.now()});let pfAct={a:'Start der App',t:performance.now()},pfSaveT=0;
 const pfSave=()=>{if(pfSaveT)return;pfSaveT=setTimeout(()=>{pfSaveT=0;PF.h=PF.h.slice(-150);PF.n=PF.n.slice(-150);PF.st=PF.st.slice(-20);store('wdesk_perf',PF)},2000)};
-function pfNet(u,ms){if(ms<3000||document.hidden)return;let h=String(u);try{if(/^https?:/.test(h)){const U=new URL(h);h=U.host+U.pathname.slice(0,40)}}catch(_){}PF.n.push({t:Date.now(),u:h,ms:Math.round(ms)});pfSave()}
+function pfNet(u,ms){if(ms<3000||document.hidden||pfHidT>=performance.now()-ms)return;/* App war zwischendurch im Hintergrund → keine echte Wartezeit */let h=String(u);try{if(/^https?:/.test(h)){const U=new URL(h);h=U.host+U.pathname.slice(0,40)}}catch(_){}PF.n.push({t:Date.now(),u:h,ms:Math.round(ms)});pfSave()}
 document.addEventListener('click',e=>{const b=e.target.closest('button,[data-tab],[data-m],select,label,.pos,.mrow');if(!b)return;const tab=b.dataset&&b.dataset.tab;let a=tab?'Reiter '+((b.textContent||'').trim()||tab):((b.getAttribute&&b.getAttribute('aria-label'))||(b.textContent||'')).trim().replace(/\s+/g,' ').slice(0,40);if(a)pfAct={a,t:performance.now()}},true);
 document.addEventListener('change',e=>{const t=e.target;if(t&&t.id)pfAct={a:'Einstellung '+t.id,t:performance.now()}},true);
 // sichtbares Drücken (auch auf dem iPhone zuverlässig, unabhängig von :active)
