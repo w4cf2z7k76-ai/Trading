@@ -4617,9 +4617,16 @@ function opPosHtml(P){if(!P)return'';const last=a=>a&&a.length?a[a.length-1].v:n
  const bar=(l,a)=>{const v=last(a);if(v==null)return'';const p=Math.round(v*100);return`<div style="margin:6px 0"><div style="display:flex;justify-content:space-between;font-size:12px"><span>${l}</span><span class="mut">24 Std.: ${arr(ch(a))}</span></div>
   <div style="display:flex;height:18px;border-radius:5px;overflow:hidden;font-size:11px;font-weight:600;color:#fff;margin-top:2px"><div style="width:${p}%;background:${G};display:flex;align-items:center;padding-left:5px;white-space:nowrap">${p>=15?p+' % Long':''}</div><div style="flex:1;background:${R};display:flex;align-items:center;justify-content:flex-end;padding-right:5px;white-space:nowrap">${100-p>=15?(100-p)+' % Short':''}</div></div></div>`};
  const t=last(P.tp),mA=P.gl&&P.gl.length?P.gl:P.by,m=last(mA),dm=ch(mA),tk=last(P.tk);let amp='⚪',txt='Kein klares Signal – große Trader und Masse ähnlich positioniert.';
- const df=t!=null&&m!=null?t-m:null;
- if(df!=null&&df>.05){amp='🟢';txt='Große Trader stärker Long als die Masse – eher bullisch.'}
- else if(df!=null&&df<-.05){amp='🔴';txt='Masse stärker Long als die großen Trader – eher bärisch.'}
+ // Vergleich in ganzen Prozentpunkten (wie angezeigt); Signal erst bei MEHR als 5 Punkten Unterschied.
+ // Zeigen die großen Trader nach Positionsgröße und nach Konten in verschiedene Richtungen → gemischt, kein Signal.
+ const pr=v=>Math.round(v*100),ta=last(P.ta),df=t!=null&&m!=null?pr(t)-pr(m):null,dfA=ta!=null&&m!=null?pr(ta)-pr(m):null;
+ const sd=(x,y)=>x>=50&&y>=50?'L':x<50&&y<50?'S':null,ws=(big,mas,bull)=>{const B=pr(big),M=pr(mas),k=sd(B,M);
+  if(bull)return k==='L'?`Beide Seiten Long – die großen Trader (${B} %) noch stärker als die Masse (${M} %) → eher bullisch.`:k==='S'?`Beide Seiten Short – die Masse (${M} % Long) noch stärker als die großen Trader (${B} % Long) → eher bullisch.`:`Große Trader eher Long (${B} %), die Masse eher Short (${M} % Long) → eher bullisch.`;
+  return k==='L'?`Beide Seiten Long – die Masse (${M} %) noch stärker als die großen Trader (${B} %) → eher bärisch.`:k==='S'?`Beide Seiten Short – die großen Trader (${B} % Long) noch stärker als die Masse (${M} % Long) → eher bärisch.`:`Große Trader eher Short (${B} % Long), die Masse eher Long (${M} %) → eher bärisch.`};
+ const mixed=df!=null&&dfA!=null&&Math.abs(df)>5&&Math.sign(dfA)===-Math.sign(df);
+ if(mixed){amp='⚪';txt=`Gemischt – große Trader nach Positionsgröße ${pr(t)} %, nach Konten ${pr(ta)} % Long, Masse ${pr(m)} % – kein klares Signal.`}
+ else if(df!=null&&df>5){amp='🟢';txt=ws(t,m,true)}
+ else if(df!=null&&df<-5){amp='🔴';txt=ws(t,m,false)}
  else if(m!=null&&m>=.65){amp='🟡';txt='Viele Longs'+(dm!=null&&dm<-.03?', die gerade abgebaut werden':'')+' – Vorsicht bei neuen Longs (Gefahr Long-Squeeze).'}
  else if(m!=null&&m<=.4){amp='🟡';txt='Viele Shorts'+(dm!=null&&dm>.03?', die gerade abgebaut werden':'')+' – Vorsicht bei neuen Shorts (Gefahr Short-Squeeze).'}
  if(tk!=null&&Math.abs(tk-1)>=.03)txt+=` Gerade ${tk>1?'mehr Käufe':'mehr Verkäufe'} zum Marktpreis.`;
@@ -4629,7 +4636,7 @@ function opPosHtml(P){if(!P)return'';const last=a=>a&&a.length?a[a.length-1].v:n
   <div style="font-size:14px;font-weight:600;margin:2px 0 6px">${amp} ${txt}</div>
   <div class="mut" style="font-size:11px;margin-top:4px">GROSSE TRADER</div>${bar('Top-Trader nach Positionsgröße (Binance)',P.tp)}${bar('Top-Trader nach Konten (Binance)',P.ta)}
   <div class="mut" style="font-size:11px;margin-top:8px">MASSE</div>${bar('Alle Trader (Binance)',P.gl)}${bar('Alle Nutzer (Bybit)',P.by)}
-  ${df!=null?`<div style="font-size:12px;margin-top:4px">Unterschied Große Trader − Masse: <b style="color:${Math.abs(df)<=.05?'inherit':df>0?G:R}">${df>0?'+':''}${Math.round(df*100)} Punkte</b> <span class="mut">(Signal ab ±5)</span></div>`:''}
+  ${df!=null?`<div style="font-size:12px;margin-top:4px">Unterschied Große Trader − Masse: <b style="color:${Math.abs(df)<=5||mixed?'inherit':df>0?G:R}">${df>0?'+':''}${df} Punkte</b> <span class="mut">(Signal ab mehr als ±5${mixed?' · nach Konten '+(dfA>0?'+':'')+dfA:''})</span></div>`:''}
   ${tkb}
   <details style="font-size:12px;margin-top:8px"><summary class="mut">ⓘ Wie lese ich das?</summary><div style="margin-top:4px;line-height:1.4">Grün = Anteil Long, Rot = Short. Pfeil = Änderung in 24 Std. (Prozentpunkte).<br>• Sind sehr viele Long (über ca. 65–70 %), kann ein Rutsch viele Stopps auslösen – der Kurs geht oft gegen die Masse.<br>• Stärkstes Signal: große Trader und Masse liegen auseinander. Große Trader stärker Long = eher bullisch, Masse stärker Long = eher bärisch.<br>• Kaufdruck zeigt, ob gerade mehr zum Marktpreis gekauft oder verkauft wird (kurzfristig).<br>Ob das wirklich hilft, zeigt der 🧪 Schatten-Filter mit der Zeit.</div></details>
   ${!P.tp.length&&!P.by.length?'<div class="warn" style="font-size:12px">Positionierungs-Daten gerade nicht ladbar.</div>':''}</div>`}
