@@ -1,4 +1,5 @@
 name: Server-Wächter
+
 # Ruft alle 15 Min. die Prüf-Adresse des Servers auf. Stehen die Minuten-Läufe,
 # schickt der Server selbst eine Push-Meldung (kein Geheimnis hier nötig).
 # Einmalig einrichten: GitHub › Settings › Secrets and variables › Actions › Variables
