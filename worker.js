@@ -12,7 +12,7 @@
 //   ANTHROPIC_API_KEY  (Secret)  für die Claude-Analyse in der App (console.anthropic.com)
 //   ALLOWED_ORIGIN     (Text)    https://w4cf2z7k76-ai.github.io
 
-const VERSION = '4.31';
+const VERSION = '4.32';
 const LTF = { '15m': '5m', '1h': '15m', '4h': '1h', '1D': '4h' }; // feiner Einstieg: kleinere Zeiteinheit
 const HOSTS = { demo: 'https://api-demo.bybit.com', live: 'https://api.bybit.com' };
 const RECV = '10000';
@@ -187,6 +187,23 @@ async function calEv() {
 function calPauseAt(ev, now, b, a) { b = +b || 0; a = +a || 0; if (!(b > 0 || a > 0) || !Array.isArray(ev)) return null; let r = null; for (const e of ev) { if (e.s !== 3 || e.cc !== 'USD' || !isFinite(e.t)) continue; if (now >= e.t - b * 6e4 && now < e.t + a * 6e4) { const u = e.t + a * 6e4; if (!r || u > r.u) r = { u, n: e.title, t: e.t }; } } return r; }
 const calCfg = c => c === undefined ? { b: 30, a: 15 } : c; // Standard: an (30 Min. vorher, 15 Min. nachher)
 const calHM = t => new Date(t).toLocaleTimeString('de-DE', { timeZone: 'Europe/Berlin', hour: '2-digit', minute: '2-digit' });
+// 🏦 BTC-ETF: große Zu-/Abflüsse (ab 500 Mio. $) als Push – Daten legt ein GitHub-Ablauf täglich als etf.json ins Repo.
+// Höchstens einmal pro Stunde nachsehen; jeder große Tag wird nur einmal gemeldet. Abschaltbar in der App (Mitteilungen › BTC-ETF).
+const ETF_URL = 'https://raw.githubusercontent.com/w4cf2z7k76-ai/Trading/main/etf.json', ETF_MIN = 500;
+async function etfRun(env, now = Date.now()) {
+  const KV = env.WDESK; if (!KV) return; const st = (await KV.get('etfst', 'json')) || {}; if (now - (st.t || 0) < 55 * 60e3) return;
+  st.t = now; let j = null; try { const r = await fetch(ETF_URL, { cf: { cacheTtl: 600 } }); if (r.ok) j = await r.json(); } catch (_) {}
+  const D = (j && Array.isArray(j.days)) ? j.days : [], big = D.filter(x => Math.abs(+x.v) >= ETF_MIN), seen = new Set(st.p || []);
+  if (!st.init) { st.init = 1; st.p = big.map(x => x.d).slice(-20); await KV.put('etfst', JSON.stringify(st)); return; } // erster Lauf: Altes nicht melden
+  const neu = big.filter(x => !seen.has(x.d) && D.indexOf(x) >= D.length - 3);
+  if (neu.length) {
+    let on = true; try { const snap = await KV.get('snap', 'json'), nt = snap && snap.data && jp(snap.data.wdesk_notif); if (nt && nt.etf === false) on = false; } catch (_) {}
+    for (const x of neu) { seen.add(x.d); if (!on) continue; const v = +x.v, a = Math.abs(v), f = (v >= 0 ? '+' : '−') + (a >= 1000 ? (a / 1000).toFixed(2).replace('.', ',') + ' Mrd. $' : Math.round(a) + ' Mio. $'), dd = x.d.split('-').reverse().join('.');
+      await pushAll(env, { title: v > 0 ? '🏦 Großer ETF-Zufluss' : '🏦 Großer ETF-Abfluss', body: `US-Bitcoin-ETFs am ${dd}: ${f}`, sym: '' }).catch(() => null); }
+    st.p = [...seen].sort().slice(-20);
+  }
+  await KV.put('etfst', JSON.stringify(st));
+}
 // Kurse für die Wachliste (Hoch/Tief der letzten 2 Minuten), Binance mit Bybit als Ersatz
 const okxId = sym => sym.replace(/USDT$/, '-USDT');
 const deNum = v => { try { return new Intl.NumberFormat('de-DE', { maximumFractionDigits: v < 10 ? 4 : v < 1000 ? 2 : 1 }).format(v); } catch (_) { return String(v); } };
@@ -1802,7 +1819,7 @@ async function repRun(env, opt = {}) {
 }
 
 export default {
-  async scheduled(event, env, ctx) { KENV = env; kvWrap(env); const c = n => e => { elogPush('server', `${n}: ${e && e.message || e}`, true); return null; }; ctx.waitUntil(Promise.all([hbRun(env).catch(c('Wächter')), watchRun(env).catch(c('Alarme')), engRun(env).catch(c('Automatik')), bxRun(env).catch(c('Bybit-Demo-Lauf')), optRun(env).catch(c('Options-Schnappschuss')), repRun(env).catch(c('Bericht')), mrRun(env).catch(c('Morgen-Bericht')), eqRun(env).catch(c('Kontostand')), ...(env.BYBIT_KEY && env.BYBIT_SECRET && env.WDESK ? [bxRun(liveEnv(env)).catch(c('Bybit-LIVE-Lauf')), eqRun(liveEnv(env)).catch(c('Kontostand LIVE'))] : [])]).then(() => elogFlush(env)).catch(() => null)); },
+  async scheduled(event, env, ctx) { KENV = env; kvWrap(env); const c = n => e => { elogPush('server', `${n}: ${e && e.message || e}`, true); return null; }; ctx.waitUntil(Promise.all([hbRun(env).catch(c('Wächter')), etfRun(env).catch(c('ETF-Zuflüsse')), watchRun(env).catch(c('Alarme')), engRun(env).catch(c('Automatik')), bxRun(env).catch(c('Bybit-Demo-Lauf')), optRun(env).catch(c('Options-Schnappschuss')), repRun(env).catch(c('Bericht')), mrRun(env).catch(c('Morgen-Bericht')), eqRun(env).catch(c('Kontostand')), ...(env.BYBIT_KEY && env.BYBIT_SECRET && env.WDESK ? [bxRun(liveEnv(env)).catch(c('Bybit-LIVE-Lauf')), eqRun(liveEnv(env)).catch(c('Kontostand LIVE'))] : [])]).then(() => elogFlush(env)).catch(() => null)); },
   async fetch(req, env) {
     KENV = env; kvWrap(env);
     const h = cors(env, req);

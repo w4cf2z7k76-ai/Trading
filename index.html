@@ -2147,7 +2147,7 @@ $('#inbClr').onclick=()=>{if(!confirm('Alle Mitteilungen löschen?'))return;INB.
 setTimeout(inbBadge,300);
 
 /* ---------- Benachrichtigungen ---------- */
-const NT=Object.assign({on:false,live:true,trade:true,bot:true,setup:false,usdtd:true,cal:true,alarm:true,div:true,report:true,stf:'4h'},store('wdesk_notif')||{});
+const NT=Object.assign({on:false,live:true,trade:true,bot:true,setup:false,usdtd:true,cal:true,alarm:true,div:true,report:true,etf:true,stf:'4h'},store('wdesk_notif')||{});
 const ntHas=()=>'Notification' in window;
 const ntOK=()=>ntHas()&&Notification.permission==='granted';
 function notify(kind,title,body,nav){if(SY.ro)return;try{inbAdd(kind,title,body,nav)}catch(_){}try{if(kind==='live'&&AIS&&AIS.auto&&AIS.auto.on&&lvTokOK()){const y=(nav&&nav.sym)||S.sym,tf=(nav&&nav.tf)||S.tf;if(BIN[y])lvApi('/ai/auto',{sym:y,code:BIN[y],tf,title,body:body||''},120000).catch(()=>{})}}catch(_){}if(!NT.on||!NT[kind]||!ntOK())return;const o={body:body||'',icon:'icon-192.png',badge:'icon-192.png',tag:kind+'-'+Date.now(),data:{nav:Object.assign({sym:S.custom?null:S.sym,tf:S.custom?null:S.tf},nav||{})}};
@@ -2197,7 +2197,7 @@ function renderSet(){const el=$('#setOut'),ok=ntOK(),lb=store('wdesk_lastbk');co
  if(!ntHas())h+='<div class="warn" style="font-size:13px">Geht nur in der installierten App (vom Home-Bildschirm geöffnet, iOS 16.4 oder neuer).</div>';
  else{h+=`<div class="row"><button id="ntOn" class="${NT.on&&ok?'on':''}">${NT.on&&ok?'✅ An':'Einschalten'}</button>${NT.on&&ok?'<button id="ntOff">Aus</button><button id="ntTest">Test senden</button>':''}</div>`;
   if(Notification.permission==='denied')h+='<div class="warn" style="font-size:12px">Vom iPhone blockiert – erlauben unter Einstellungen › Mitteilungen › Wellen-Desk.</div>';
-  if(NT.on&&ok)h+=cb('live','🔴 Live-Analyse: neue Welle, ungültig, Ziel erreicht')+cb('trade','Trades: Stop, Ziele (SK/TP), Order ausgeführt')+cb('bot','Bots: Einstieg, Ausstieg, Stop')+cb('setup','Neue Elliott-Setups (Watchlist, alle 15 Min.)')+cb('usdtd','USDT.D-Alarm (wenn deine Marke gekreuzt wird)')+cb('cal','Wirtschaftskalender: 15 Min. vor wichtigen Terminen')+cb('alarm','Preis-Alarme')+cb('div','Neue Divergenzen (offener Chart)')+cb('report','Wochen-Bericht (sonntags)')+
+  if(NT.on&&ok)h+=cb('live','🔴 Live-Analyse: neue Welle, ungültig, Ziel erreicht')+cb('trade','Trades: Stop, Ziele (SK/TP), Order ausgeführt')+cb('bot','Bots: Einstieg, Ausstieg, Stop')+cb('setup','Neue Elliott-Setups (Watchlist, alle 15 Min.)')+cb('usdtd','USDT.D-Alarm (wenn deine Marke gekreuzt wird)')+cb('cal','Wirtschaftskalender: 15 Min. vor wichtigen Terminen')+cb('alarm','Preis-Alarme')+cb('div','Neue Divergenzen (offener Chart)')+cb('report','Wochen-Bericht (sonntags)')+cb('etf','BTC-ETF: große Zu-/Abflüsse ab 500 Mio. $ (kommt vom Server)')+
    (NT.setup?`<div class="row" style="font-size:13px">Zeiteinheit <span class="chips" id="ntTf" style="margin:0">${TFL.map(t=>`<button data-t="${t}" class="${t===NT.stf?'on':''}">${t}</button>`).join('')}</span></div>`:'');
   h+='<div class="mut" style="font-size:11px;margin-top:4px">Kommen, solange die App offen ist oder gerade erst in den Hintergrund ging. Bei gesperrtem iPhone pausiert iOS die App.</div>'}
  h+='</div>';
@@ -2630,7 +2630,7 @@ Object.assign(SY,{on:false,v:0,h:null,pushT:0,last:null,err:null},store('wdesk_s
 const syMeta=()=>store('wdesk_sync',{on:SY.on,v:SY.v,h:SY.h,pushT:SY.pushT,last:SY.last});
 const DEVID=store('wdesk_devid')||(()=>{const d=Math.random().toString(36).slice(2,10);store('wdesk_devid',d);return d})();
 const DEVN=/iPhone/.test(navigator.userAgent)?'iPhone':/iPad/.test(navigator.userAgent)?'iPad':/Android/.test(navigator.userAgent)?'Android':'PC';
-const SYEX=new Set(['wdesk_sync','wdesk_devid','wdesk_lvtok','wdesk_live','wdesk_seen','wdesk_view','wdesk_ui']);
+const SYEX=new Set(['wdesk_sync','wdesk_devid','wdesk_lvtok','wdesk_live','wdesk_seen','wdesk_view','wdesk_ui','wdesk_etf']);
 const syKeys=()=>Object.keys(localStorage).filter(k=>k.startsWith('wdesk_')&&!SYEX.has(k)&&!k.startsWith('wdesk_lq_')&&k!=='wdesk_bylist'&&!k.startsWith('wdesk_lvrem')&&!k.startsWith('wdesk_pc_')&&!k.startsWith('wdesk_xc_'));
 function syHash(s){let h=5381;for(let i=0;i<s.length;i++)h=(h*33)^s.charCodeAt(i);return(h>>>0).toString(36)+s.length}
 function svMap(){const m={},add=k=>{const y=bgSym(k);if(y&&BIN[y])m[y]=BIN[y]};AC.bots.forEach(b=>{if(!b.replay&&b.state!=='stopped'&&b.state!=='done')add(b.key)});AC.pos.forEach(p=>{if(!p.replay&&p.bot!=null)add(p.key)});LA.forEach(e=>{if(e.src==='binance')add('binance:'+e.sym)});return m}
@@ -3114,6 +3114,7 @@ function ovHTML(){const d0=new Date();d0.setHours(0,0,0,0);const T0=d0.getTime()
   if(dy&&dy.lock)b+=row('','🛑 Tagesgrenze erreicht – gesperrt','bad');
   b+=row('App-Demo-Konto',money(AC.bal))+(BXS&&BXS.equity!=null?row('🟠 Bybit-Guthaben',money(BXS.equity)):'')+'</table>';h+=sec('📅 Heute',b)}
  if(AC.ch)h+=sec('🏆 Prop-Challenge',chHTML(true));
+ if(ETF.d&&ETF.d.days&&ETF.d.days.length)h+=sec('🏦 BTC-ETF-Zuflüsse',`<div>${etfLine()}</div>`);
  // offene Positionen
  {const P=AC.pos.filter(p=>!p.replay),B=(BXS&&BXS.pos)||[],k=pkey();let b='';
   P.forEach(p=>{const cur=p.key===k&&!isRp(),u=cur?upnl(p):null;b+=`<div class="pos" data-ovs="${p.key.replace(/^binance:/,'')}" style="padding:6px;margin:4px 0">${p.dir>0?'<b class="ok">Long</b>':'<b class="bad">Short</b>'} ${p.label} @ ${fmt(p.entry)}${p.sl!=null?' · Stop '+fmt(p.sl):''}${u!=null?` · <span class="${u>=0?'ok':'bad'}">${money(u)}</span>`:''}${p.bot?' · 🤖':''}</div>`});
@@ -3133,7 +3134,7 @@ function ovRender(){const el=$('#ovOut');if(!el)return;el.innerHTML=ovHTML();
  el.querySelectorAll('[data-ovs]').forEach(d=>d.onclick=()=>{const y=d.dataset.ovs;$('#mOV').classList.remove('open');if(y&&BIN[y]&&(y!==S.sym||S.custom))openSymTf(y,S.tf);setTab('chart')});
  const ib=$('#ovInb');if(ib)ib.onclick=()=>{$('#mOV').classList.remove('open');inbOpen()}}
 function ovOpen(){$('#mOV').classList.add('open');const c=$('#ovStart');c.checked=!!OV.start;c.onchange=()=>{OV.start=c.checked;store('wdesk_ov',OV)};ovRender();
- Promise.all([calLoad().catch(()=>{}),(lvTokOK()&&(AC.bots.some(b=>b.ex==='bybit')||BYm()))?bxRefresh(true).catch(()=>{}):null]).then(()=>{if($('#mOV').classList.contains('open'))ovRender()})}
+ Promise.all([calLoad().catch(()=>{}),etfLoad().catch(()=>{}),(lvTokOK()&&(AC.bots.some(b=>b.ex==='bybit')||BYm()))?bxRefresh(true).catch(()=>{}):null]).then(()=>{if($('#mOV').classList.contains('open'))ovRender()})}
 function bxCard(){return `<div class="card"><h4><span>🟠 Bybit Demo · Bots</span></h4>
  <div class="mut" style="font-size:12px">Bots mit Ausführung „Bybit Demo“ handeln über deinen Server im Bybit-Demo-Konto – auch bei geschlossener App. Stop und Ziele liegen direkt bei Bybit.</div>
  <div id="bxOut" style="font-size:13px;margin-top:6px">${bxOutHTML()}</div>
@@ -3320,7 +3321,7 @@ function renderMenu(){const ok=ntOK()&&NT.on,lb=store('wdesk_lastbk'),days=lb?Ma
   <div class="mgt">Benachrichtigungen</div><div class="mgrp">
   <button class="mrow" data-m="inbox"><span style="width:24px;text-align:center">📬</span>Mitteilungen${inbN()?`<span class="mdot">${inbN()}</span>`:''}<small>${INB.length?inbAgo(INB[0].t):'leer'} ›</small></button>
   <button class="mrow" data-m="ntq"><span style="width:24px;text-align:center">🔔</span>Push-Benachrichtigungen<small class="${ok?'ok':''}">${ok?'an':'aus'} ›</small></button>
-  ${ok?['trade','bot','setup','usdtd','cal','alarm','div','report'].map(k=>`<label class="mrow"><span style="width:24px"></span>${{trade:'Trades (Stop, Ziele, Orders)',bot:'Bots',setup:'Neue Setups (alle 15 Min.)',usdtd:'USDT.D-Alarm',cal:'Wirtschaftskalender (15 Min. vorher)',alarm:'Preis-Alarme',div:'Divergenzen',report:'Wochen-Bericht'}[k]}<input type="checkbox" data-mn="${k}" ${NT[k]?'checked':''} style="margin-left:auto;transform:scale(1.3)"></label>`).join(''):''}</div>
+  ${ok?['trade','bot','setup','usdtd','cal','alarm','div','report','etf'].map(k=>`<label class="mrow"><span style="width:24px"></span>${{trade:'Trades (Stop, Ziele, Orders)',bot:'Bots',setup:'Neue Setups (alle 15 Min.)',usdtd:'USDT.D-Alarm',cal:'Wirtschaftskalender (15 Min. vorher)',alarm:'Preis-Alarme',div:'Divergenzen',report:'Wochen-Bericht',etf:'BTC-ETF: große Zu-/Abflüsse (ab 500 Mio. $)'}[k]}<input type="checkbox" data-mn="${k}" ${NT[k]?'checked':''} style="margin-left:auto;transform:scale(1.3)"></label>`).join(''):''}</div>
   <div class="mgt">Anzeige</div><div class="mgrp">
   ${R('vis','👁','Im Chart anzeigen',hid.length?hid.join(', ')+' aus':'alles an')}
   ${R('design','🎨','Design',th)}
@@ -4694,8 +4695,25 @@ function renderMkt(force){const o=$('#mktOut');if(!o)return;if(!MKT.cur){const b
  o.querySelectorAll('[data-mc]').forEach(b=>b.onclick=()=>{MKT.cur=b.dataset.mc;renderMkt()});$('#mkRe').onclick=()=>renderMkt(true);
  $('#mkIn').onchange=e=>{const v=(e.target.value||'').toUpperCase().replace(/[^A-Z0-9]/g,'').replace(/USDT$/,'');if(v){MKT.cur=v;renderMkt()}};
  mktLoad(cur,force).then(D=>{if(MKT.cur!==cur||S.tab!=='mkt')return;$('#mkBody').innerHTML=mkHtml(D);bind()}).catch(e=>{const b=$('#mkBody');if(b)b.innerHTML=`<div class="warn">Fehler: ${e.message}</div>`});
- corrRender();
+ etfRender();corrRender();
  if(lvTokOK())opSrvLoad('BTC').then(R=>{const f=$('#mkFlt');if(f&&R&&!R.error)f.innerHTML=fltHtml(R)}).catch(()=>{})}
+/* 🏦 BTC-ETF-Zuflüsse (US-Spot-ETFs, Farside) – ein GitHub-Ablauf legt sie täglich als etf.json neben die App */
+const ETF={d:store('wdesk_etf')||null,t:0,busy:false};
+async function etfLoad(force){if(ETF.busy||(!force&&ETF.t&&Date.now()-ETF.t<30*60e3))return ETF.d;ETF.busy=true;
+ try{const r=await fetch('./etf.json?t='+Date.now(),{cache:'no-store'});if(r.ok){const j=await r.json();if(j&&Array.isArray(j.days)&&j.days.length){ETF.d=j;try{store('wdesk_etf',j)}catch(_){}}}ETF.t=Date.now()}catch(_){ETF.t=Date.now()-25*60e3}finally{ETF.busy=false}return ETF.d}
+const etfF=v=>{const a=Math.abs(v);return (v>=0?'+':'−')+(a>=1000?ff((a/1000).toFixed(2))+' Mrd. $':ff(a.toFixed(0))+' Mio. $')};
+const etfD=d=>new Date(d+'T12:00:00Z').toLocaleDateString('de-DE',{weekday:'short',day:'2-digit',month:'2-digit'});
+function etfSum(n){const D=(ETF.d&&ETF.d.days)||[];return D.slice(-n).reduce((s,x)=>s+x.v,0)}
+function etfLine(){const D=(ETF.d&&ETF.d.days)||[];if(!D.length)return '';const l=D[D.length-1];return `<span class="${l.v>=0?'ok':'bad'}"><b>${etfF(l.v)}</b></span> am ${etfD(l.d)} · 5 Tage <span class="${etfSum(5)>=0?'ok':'bad'}">${etfF(etfSum(5))}</span>`}
+function etfHtml(){const D=((ETF.d&&ETF.d.days)||[]).slice(-30);if(!D.length)return`<div class="card" style="font-size:13px"><h4><span>🏦 BTC-ETF-Zuflüsse</span></h4><span class="mut">${ETF.t?'gerade keine Daten':'lädt …'}</span></div>`;
+ const mx=Math.max(1,...D.map(x=>Math.abs(x.v))),l=D[D.length-1],up=ETF.d.updated?new Date(ETF.d.updated).toLocaleString('de-DE',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):'';
+ const bars=D.map(x=>{const h=Math.max(1,Math.round(Math.abs(x.v)/mx*34));return`<div title="${etfD(x.d)}: ${etfF(x.v)}" style="flex:1;min-width:0"><div style="height:36px;display:flex;align-items:flex-end"><i style="display:block;width:100%;height:${x.v>0?h:0}px;background:var(--up);border-radius:2px 2px 0 0"></i></div><div style="height:36px"><i style="display:block;width:100%;height:${x.v<0?h:0}px;background:var(--dn);border-radius:0 0 2px 2px"></i></div></div>`}).join('');
+ return`<div class="card" style="font-size:13px"><h4><span>🏦 BTC-ETF-Zuflüsse <small class="mut">(US-Spot-ETFs)</small></span></h4>
+ <div style="font-size:15px;margin-bottom:6px">${etfD(l.d)}: <b class="${l.v>=0?'ok':'bad'}">${etfF(l.v)}</b></div>
+ <div style="display:flex;gap:2px;height:72px;position:relative"><div style="position:absolute;left:0;right:0;top:36px;height:1px;background:var(--line)"></div>${bars}</div>
+ <table style="width:100%;margin-top:6px"><tr><td>Letzte 5 Handelstage</td><td style="text-align:right" class="${etfSum(5)>=0?'ok':'bad'}"><b>${etfF(etfSum(5))}</b></td></tr><tr><td>Letzte 30 Handelstage</td><td style="text-align:right" class="${etfSum(30)>=0?'ok':'bad'}">${etfF(etfSum(30))}</td></tr></table>
+ <div class="mut" style="font-size:11px;margin-top:4px">Grün = Geld fließt in die ETFs (Käufe), rot = Abflüsse. Quelle Farside, Stand ${up}. Die Zahlen kommen nach US-Börsenschluss, manchmal erst am nächsten Morgen.</div></div>`}
+function etfRender(){const o=$('#mktOut');if(!o)return;let el=$('#mkEtf');if(!el){el=document.createElement('div');el.id='mkEtf';o.appendChild(el)}el.innerHTML=etfHtml();etfLoad().then(()=>{const e=$('#mkEtf');if(e)e.innerHTML=etfHtml()})}
 /* 🔗 Korrelation: läuft BTC gerade mit Nasdaq, Gold oder Dollar? 30 Tagesrenditen, Tagesschlusskurse von Bybit (nur gemeinsame Handelstage) */
 const CORR={t:0,d:null,busy:false};
 const CORRS=[['Nasdaq',['NAS100','US100','NDX','QQQ'],false],['Gold',['XAUT','XAU','PAXG'],false],['Dollar',['EURUSD','EUR'],true]];
