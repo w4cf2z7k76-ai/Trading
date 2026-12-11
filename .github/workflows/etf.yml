@@ -1,0 +1,74 @@
+name: BTC-ETF-Zuflüsse
+# Holt die täglichen Zu- und Abflüsse der US-Spot-Bitcoin-ETFs (Farside, US$ Mio.)
+# und legt sie als etf.json ins Repo. Läuft nach US-Börsenschluss mehrmals,
+# weil Farside die Zahlen erst nach und nach einträgt.
+on:
+  schedule:
+    - cron: '41 22,23 * * 1-5'
+    - cron: '41 1,3,6,9 * * 2-6'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Zuflüsse laden
+        run: |
+          python3 - <<'PY'
+          import json, re, os, urllib.request, datetime as dt
+          from html.parser import HTMLParser
+          URL = 'https://farside.co.uk/bitcoin-etf-flow-all-data/'
+          req = urllib.request.Request(URL, headers={
+              'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1',
+              'Accept': 'text/html,application/xhtml+xml', 'Accept-Language': 'en-GB,en;q=0.9'})
+          try:
+              html = urllib.request.urlopen(req, timeout=40).read().decode('utf-8', 'replace')
+          except Exception as e:
+              print('Farside nicht erreichbar:', e); raise SystemExit(0)
+          class P(HTMLParser):
+              def __init__(s): super().__init__(); s.rows = []; s.row = None; s.cell = None
+              def handle_starttag(s, t, a):
+                  if t == 'tr': s.row = []
+                  elif t in ('td', 'th') and s.row is not None: s.cell = ''
+              def handle_endtag(s, t):
+                  if t in ('td', 'th') and s.row is not None and s.cell is not None: s.row.append(s.cell.strip()); s.cell = None
+                  elif t == 'tr' and s.row is not None: s.rows.append(s.row); s.row = None
+              def handle_data(s, d):
+                  if s.cell is not None: s.cell += d
+          p = P(); p.feed(html)
+          head = next((r for r in p.rows if r and r[-1].lower() == 'total'), None)
+          days = []
+          for r in p.rows:
+              if len(r) < 3: continue
+              m = re.match(r'^(\d{1,2}) ([A-Z][a-z]{2}) (\d{4})$', r[0])
+              if not m: continue
+              try: d = dt.datetime.strptime(r[0], '%d %b %Y').date()
+              except ValueError: continue
+              v = r[-1].replace(',', '').replace('\xa0', '').strip()
+              neg = v.startswith('(') and v.endswith(')')
+              v = v.strip('()')
+              if v in ('', '-'): continue
+              try: x = float(v)
+              except ValueError: continue
+              days.append({'d': d.isoformat(), 'v': -x if neg else x})
+          if len(days) < 10:
+              print('Tabelle nicht erkannt (', len(days), 'Zeilen) – alte Datei bleibt'); raise SystemExit(0)
+          days = sorted({x['d']: x for x in days}.values(), key=lambda x: x['d'])[-90:]
+          old = None
+          if os.path.exists('etf.json'):
+              try: old = json.load(open('etf.json')).get('days')
+              except Exception: pass
+          if old == days:
+              print('Unverändert'); raise SystemExit(0)
+          json.dump({'updated': dt.datetime.now(dt.timezone.utc).isoformat(), 'source': 'Farside', 'unit': 'USD Mio.', 'days': days}, open('etf.json', 'w'))
+          print('Farside:', len(days), 'Tage, letzter', days[-1])
+          PY
+      - name: Speichern
+        run: |
+          git config user.name "etf-bot"
+          git config user.email "etf-bot@users.noreply.github.com"
+          git add etf.json 2>/dev/null || exit 0
+          git diff --cached --quiet || (git commit -m "ETF-Zuflüsse aktualisiert" && (git push || (git pull --rebase && git push)))
