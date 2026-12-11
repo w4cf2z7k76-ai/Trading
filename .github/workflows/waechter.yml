@@ -1,0 +1,23 @@
+name: Server-Wächter
+# Ruft alle 15 Min. die Prüf-Adresse des Servers auf. Stehen die Minuten-Läufe,
+# schickt der Server selbst eine Push-Meldung (kein Geheimnis hier nötig).
+# Einmalig einrichten: GitHub › Settings › Secrets and variables › Actions › Variables
+#   Name: SERVER_URL   Wert: https://wellen-desk.<dein-name>.workers.dev
+on:
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+  workflow_dispatch:
+permissions: {}
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Server prüfen
+        env:
+          URL: ${{ vars.SERVER_URL }}
+        run: |
+          if [ -z "$URL" ]; then echo "Variable SERVER_URL fehlt – Wächter ist noch aus."; exit 0; fi
+          code=$(curl -s -o r.json -w '%{http_code}' --max-time 30 "${URL%/}/health" || echo 000)
+          echo "HTTP $code"; cat r.json 2>/dev/null; echo
+          if [ "$code" != "200" ]; then echo "::warning::Server-Läufe stehen oder Server nicht erreichbar (HTTP $code)"; exit 1; fi

@@ -12,7 +12,7 @@
 //   ANTHROPIC_API_KEY  (Secret)  für die Claude-Analyse in der App (console.anthropic.com)
 //   ALLOWED_ORIGIN     (Text)    https://w4cf2z7k76-ai.github.io
 
-const VERSION = '4.30';
+const VERSION = '4.31';
 const LTF = { '15m': '5m', '1h': '15m', '4h': '1h', '1D': '4h' }; // feiner Einstieg: kleinere Zeiteinheit
 const HOSTS = { demo: 'https://api-demo.bybit.com', live: 'https://api.bybit.com' };
 const RECV = '10000';
@@ -154,6 +154,39 @@ async function pushAll(env, msg, skipAlive) {
   if (gone) await KV.put('subs', JSON.stringify(keep));
   return { sent, res };
 }
+// 🫀 Server-Wächter: jeder Minuten-Lauf hinterlässt einen Zeitstempel (geschrieben höchstens alle 2 Min. – KV schonen).
+// /health (auch ohne Anmeldung) prüft ihn: stehen die Läufe > 10 Min., geht eine Push-Meldung raus (höchstens alle 3 Std.).
+const HB_MAX = 10 * 60e3;
+async function hbRun(env) {
+  const KV = env.WDESK; if (!KV) return; const now = Date.now(), hb = (await KV.get('hb', 'json')) || {};
+  if (hb.al) { await pushAll(env, { title: '✅ Server läuft wieder', body: `Die Minuten-Läufe sind zurück${hb.t ? ` (Pause ca. ${Math.round((now - hb.t) / 60e3)} Min.)` : ''}. Bots, Alarme und Stops vom Server arbeiten wieder.`, sym: '' }).catch(() => null); await KV.put('hb', JSON.stringify({ t: now })); return; }
+  if (!hb.t || now - hb.t >= 2 * 60e3 - 5e3) await KV.put('hb', JSON.stringify({ t: now }));
+}
+async function hbCheck(env, now = Date.now()) {
+  const KV = env.WDESK; const hb = (await KV.get('hb', 'json')) || {}, age = hb.t ? now - hb.t : null, stale = age == null || age > HB_MAX;
+  let pushed = false;
+  if (stale && hb.t && (!hb.al || now - hb.al > 3 * 36e5)) {
+    await pushAll(env, { title: '⚠️ Server-Läufe stehen', body: `Seit ${Math.round(age / 60e3)} Min. kein Minuten-Lauf mehr – Bots, Alarme und Server-Stops arbeiten gerade nicht. Stop und Ziele bei Bybit bleiben bestehen.`, sym: '' }).catch(() => null);
+    await KV.put('hb', JSON.stringify({ ...hb, al: now })); pushed = true;
+  }
+  return { ok: !stale, age: age == null ? null : Math.round(age / 1000), pushed };
+}
+// 📅 Bot-Pause um ★★★-Termine (USD): Kalender kommt stündlich als calendar.json aus dem GitHub-Repo
+const CAL_URL = 'https://raw.githubusercontent.com/w4cf2z7k76-ai/Trading/main/calendar.json';
+let CALC = { t: 0, ev: null };
+async function calEv() {
+  if (CALC.ev && Date.now() - CALC.t < 36e5) return CALC.ev;
+  try {
+    const r = await fetch(CAL_URL, { cf: { cacheTtl: 900 } }); if (!r.ok) throw new Error('HTTP ' + r.status);
+    const j = await r.json();
+    CALC = { t: Date.now(), ev: (j.events || []).map(e => ({ t: Date.parse(e.date), title: e.title || '', cc: e.country || '', s: e.impact === 'High' ? 3 : e.impact === 'Medium' ? 2 : 1 })).filter(e => isFinite(e.t)) };
+  } catch (e) { elogPush('server', 'Kalender für die Bot-Pause nicht ladbar: ' + (e.message || e), false); CALC = { t: Date.now() - 36e5 + 10 * 60e3, ev: CALC.ev || [] }; }
+  return CALC.ev;
+}
+// gleiche Regel wie in der App: ★★★ USD, von „b“ Min. vorher bis „a“ Min. nachher
+function calPauseAt(ev, now, b, a) { b = +b || 0; a = +a || 0; if (!(b > 0 || a > 0) || !Array.isArray(ev)) return null; let r = null; for (const e of ev) { if (e.s !== 3 || e.cc !== 'USD' || !isFinite(e.t)) continue; if (now >= e.t - b * 6e4 && now < e.t + a * 6e4) { const u = e.t + a * 6e4; if (!r || u > r.u) r = { u, n: e.title, t: e.t }; } } return r; }
+const calCfg = c => c === undefined ? { b: 30, a: 15 } : c; // Standard: an (30 Min. vorher, 15 Min. nachher)
+const calHM = t => new Date(t).toLocaleTimeString('de-DE', { timeZone: 'Europe/Berlin', hour: '2-digit', minute: '2-digit' });
 // Kurse für die Wachliste (Hoch/Tief der letzten 2 Minuten), Binance mit Bybit als Ersatz
 const okxId = sym => sym.replace(/USDT$/, '-USDT');
 const deNum = v => { try { return new Intl.NumberFormat('de-DE', { maximumFractionDigits: v < 10 ? 4 : v < 1000 ? 2 : 1 }).format(v); } catch (_) { return String(v); } };
@@ -207,6 +240,7 @@ function makeEngine(ctx) {
   const toast = () => {}, shotLater = () => {}, alCheck = () => {}, divNotify = () => {}, saveAcct = () => {}, renderAcct = () => {}, renderPanel = () => {};
   const notify = (kind, title, body, nav) => ctx.notify(kind, title, body, nav, S.sym);
   const svHold = o => !!(ctx.hold && ctx.hold(o));
+  const calPauseNow = () => ctx.calp || null;
   // Live-Analyse: Zeichnungen landen im gespeicherten Stand, nicht auf einem Bildschirm
   const store = (k, v) => { if (v === undefined) return jp(ctx.data[k]); ctx.data[k] = JSON.stringify(v); };
   const save = () => {}, req = () => {}, renderSheet = () => {}, $ = () => null, laIsOpen = () => false;
@@ -461,6 +495,7 @@ function makeEngine(ctx) {
  if(tps.length&&bt.tp1r!==false){const r1=Math.abs(px-sl);if(Math.abs(tps[0].p-px)<r1){tps[0].p=px+m.side*r1;if(Math.abs(tps[1].p-px)<2*r1)tps[1].p=px+m.side*2*r1}}
  if(kr&&kr.paused){st.last=tg+' – ⏸ Pause nach 5 Verlusten';return}
  {const dh=bt.dlb?{pc:bt.dlb}:botDayHit();if(dh){st.last=tg+' – ⏸ Tageslimit Bots erreicht';if(!bt.dlb&&AC.gdbN!==dh.d){AC.gdbN=dh.d;notify('bot','🛑 Bots: Tagesverlust '+ff(dh.pc.toFixed(1))+' %',`Grenze ${ff(dh.mx)} % erreicht – keine neuen Bot-Trades bis Mitternacht. Laufende Positionen behalten Stop und Ziele.`)}return}}
+ {const cp=isRp()?null:calPauseNow();if(cp){st.last=`${tg} – ⏸ Termin-Pause bis ${calHM(cp.u)} (${cp.n})`;if(AC.gcalN!==cp.t){AC.gcalN=cp.t;notify('bot','⏸ Bots: Termin-Pause',`${cp.n} um ${calHM(cp.t)} – keine neuen Bot-Trades bis ${calHM(cp.u)}. Laufende Positionen behalten Stop und Ziele.`)}return}}
  const p=openPos({key:pkey(),label:(S.custom||S.sym)+' 🤖'+tfName(tf),mode:'fut',dir:m.side,sl,tps,be:true,trail:dev*100,ttp:0,csl:false,riskPct:kr?kr.pct:bt.riskUsd>0&&AC.bal>0?bt.riskUsd/AC.bal*100:bt.risk,base:kr?kr.base:undefined,lev,replay:isRp()},px);
  if(p){p.bot=bt.id;p.btf=tf;p.wave=m.wave;bt.trades++;st.last=`${tg} eröffnet @ ${fmt(px)}`;toast('🤖 '+st.last);notify('bot','🤖 '+(S.custom||S.sym)+' Elliott-Bot',st.last)}else st.last=tg+' – abgelehnt (Margin)'}
   function eFineLive(bt,tf,st,kr){const pd=st.pend,L0=ELT[tf];if(!pd||!L0)return false;const now=nowT(),px=lastP(),d=pd.side,drop=w=>{st.pend=null;st.last=pd.tg+' – verworfen ('+w+')';return true};
@@ -711,7 +746,8 @@ async function engRun(env, opt = {}) {
   const before = JSON.stringify(acct, (k, v) => k === 'lpx' ? undefined : v);
   const events = [];
   const bxIds = new Set((acct.bots || []).filter(b => b.ex === 'bybit').map(b => b.id));
-  const E = makeEngine({ acct, data, hold: o => o.ex === 'bybit' || (o.bot != null && bxIds.has(o.bot)), notify: (kind, title, body, nav, sym) => events.push({ kind, title, body: body || '', nav: Object.assign({ sym, tf: null, tab: kind === 'bot' ? 'bots' : 'chart' }, nav || {}) }) });
+  let calp = null; { const g = acct.gcal; if (g && (+g.b > 0 || +g.a > 0)) { try { calp = calPauseAt(await calEv(), now, g.b, g.a); } catch (_) {} } }
+  const E = makeEngine({ acct, data, calp, hold: o => o.ex === 'bybit' || (o.bot != null && bxIds.has(o.bot)), notify: (kind, title, body, nav, sym) => events.push({ kind, title, body: body || '', nav: Object.assign({ sym, tf: null, tab: kind === 'bot' ? 'bots' : 'chart' }, nav || {}) }) });
   const out = [], nprog = { ...prog }, nseen = JSON.parse(JSON.stringify(seen));
   const nowC = Math.floor(now / 60e3) * 60e3; // Beginn der laufenden Minute
   for (const y of syms) {
@@ -1362,6 +1398,9 @@ async function bxRun(env, opt = {}) {
   if (cfg.dlb > 0 && bx.day && bx.day.eq0 > 0) { const t0 = bx.day.t0 || 0, pl = (bx.hist || []).filter(h => h.bot != null && (h.t1 || 0) >= t0).reduce((a, h) => a + (h.pnl || 0), 0), pc = pl / bx.day.eq0 * 100;
     if (pc <= -cfg.dlb) { dlb = +pc.toFixed(1); if (bx.dlbN !== bx.day.d) { bx.dlbN = bx.day.d; ev.push({ title: `🛑 Bybit-Bots: Tagesverlust ${String(dlb).replace('.', ',')} %`, body: `Grenze ${String(cfg.dlb).replace('.', ',')} % erreicht – keine neuen Bot-Trades bis Mitternacht. Laufende Positionen behalten Stop und Ziele.`, sym: null }); } } }
   bx.botDay = dlb;
+  // 📅 Termin-Pause (★★★ USD): Bots eröffnen in diesem Fenster nichts Neues
+  let calp = null; { const cc = calCfg(cfg.cal); if (cc && (cc.b > 0 || cc.a > 0) && run.length + (mpOn ? 1 : 0) + (cpOn ? 1 : 0)) { try { calp = calPauseAt(await calEv(), now, cc.b, cc.a); } catch (_) {} } }
+  bx.calp = calp;
   const syms = [...new Set(run.map(b => b.key.slice(8)))];
   for (const y of syms) {
     const code = cfg.map[y]; if (!code) continue;
@@ -1381,12 +1420,13 @@ async function bxRun(env, opt = {}) {
       const tfData = {}; for (const tf of need) { const r = await klines(code, tf, 1000, pref); if (!r.err) tfData[tf] = { bars: r.bars, ts: now, sym: y }; }
       const copies = bots.map(b => ({ ...JSON.parse(JSON.stringify(b)), tp1r: false, htf: false, st: JSON.parse(JSON.stringify((bx.bots[b.id] || {}).st || {})), kr: b.kelly && b.kc ? (bx.bots[b.id] || {}).kr || null : null, krs: (bx.bots[b.id] || {}).rs || [], dlb: dlb }));
       const acct = { bal: equity, fee: BX_FEE, pos: [...bx.pos], ord: [], hist: [], bots: copies };
-      const sfEv = []; const E = makeEngine({ acct, data: {}, notify: (k, t, bd) => { if (/^🧹/.test(t || '')) sfEv.push({ title: '🟠 Bybit Demo: ' + t, body: bd || '', sym: y }); } });
+      const sfEv = []; const E = makeEngine({ acct, data: {}, calp, notify: (k, t, bd) => { if (/^🧹/.test(t || '')) sfEv.push({ title: '🟠 Bybit Demo: ' + t, body: bd || '', sym: y }); } });
       E.S.sym = y; E.S.tf = '1m'; E.S.bars = [{ ...lb }]; E.S.tfData = tfData;
       { const uT = new Set(); copies.filter(b => b.ud).forEach(b => (b.tfs || []).forEach(t => { if (need.has(t)) uT.add(t); })); if (uT.size) E.S.ud = await udFor(env, uT, now, pref); }
       const ids = new Set(acct.pos.map(p => p.id));
       E.eBotTick(false);
       copies.forEach(b => { const s = bx.bots[b.id] || (bx.bots[b.id] = {}); s.st = b.st; }); ev.push(...sfEv);
+      if (calp && bx.calN !== calp.t && copies.some(b => Object.values(b.st || {}).some(x => x && /Termin-Pause/.test(x.last || '')))) { bx.calN = calp.t; ev.push({ title: `⏸ Bybit-Bots: Termin-Pause`, body: `${calp.n} um ${calHM(calp.t)} – keine neuen Bot-Trades bis ${calHM(calp.u)}. Laufende Positionen behalten Stop und Ziele.`, sym: null }); }
       // Signalwechsel: Bot hat eine Position geschlossen
       for (const p of bx.pos.filter(p => p.sym === y && !acct.pos.includes(p))) {
         p.close = 'Signalwechsel';
@@ -1414,9 +1454,10 @@ async function bxRun(env, opt = {}) {
       }
     } catch (e) { log(`${y}: ${e.message}`); }
   }
-  if (mpOn && !cfg.lock && !dlb) { try { await mpRun(env, bx, cfg, mpc, equity, now, ev, log, bpos); } catch (e) { log('Max-Pain-Bot: ' + e.message); } }
+  if (mpOn && calp) { ['BTC', 'ETH'].forEach(cur => { const c = mpc[cur], s = bx.bots['mp-' + cur]; if (c && c.on && s && !bx.pos.some(p => p.strat === 'mp' && p.mpCur === cur)) s.last = `⏸ Termin-Pause bis ${calHM(calp.u)} (${calp.n})`; }); }
+  if (mpOn && !cfg.lock && !dlb && !calp) { try { await mpRun(env, bx, cfg, mpc, equity, now, ev, log, bpos); } catch (e) { log('Max-Pain-Bot: ' + e.message); } }
   if (now - (bx.extT || 0) > 10 * 60e3) { try { await bxExtBook(env, bx, now, (bx.extT || now - 3 * 864e5) - 10 * 60e3); bx.extT = now; } catch (e) { log('Verlauf nachbuchen: ' + e.message); } }
-  if (cpOn && !env.__live && !cfg.lock) { try { await cpRun(env, bx, cpc, equity, now, ev, log, bpos, dlb); } catch (e) { log('Wallet-Kopie: ' + e.message); } }
+  if (cpOn && !env.__live && !cfg.lock) { try { await cpRun(env, bx, cpc, equity, now, ev, log, bpos, dlb, calp); } catch (e) { log('Wallet-Kopie: ' + e.message); } }
   // Positionen, die gerade geschlossen werden sollen (Signalwechsel), sofort schließen
   for (const p of bx.pos.filter(p => p.close && !p.closing)) { try { await bxClose(env, p, bpos[p.code], p.close); } catch (e) { log(`${p.label}: Schließen fehlgeschlagen – ${e.message}`); } }
   res.ms = Date.now() - t0run; res.events = ev.map(e => e.title + ' · ' + e.body);
@@ -1487,7 +1528,7 @@ async function fltEval(env, sym, code, dir, px) {
 }
 // 🧲 Max-Pain-Bot (nur Bybit Demo): in den letzten 3 Tagen vor dem größten Verfall Richtung Max Pain, Ausstieg spätestens 15 Min. vor Verfall
 // 🐋 Wallet-Kopie auf Bybit Demo: gefolgte Hyperliquid-Wallets prüfen (jede Minute, auch bei geschlossener App) – eröffnen, drehen, schließen nachmachen
-async function cpRun(env, bx, cpc, equity, now, ev, log, bpos, dlb) {
+async function cpRun(env, bx, cpc, equity, now, ev, log, bpos, dlb, calp) {
   const kvc = {};
   const KV = env.WDESK, snap = (await KV.get('cpsnap', 'json')) || {}, snap0 = JSON.stringify(snap), s = bx.bots.cp || (bx.bots.cp = {}), slp = Math.min(10, Math.max(1, +cpc.slp || 3)) / 100, risk = Math.min(2, Math.max(.1, +cpc.risk || .5));
   let errN = 0; const msgs = [];
@@ -1513,6 +1554,7 @@ async function cpRun(env, bx, cpc, equity, now, ev, log, bpos, dlb) {
     for (const coin of Object.keys(cur)) {
       if (old[coin] && old[coin].dir === cur[coin].dir) continue; if (!snap[w.a][coin]) continue;
       if (dlb) { msgs.push(`${nm}: ${coin} nicht kopiert – Tagesverlust-Grenze erreicht`); continue; }
+      if (calp) { msgs.push(`${nm}: ${coin} nicht kopiert – Termin-Pause bis ${calHM(calp.u)} (${calp.n})`); continue; }
       if (!/^[A-Z0-9]{2,12}$/.test(coin)) { msgs.push(`${nm}: ${coin} gibt es nicht auf Bybit`); continue; }
       const code = coin + 'USDT', n = cur[coin];
       if (bpos[code] || bx.pos.some(p => p.code === code && p.mode !== 'spot' && !p.close)) { msgs.push(`${nm}: ${coin} übersprungen – schon eine Position auf ${code}`); continue; }
@@ -1760,7 +1802,7 @@ async function repRun(env, opt = {}) {
 }
 
 export default {
-  async scheduled(event, env, ctx) { KENV = env; kvWrap(env); const c = n => e => { elogPush('server', `${n}: ${e && e.message || e}`, true); return null; }; ctx.waitUntil(Promise.all([watchRun(env).catch(c('Alarme')), engRun(env).catch(c('Automatik')), bxRun(env).catch(c('Bybit-Demo-Lauf')), optRun(env).catch(c('Options-Schnappschuss')), repRun(env).catch(c('Bericht')), mrRun(env).catch(c('Morgen-Bericht')), eqRun(env).catch(c('Kontostand')), ...(env.BYBIT_KEY && env.BYBIT_SECRET && env.WDESK ? [bxRun(liveEnv(env)).catch(c('Bybit-LIVE-Lauf')), eqRun(liveEnv(env)).catch(c('Kontostand LIVE'))] : [])]).then(() => elogFlush(env)).catch(() => null)); },
+  async scheduled(event, env, ctx) { KENV = env; kvWrap(env); const c = n => e => { elogPush('server', `${n}: ${e && e.message || e}`, true); return null; }; ctx.waitUntil(Promise.all([hbRun(env).catch(c('Wächter')), watchRun(env).catch(c('Alarme')), engRun(env).catch(c('Automatik')), bxRun(env).catch(c('Bybit-Demo-Lauf')), optRun(env).catch(c('Options-Schnappschuss')), repRun(env).catch(c('Bericht')), mrRun(env).catch(c('Morgen-Bericht')), eqRun(env).catch(c('Kontostand')), ...(env.BYBIT_KEY && env.BYBIT_SECRET && env.WDESK ? [bxRun(liveEnv(env)).catch(c('Bybit-LIVE-Lauf')), eqRun(liveEnv(env)).catch(c('Kontostand LIVE'))] : [])]).then(() => elogFlush(env)).catch(() => null)); },
   async fetch(req, env) {
     KENV = env; kvWrap(env);
     const h = cors(env, req);
@@ -1769,6 +1811,8 @@ export default {
     try {
       if (url.pathname === '/' || url.pathname === '/ping')
         return json(h, { ok: true, app: 'wellen-desk', version: VERSION, colo: (req.cf && req.cf.colo) || null, country: (req.cf && req.cf.country) || null });
+
+      if (url.pathname === '/health') { if (!env.WDESK) return json(h, { ok: false, error: 'nokv' }, 500); const r = await hbCheck(env); return json(h, { ...r, version: VERSION }, r.ok ? 200 : 503); }
 
       if (url.pathname === '/login' && req.method === 'POST') {
         if (!env.APP_PASSWORD || !env.TOKEN_SECRET) return json(h, { error: 'setup', msg: 'APP_PASSWORD und TOKEN_SECRET fehlen in Cloudflare' }, 500);
@@ -1848,7 +1892,7 @@ export default {
         const KV = env.WDESK;
         if (!KV) return json(h, { error: 'nokv', msg: 'Speicher fehlt: in Cloudflare unter Bindings einen KV-Namespace mit dem Namen WDESK verbinden' }, 400);
         const head = (await KV.get('head', 'json')) || { v: 0, t: 0, dev: null, name: null, lead: null };
-        if (url.pathname === '/sync/head') return json(h, head);
+        if (url.pathname === '/sync/head') return json(h, { ...head, hb: ((await KV.get('hb', 'json')) || {}).t || null });
         // 🗂 Datensicherung: 7 Tageskopien (rollierend), je Tag höchstens alle 3 Std. erneuert
         if (url.pathname === '/sync/bk' && req.method === 'GET') return json(h, { list: (await KV.get('bkidx', 'json')) || [] });
         if (url.pathname.startsWith('/sync/bk/') && req.method === 'GET') { const d = url.pathname.slice(9).replace(/[^0-9-]/g, ''); const x = await KV.get('bk:' + d, 'json'); if (!x) return json(h, { error: 'notfound', msg: 'Sicherung nicht gefunden' }, 404); return json(h, { data: x.data, t: x.t, d, head }); }
@@ -1931,7 +1975,7 @@ export default {
         if (op === 'cfg') { // App meldet ihre Bybit-Bots (ohne Rechenstand)
           const nb = {}; (b.bots || []).forEach(x => { if (x && x.id != null && x.ex === 'bybit') { const o = cfg.bots[x.id] || {}; nb[x.id] = { id: x.id, type: x.type, key: x.key, label: x.label, ex: 'bybit', state: o.uStop ? 'stopped' : x.state, uStop: o.uStop || undefined, tfs: x.tfs, waves: x.waves, dir: x.dir, risk: x.risk, riskUsd: x.riskUsd || 0, kelly: !!x.kelly, sf: !!x.sf, kc: x.kelly && x.kc ? { auto: !!x.kc.auto, bt: x.kc.bt || null, budget: +x.kc.budget || 0, warm: +x.kc.warm || .5, min: +x.kc.min || .25, max: +x.kc.max || 2, stop: +x.kc.stop || 50, pnl0: +x.kc.pnl0 || 0, wd: +x.kc.wd || 0 } : null, lev: x.lev, tp: x.tp, ud: !!x.ud, tp1r: x.tp1r !== false, fine: !!x.fine, fsl: ['eng', 'mittel', 'weit'].includes(x.fsl) ? x.fsl : 'eng', wtf: x.wtf && typeof x.wtf === 'object' ? Object.fromEntries(Object.entries(x.wtf).filter(([t, w]) => (x.tfs || []).includes(t) && w && typeof w === 'object').map(([t, w]) => [t, Object.fromEntries(Object.entries(w).map(([k, v]) => [k, !!v]))])) : null, tfOff: Array.isArray(x.tfOff) ? x.tfOff.filter(t => (x.tfs || []).includes(t)) : [], htf: x.htf, dev: x.dev || 0, skipFirst: x.skipFirst, trades: 0, pnl: 0, inv: 0, cyc: 0, t0: x.t0, resumeT: o.resumeT || 0 }; } });
           Object.values(cfg.bots).forEach(o => { if (!nb[o.id]) nb[o.id] = { ...o, state: 'stopped' }; });
-          cfg.bots = nb; Object.assign(cfg.map, b.map || {}); if (b.dlb != null) cfg.dlb = +b.dlb || 0; if (b.rmax != null) cfg.rmax = +b.rmax || 0; await saveCfg();
+          cfg.bots = nb; Object.assign(cfg.map, b.map || {}); if (b.dlb != null) cfg.dlb = +b.dlb || 0; if (b.rmax != null) cfg.rmax = +b.rmax || 0; if (b.cal !== undefined) cfg.cal = b.cal && (+b.cal.b > 0 || +b.cal.a > 0) ? { b: Math.max(0, Math.min(240, +b.cal.b || 0)), a: Math.max(0, Math.min(240, +b.cal.a || 0)) } : null; await saveCfg();
         } else if (op === 'stop') { const o = cfg.bots[b.id]; if (o) { o.state = 'stopped'; o.uStop = true; await saveCfg(); } } // von dir gestoppt → bleibt gestoppt, auch wenn ein alter App-Stand ihn noch als laufend meldet
         else if (op === 'resume') { const o = cfg.bots[b.id]; if (o) { o.resumeT = Date.now(); await saveCfg(); } }
         else if (op === 'kill') { cfg.kill = Date.now(); await saveCfg(); }
@@ -1954,7 +1998,7 @@ export default {
         let ran = null; if (op !== 'state' && op !== 'resume' && op !== 'hand' && op !== 'lim' && op !== 'mmode') ran = await bxRun(env).catch(e => ({ err: String(e.message || e) }));
         const cfgN = ran ? ((await KV.get('bxcfg', 'json')) || cfg) : cfg;
         const { bx } = await bxLoad(KV); { const d = await bxDead(KV); bx.pos = bx.pos.filter(q => !(q.id != null && d[q.id])); } const out = { ok: true, inb: (bx.inb || []).slice(0, 100), botDay: bx.botDay != null ? bx.botDay : null, botDayHit: bx.botDay != null, acc: env.__live ? 'live' : 'demo', lim: env.__live ? liveLim(cfgN) : null, liveOn: env.__live ? liveOn(env) : null, key: !!(env.BYBIT_DEMO_KEY && env.BYBIT_DEMO_SECRET), ran, kill: cfgN.kill || 0, bots: {}, pos: [], hist: bx.hist.slice(0, 100), err: bx.err.filter(e => !/HTTP 403/.test(e.m)).slice(0, 10), w: bx.w || null, via: BXVIA.eu, day: { eq0: bx.day && bx.day.d === bxDay(Date.now()) ? bx.day.eq0 : null, lim: bxLim(cfgN), lock: bxLocked(cfgN, Date.now()) ? cfgN.lock : null },
-          conn: { okT: bx.okT || null, failT: bx.failT || null, failMsg: bx.failMsg || null, down: !!bx.failPushed },
+          conn: { okT: bx.okT || null, failT: bx.failT || null, failMsg: bx.failMsg || null, down: !!bx.failPushed, hb: ((await (env.__KV0 || env.WDESK).get('hb', 'json')) || {}).t || null }, calp: bx.calp || null, cal: calCfg(cfgN.cal),
           hand: bx.pos.filter(p => p.kind === 'hand').map(p => ({ id: p.id, mode: p.mode, sym: p.sym, code: p.code, label: p.label, base: p.base, dir: p.dir, type: p.type, filled: !!p.filled, entry: p.entry, sl: p.sl, tps: p.tps.map(t => ({ p: t.pb || t.p, pct: t.pct, hit: !!t.hit })), hits: p.hits || 0, qty: p.qtyNet || p.qty0b || p.qtyAsk, lev: p.levB || null, be: p.be, trail: p.trail, lastPx: p.lastPx || null, t0: p.t0, lcs: p.lcs || [] })) };
         Object.keys(bx.bots).forEach(id => { out.bots[id] = { ...bx.bots[id], rs: (bx.bots[id].rs || []).slice(-300), paused: bxPaused(bx, cfg, id) ? bx.bots[id].paused : null }; }); out.uStop = Object.values(cfg.bots || {}).filter(o => o.uStop).map(o => o.id);
         if (out.key) {

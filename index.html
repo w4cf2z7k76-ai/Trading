@@ -1858,6 +1858,7 @@ function eOpenBot(bt,tf,st,m,px,sl,dev,kr,tg){if(m.side*(px-sl)<=0){st.last=tg+'
  if(tps.length&&bt.tp1r!==false){const r1=Math.abs(px-sl);if(Math.abs(tps[0].p-px)<r1){tps[0].p=px+m.side*r1;if(Math.abs(tps[1].p-px)<2*r1)tps[1].p=px+m.side*2*r1}}
  if(kr&&kr.paused){st.last=tg+' – ⏸ Pause nach 5 Verlusten';return}
  {const dh=bt.dlb?{pc:bt.dlb}:botDayHit();if(dh){st.last=tg+' – ⏸ Tageslimit Bots erreicht';if(!bt.dlb&&AC.gdbN!==dh.d){AC.gdbN=dh.d;notify('bot','🛑 Bots: Tagesverlust '+ff(dh.pc.toFixed(1))+' %',`Grenze ${ff(dh.mx)} % erreicht – keine neuen Bot-Trades bis Mitternacht. Laufende Positionen behalten Stop und Ziele.`)}return}}
+ {const cp=isRp()?null:calPauseNow();if(cp){st.last=`${tg} – ⏸ Termin-Pause bis ${calHM(cp.u)} (${cp.n})`;if(AC.gcalN!==cp.t){AC.gcalN=cp.t;notify('bot','⏸ Bots: Termin-Pause',`${cp.n} um ${calHM(cp.t)} – keine neuen Bot-Trades bis ${calHM(cp.u)}. Laufende Positionen behalten Stop und Ziele.`)}return}}
  const p=openPos({key:pkey(),label:(S.custom||S.sym)+' 🤖'+tfName(tf),mode:'fut',dir:m.side,sl,tps,be:true,trail:dev*100,ttp:0,csl:false,riskPct:kr?kr.pct:bt.riskUsd>0&&AC.bal>0?bt.riskUsd/AC.bal*100:bt.risk,base:kr?kr.base:undefined,lev,replay:isRp()},px);
  if(p){p.bot=bt.id;p.btf=tf;p.wave=m.wave;bt.trades++;st.last=`${tg} eröffnet @ ${fmt(px)}`;toast('🤖 '+st.last);notify('bot','🤖 '+(S.custom||S.sym)+' Elliott-Bot',st.last)}else st.last=tg+' – abgelehnt (Margin)'}
 // Feiner Einstieg (live): Setup wartet, bis die kleinere Zeiteinheit nach einem Rücksetzer über/unter die letzten 5 Kerzen ausbricht
@@ -2268,7 +2269,7 @@ setTimeout(()=>calLoad().then(()=>{calTick();renderCal()}),3000);setInterval(()=
 /* ===================== Zusatz-Funktionen (einzeln ein/aus) ===================== */
 const FEAT=Object.assign({alarm:true,div:true,guard:true,check:true,fng:true,report:true,train:true},store('wdesk_feat')||{});
 const featSave=()=>store('wdesk_feat',FEAT);
-const GD=Object.assign({max:3,maxN:0,ls:3,lh:2,sl:true,bmax:0,rmax:0},store('wdesk_guard')||{});
+const GD=Object.assign({max:3,maxN:0,ls:3,lh:2,sl:true,bmax:0,rmax:0,cb:30,ca:15},store('wdesk_guard')||{});
 setTimeout(()=>{try{gdbSync()}catch(_){}},2500);
 
 /* ---- 1. Preis-Alarme ---- */
@@ -2324,7 +2325,14 @@ function lossRun(){const L=AC.hist.filter(t=>!t.replay&&!t.bot&&gdIn(t)&&fin(t.p
 function gdWhen(t){const d=new Date(t),h=d.toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'}),d0=new Date();d0.setHours(0,0,0,0);return t>=d0.getTime()?'heute '+h:t>=d0.getTime()-864e5?'gestern '+h:d.toLocaleDateString('de-DE',{day:'2-digit',month:'2-digit'})+' '+h}
 function guardMsg(bot){if(!FEAT.guard||isRp())return null;const d=dayStats();if(bot)return null;if(GD.max>0&&d.pct<=-GD.max/100)return `🛑 Tageslimit erreicht (${gdAccN()}, eigene Trades ${pct(d.pct)} heute) – neue Trades erst morgen wieder`;if(GD.maxN>0&&d.n>=GD.maxN)return `🛑 ${gdAccN()}: heute schon ${d.n} eigene Trades – Limit ${GD.maxN} erreicht`;
  if(GD.ls>0){const r=lossRun();if(r.n>=GD.ls&&r.until>Date.now()){const m=Math.ceil((r.until-Date.now())/6e4);return `🛑 ${r.n} Verluste in Folge (${gdAccN()}: ${r.L.slice(0,GD.ls).map(t=>`${gdWhen(t.t1)} ${String(t.label||'').replace(/ 🟠| 🔴| 🤖.*/g,'')} ${money(t.pnl)}`).join(' · ')}) – Pause noch ${m>=60?Math.floor(m/60)+' Std. '+(m%60)+' Min.':m+' Min.'} (gegen Rache-Trades)`}}return null}
-function gdbSync(push){const v=FEAT.guard&&GD.bmax>0?GD.bmax:0;if((+AC.gdb||0)!==v){AC.gdb=v;saveAcct();setTimeout(bgSync,300)}if(push&&AC.bots.some(b=>b.ex==='bybit'))bxCfg()}
+function gdbSync(push){const v=FEAT.guard&&GD.bmax>0?GD.bmax:0;if((+AC.gdb||0)!==v){AC.gdb=v;saveAcct();setTimeout(bgSync,300)}
+ const gc=gdCal(),gcCh=JSON.stringify(AC.gcal||null)!==JSON.stringify(gc);if(gcCh){AC.gcal=gc;saveAcct();setTimeout(bgSync,300)}
+ if((push||gcCh)&&AC.bots.some(b=>b.ex==='bybit')&&lvTokOK())bxCfg()}
+/* 📅 Bot-Pause um ★★★-Termine (USD): gleiche Regel wie auf dem Server */
+const gdCal=()=>FEAT.guard&&(GD.cb>0||GD.ca>0)?{b:+GD.cb||0,a:+GD.ca||0}:null;
+function calPauseAt(ev,now,b,a){b=+b||0;a=+a||0;if(!(b>0||a>0)||!Array.isArray(ev))return null;let r=null;for(const e of ev){if(e.s!==3||e.cc!=='USD'||!isFinite(e.t))continue;if(now>=e.t-b*6e4&&now<e.t+a*6e4){const u=e.t+a*6e4;if(!r||u>r.u)r={u,n:e.title,t:e.t}}}return r}
+function calPauseNow(){const g=AC.gcal;if(!g)return null;const r=calPauseAt(CAL.ev,Date.now(),g.b,g.a);return r?{...r,n:calName(r.n)||r.n}:null}
+const calHM=t=>new Date(t).toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'});
 function guardOpen(){const d=dayStats();$('#gdOut').innerHTML=`<div class="card" style="font-size:13px">${gdAccN()} · heute eigene Trades: <b>${d.n}</b> · <b class="${d.pnl>=0?'ok':'bad'}">${money(d.pnl)} (${pct(d.pct)})</b>${lossRun().n?` · ${lossRun().n} Verlust${lossRun().n>1?'e':''} in Folge`:''}${guardMsg()?`<br><span class="warn">${guardMsg()}</span>`:''}</div>
  <label class="row" style="font-size:15px"><input type="checkbox" id="gdOn" ${FEAT.guard?'checked':''}> <b>Schutz-Regeln an</b></label>
  <div style="${FEAT.guard?'':'opacity:.45;pointer-events:none'}">
@@ -2337,11 +2345,13 @@ function guardOpen(){const d=dayStats();$('#gdOut').innerHTML=`<div class="card"
  <label class="row" style="font-size:13px">Max. Verlust pro Tag (Bots) <input class="inp" id="gdBm" inputmode="decimal" value="${GD.bmax>0?ff(String(GD.bmax)):''}" placeholder="aus" style="width:70px;flex:none;margin-left:auto"> %</label>
  <div class="mut" style="font-size:11px">Zählt nur Bot-Verluste (App-Demo und Bybit-Demo getrennt). Ist die Grenze erreicht, eröffnen Elliott-Bots bis Mitternacht keine neuen Trades; laufende Positionen behalten Stop und Ziele.</div>
  <label class="row" style="font-size:13px">Gesamtrisiko Bybit-Bots max. <input class="inp" id="gdRm" inputmode="decimal" value="${GD.rmax>0?ff(String(GD.rmax)):''}" placeholder="aus" style="width:70px;flex:none;margin-left:auto"> %</label>
- <div class="mut" style="font-size:11px">Vor jedem neuen Bot-Trade zählt der Server zusammen, was alle offenen Bybit-Stops plus der neue Stop kosten würden. Liegt die Summe über der Grenze, wird der Trade übersprungen. Bis zu 15 Bot-Positionen gleichzeitig, pro Coin eine.</div></div>
+ <div class="mut" style="font-size:11px">Vor jedem neuen Bot-Trade zählt der Server zusammen, was alle offenen Bybit-Stops plus der neue Stop kosten würden. Liegt die Summe über der Grenze, wird der Trade übersprungen. Bis zu 15 Bot-Positionen gleichzeitig, pro Coin eine.</div>
+ <label class="row" style="font-size:13px">Pause um ★★★-Termine: vorher <input class="inp" id="gdCb" inputmode="numeric" value="${GD.cb>0?GD.cb:''}" placeholder="aus" style="width:46px;flex:none;margin-left:auto"> nachher <input class="inp" id="gdCa" inputmode="numeric" value="${GD.ca>0?GD.ca:''}" placeholder="aus" style="width:46px;flex:none;margin-left:4px"> Min.</label>
+ <div class="mut" style="font-size:11px">Rund um wichtige US-Termine (★★★ USD, z. B. CPI, Fed) eröffnen Bots nichts Neues – Elliott-Bots (App-Demo und Bybit-Demo), Max-Pain-Bot und Wallet-Kopie. Laufende Positionen behalten Stop und Ziele.${(()=>{const c=calPauseNow();return c?` <span class="warn">⏸ Gerade aktiv bis ${calHM(c.u)} (${c.n})</span>`:''})()}</div></div>
  <label class="row" style="font-size:14px;margin-top:8px"><input type="checkbox" id="gdChk" ${FEAT.check?'checked':''}> Checkliste vor jedem Trade</label>
  <div class="mut" style="font-size:11px">Leeres Feld = Regel aus. Alle Regeln zählen und sperren nur deine eigenen Trades – Bot-Verluste zählen nicht mit, Bots handeln weiter. Gilt für App-Demo, Bybit-Demo und Live. Laufende Positionen und Bots arbeiten weiter. Replay ist ausgenommen.</div>`;
- const sv=()=>{FEAT.guard=$('#gdOn').checked;FEAT.check=$('#gdChk').checked;const m=num($('#gdMax').value);GD.max=m>0&&m<100?m:0;const n=parseInt($('#gdN').value,10);GD.maxN=n>0?n:0;const ls=parseInt($('#gdLs').value,10);GD.ls=ls>0?ls:0;const lh=num($('#gdLh').value);if(lh>0&&lh<=48)GD.lh=lh;GD.sl=$('#gdSl').checked;const bm=num($('#gdBm').value);GD.bmax=bm>0&&bm<100?bm:0;const rm=num($('#gdRm').value),rm0=GD.rmax;GD.rmax=rm>0&&rm<100?rm:0;featSave();store('wdesk_guard',GD);gdbSync(true);if(rm0!==GD.rmax&&AC.bots.some(b=>b.ex==='bybit'))bxCfg();guardOpen()};
- ['#gdOn','#gdChk','#gdMax','#gdN','#gdLs','#gdLh','#gdSl','#gdBm','#gdRm'].forEach(s=>$(s).onchange=sv);$('#mGuard').classList.add('open')}
+ const sv=()=>{FEAT.guard=$('#gdOn').checked;FEAT.check=$('#gdChk').checked;const m=num($('#gdMax').value);GD.max=m>0&&m<100?m:0;const n=parseInt($('#gdN').value,10);GD.maxN=n>0?n:0;const ls=parseInt($('#gdLs').value,10);GD.ls=ls>0?ls:0;const lh=num($('#gdLh').value);if(lh>0&&lh<=48)GD.lh=lh;GD.sl=$('#gdSl').checked;const bm=num($('#gdBm').value);GD.bmax=bm>0&&bm<100?bm:0;const rm=num($('#gdRm').value),rm0=GD.rmax;GD.rmax=rm>0&&rm<100?rm:0;const cb=parseInt($('#gdCb').value,10),ca=parseInt($('#gdCa').value,10);GD.cb=cb>0&&cb<=240?cb:0;GD.ca=ca>0&&ca<=240?ca:0;featSave();store('wdesk_guard',GD);gdbSync(true);if(rm0!==GD.rmax&&AC.bots.some(b=>b.ex==='bybit'))bxCfg();guardOpen()};
+ ['#gdOn','#gdChk','#gdMax','#gdN','#gdLs','#gdLh','#gdSl','#gdBm','#gdRm','#gdCb','#gdCa'].forEach(s=>$(s).onchange=sv);$('#mGuard').classList.add('open')}
 let CK=null;
 function ckOpen(o,go){CK={o,go};const L=o.dir>0,ev=typeof CAL!=='undefined'&&CAL.ev?CAL.ev.find(e=>e.s===3&&!e.hol&&e.t>Date.now()-15*6e4&&e.t<Date.now()+60*6e4):null;
  const risk=o.mode==='fut'?o.riskPct:null,hasSL=o.sl>0;
@@ -2640,8 +2650,12 @@ async function syPush(force){if(!SY.on||SY.ro||!lvTokOK()||SY.busy)return;const 
  catch(e){if(e.code==='conflict'){SY.busy=false;await syCheck(true);return}
   if(e.code==='shrink'){const o=(e.j&&e.j.old)||{},nw=(e.j&&e.j.now)||{};SY.busy=false;if(confirm(`🗂 Achtung: Auf deinem Server liegen ${o.n} Trades und ${o.bots} Bots, dieses Gerät hat nur ${nw.n} Trades.\n\nOK = trotzdem mit diesem (kleineren) Stand überschreiben\nAbbrechen = nichts überschreiben (Sicherung bleibt)`)){SY.shrinkOk=true;return syPush('force')}SY.err='Hochladen angehalten – Server hat einen größeren Stand (☰ › Datensicherung)';syBadge();return}SY.err=e.message}finally{SY.busy=false}syBadge()}
 async function syClaim(){const hd=await lvApi('/sync/lead',{dev:DEVID,name:DEVN});SY.lead=hd.lead;SY.ro=false;syBadge();return hd}
+/* 🫀 Server-Wächter: letzter Minuten-Lauf (vom Server mitgeschickt). „Steht“, wenn er beim Abholen > 6 Min. alt war (Abholung höchstens 10 Min. her) */
+function srvHb(){const a=SY.hb&&SY.hb.t?SY.hb:null;let b=null;try{b=BXS&&BXS.conn&&BXS.conn.hb?{t:BXS.conn.hb,at:BXS.t||0}:null}catch(_){}return [a,b].filter(Boolean).sort((p,q)=>q.t-p.t)[0]||null}
+function srvStale(){const x=srvHb();return x&&x.at-x.t>6*60e3&&Date.now()-x.at<10*60e3?x:null}
+const srvStaleTxt=x=>`❌ Server-Läufe stehen seit ${laAgo(x.t).replace(/^vor /,'')} – Bots, Alarme und Server-Stops arbeiten gerade nicht (Stop und Ziele bei Bybit bleiben bestehen).`;
 // beim Öffnen/Sichtbarwerden: neuesten Stand holen und dieses Gerät aktiv machen
-async function syCheck(claim){if(!SY.on||!lvTokOK())return syBadge();try{const hd=await lvApi('/sync/head');SY.err=null;
+async function syCheck(claim){if(!SY.on||!lvTokOK())return syBadge();try{const hd=await lvApi('/sync/head');SY.err=null;if(hd.hb!==undefined)SY.hb={t:hd.hb,at:Date.now()};
   if(hd.v>SY.v){const r=await lvApi('/sync');if(claim)await lvApi('/sync/lead',{dev:DEVID,name:DEVN});syApply(r);return}
   SY.lead=hd.lead;if(claim&&(!hd.lead||hd.lead.id!==DEVID)){await syClaim();toast('🔄 Dieses Gerät ist jetzt aktiv')}
   else SY.ro=!!(hd.lead&&hd.lead.id!==DEVID);if(!SY.ro&&hd.v<SY.v)await syPush('force')}catch(e){SY.err=e.code==='nokv'?'Speicher (KV) fehlt in Cloudflare':e.message}syBadge()}
@@ -2975,7 +2989,7 @@ const BX={levMax:20,posMax:15};let BXS=null;
 function bxCan(){return !!(lvTokOK()&&LVT&&LVT.demo&&S.src==='binance'&&!S.custom&&!isRp()&&BIN[S.sym])}
 function bxWhy(){return !lvTokOK()?'erst im Live-Konto am Server anmelden':!(LVT&&LVT.demo)?'auf dem Server ist noch kein Bybit-Demo-Schlüssel eingetragen':S.custom||S.src!=='binance'||!BIN[S.sym]?'dieses Paar gibt es nicht bei Bybit':isRp()?'nicht im Replay':'nicht verfügbar'}
 function bxCfg(){if(!lvTokOK())return Promise.resolve();syNudge();const L=AC.bots.filter(b=>b.ex==='bybit'),map={};L.forEach(b=>{const y=bgSym(b.key);if(y&&BIN[y])map[y]=BIN[y]});
- return lvApi('/bx/cfg',{bots:L.map(b=>{const{st,...r}=b;return r}),map,dlb:FEAT.guard&&GD.bmax>0?GD.bmax:0,rmax:FEAT.guard&&GD.rmax>0?GD.rmax:0}).then(r=>{if(!isLvT()){BXS=r;BXS.t=Date.now()}if(S.tab==='bots')renderBots()}).catch(e=>toast('Bybit: '+(e.code==='notfound'?'Server ist noch alt – worker.js (v1.7) einspielen':e.message)))}
+ return lvApi('/bx/cfg',{bots:L.map(b=>{const{st,...r}=b;return r}),map,dlb:FEAT.guard&&GD.bmax>0?GD.bmax:0,rmax:FEAT.guard&&GD.rmax>0?GD.rmax:0,cal:gdCal()}).then(r=>{if(!isLvT()){BXS=r;BXS.t=Date.now()}if(S.tab==='bots')renderBots()}).catch(e=>toast('Bybit: '+(e.code==='notfound'?'Server ist noch alt – worker.js (v1.7) einspielen':e.message)))}
 let bxBusy=false;
 async function bxRefresh(force){if(bxBusy&&force){BX.again=true;return}if(bxBusy||!lvTokOK()||!(AC.bots.some(b=>b.ex==='bybit')||BYm()))return;if(!force&&BXS&&Date.now()-BXS.t<20000)return;bxBusy=true;
  try{const r0=await lvApi('/bx/state',{});if((r0.acc==='live')!==isLvT())return;BXS=r0;BXS.t=Date.now();bxMerge();if(S.tab==='bots'&&!document.hidden)renderBots();if(S.tab==='spot'||S.tab==='fut')renderPanel();try{if($('#mAcct').classList.contains('open'))renderAcct();tkChips()}catch(_){}if($('#mLive').classList.contains('open')){const o=$('#bxOut');if(o)o.innerHTML=bxOutHTML()}}catch(_){}finally{bxBusy=false;if(BX.again){BX.again=false;setTimeout(()=>bxRefresh(true),50)}}}
@@ -3039,8 +3053,9 @@ function bxOutHTML(){if(!BXS)return '<span class="mut">Noch nicht geladen</span>
  (BXS.pos||[]).forEach(p=>L.push(`${p.dir>0?'<b class="ok">Long</b>':'<b class="bad">Short</b>'} ${p.label} ${ff(p.size)} @ ${fmt(p.entry)} · Stop ${p.sl?fmt(p.sl):'–'} · <span class="${p.upnl>=0?'ok':'bad'}">${money(p.upnl)}</span>`));
  if(!(BXS.pos||[]).length)L.push('<span class="mut">Keine offene Position bei Bybit</span>');
  (BXS.hist||[]).slice(0,5).forEach(t=>L.push(`<span class="mut" style="font-size:12px">${new Date(t.t1).toLocaleString('de-DE',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})} · ${t.label} ${t.dir>0?'Long':'Short'} · ${t.why} · <span class="${t.pnl>=0?'ok':'bad'}">${money(t.pnl)}</span></span>`));
- {const c=BXS.conn||{};if(c.down)L.push(`<span class="bad" style="font-size:12px">❌ Hintergrund-Läufe erreichen Bybit seit ${c.okT?laAgo(c.okT).replace(/^vor /,''):'längerem'} nicht (${/403/.test(c.failMsg||'')?'Rechenzentrum von Bybit gesperrt':c.failMsg||'Fehler'}) – Stop und Ziele liegen weiter bei Bybit.</span>`);
+ {const c=BXS.conn||{},sx=srvStale();if(sx)L.push(`<span class="bad" style="font-size:12px">${srvStaleTxt(sx)}</span>`);else if(c.down)L.push(`<span class="bad" style="font-size:12px">❌ Hintergrund-Läufe erreichen Bybit seit ${c.okT?laAgo(c.okT).replace(/^vor /,''):'längerem'} nicht (${/403/.test(c.failMsg||'')?'Rechenzentrum von Bybit gesperrt':c.failMsg||'Fehler'}) – Stop und Ziele liegen weiter bei Bybit.</span>`);
   else if(c.okT)L.push(`<span class="mut" style="font-size:12px">☁️ Hintergrund-Verbindung zu Bybit ok${BXS.via?' · über Europa ('+BXS.via+')':''}${c.failT&&Date.now()-c.failT<36e5?` · einzelne Aussetzer (zuletzt ${laAgo(c.failT)}${/403/.test(c.failMsg||'')?', 403 – Cloudflare-Rechenzentrum von Bybit gesperrt':''}) – wird jede Minute neu versucht, kein Signal geht verloren`:''}</span>`)}
+ if(BXS.calp&&BXS.calp.u>Date.now())L.push(`<span class="warn" style="font-size:12px">⏸ Termin-Pause bis ${calHM(BXS.calp.u)} (${calName(BXS.calp.n)||BXS.calp.n}) – Bybit-Bots eröffnen nichts Neues</span>`);
  (BXS.err||[]).filter(e=>!/HTTP 403/.test(e.m)).slice(0,3).forEach(e=>L.push(`<span class="warn" style="font-size:12px">⚠️ ${laAgo(e.t)}: ${e.m}</span>`));
  if(BXS.kill&&AC.bots.some(b=>b.ex==='bybit'&&b.state==='run'))L.push(`<span class="warn" style="font-size:12px">⛔ Not-Aus war aktiv – Bybit-Bots sind pausiert. <a href="#" id="bxUnkill">Wieder freigeben</a></span>`);
  return L.join('<br>')}
@@ -3064,6 +3079,7 @@ function ovHTML(){const d0=new Date();d0.setHours(0,0,0,0);const T0=d0.getTime()
  // Bots
  {const R=AC.bots.filter(b=>b.state==='run'),bb=R.filter(b=>b.ex==='bybit').length;let b=R.length?R.map(x=>`<div>🤖 ${x.label||x.type}${x.ex==='bybit'?' · 🟠 Bybit':''}</div>`).join(''):'<span class="mut">Kein Bot aktiv</span>';
   let srv='';try{srv=bb===R.length?'☁️ Bybit-Bots laufen immer auf dem Server':svAct()?'☁️ Server übernimmt bei geschlossener App':'<span class="warn">Server-Betrieb aus – App-Demo-Bots laufen nur bei offener App</span>'}catch(_){}
+  {const sx=srvStale();if(sx)b+=`<div class="bad" style="font-size:12px;margin-top:4px">${srvStaleTxt(sx)}</div>`;const cp=calPauseNow()||(BXS&&BXS.calp&&BXS.calp.u>Date.now()?{...BXS.calp,n:calName(BXS.calp.n)||BXS.calp.n}:null);if(R.length&&cp)b+=`<div class="warn" style="font-size:12px;margin-top:4px">⏸ Termin-Pause bis ${calHM(cp.u)} (${cp.n}) – keine neuen Bot-Trades</div>`}
   if(R.length)b+=`<div class="mut" style="font-size:12px;margin-top:4px">${srv}${bb&&BXS&&BXS.kill?' · ⛔ Not-Aus war aktiv':''}</div>`;h+=sec(`🤖 Bots (${R.length} aktiv)`,b)}
  // Termine
  {const now=Date.now(),E=(CAL.ev||[]).filter(e=>e.t>now&&e.s>=2&&(!CAL.cc||!CAL.cc.length||CAL.cc.includes(e.cc))).slice(0,4);
