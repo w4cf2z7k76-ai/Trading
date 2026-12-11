@@ -4707,7 +4707,7 @@ function renderMkt(force){const o=$('#mktOut');if(!o)return;if(!MKT.cur){const b
 /* 🏦 BTC-ETF-Zuflüsse (US-Spot-ETFs, Farside) – ein GitHub-Ablauf legt sie täglich als etf.json neben die App */
 const ETF={d:store('wdesk_etf')||null,t:0,busy:false};
 async function etfLoad(force){if(ETF.busy||(!force&&ETF.t&&Date.now()-ETF.t<30*60e3))return ETF.d;ETF.busy=true;
- try{const r=await fetch('./etf.json?t='+Date.now(),{cache:'no-store'});if(r.ok){const j=await r.json();if(j&&Array.isArray(j.days)&&j.days.length){ETF.d=j;try{store('wdesk_etf',j)}catch(_){}}}ETF.t=Date.now()}catch(_){ETF.t=Date.now()-25*60e3}finally{ETF.busy=false}return ETF.d}
+ try{const r=await fetch('./etf.json?t='+Date.now(),{cache:'no-store'});if(r.ok){const j=await r.json();if(j&&Array.isArray(j.days)&&j.days.length){const D=j.days;while(D.length&&!(+D[D.length-1].v))D.pop();ETF.d=j;try{store('wdesk_etf',j)}catch(_){}}}ETF.t=Date.now()}catch(_){ETF.t=Date.now()-25*60e3}finally{ETF.busy=false}return ETF.d}
 const etfF=v=>{const a=Math.abs(v);return (v>=0?'+':'−')+(a>=1000?ff((a/1000).toFixed(2))+' Mrd. $':ff(a.toFixed(0))+' Mio. $')};
 const etfD=d=>new Date(d+'T12:00:00Z').toLocaleDateString('de-DE',{weekday:'short',day:'2-digit',month:'2-digit'});
 function etfSum(n){const D=(ETF.d&&ETF.d.days)||[];return D.slice(-n).reduce((s,x)=>s+x.v,0)}
