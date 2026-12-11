@@ -1,4 +1,5 @@
 name: BTC-ETF-Zuflüsse
+
 # Holt die täglichen Zu- und Abflüsse der US-Spot-Bitcoin-ETFs (Farside, US$ Mio.)
 # und legt sie als etf.json ins Repo. Läuft nach US-Börsenschluss mehrmals,
 # weil Farside die Zahlen erst nach und nach einträgt.
