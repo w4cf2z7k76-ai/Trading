@@ -219,6 +219,16 @@ button,.btn,.mrow,label.row,.chips button,.seg button{-webkit-tap-highlight-colo
 button.pressed,.btn.pressed,.mrow.pressed,label.row.pressed{transform:scale(.95);filter:brightness(1.45)}
 button:disabled.pressed{transform:none;filter:none}
 @media (prefers-reduced-motion:reduce){button.pressed,.btn.pressed,.mrow.pressed{transform:none}}
+/* 🔠 Schriftgröße (nur Texte in Fenstern und unterem Bereich) und Kompakt-Ansicht – pro Gerät */
+html.uiz .modal .box>*,html.uiz #panel>.psec{zoom:var(--uiz)}
+html.compact .card{padding:6px 8px;margin-bottom:6px}
+html.compact .modal .box{padding:10px}
+html.compact button{min-height:34px;padding:4px 3px}
+html.compact .row{gap:6px;margin:4px 0}
+html.compact .fld{margin:4px 0}
+html.compact #panel{padding:6px 8px}
+html.compact h3{margin:0 0 6px}
+html.compact h4{margin:4px 0}
 </style>
 </head>
 <body>
@@ -496,6 +506,10 @@ button:disabled.pressed{transform:none;filter:none}
   <h3>🎨 Design wählen</h3>
   <div class="thgrid" id="thGrid"></div>
   <p class="mut" style="font-size:12px;margin-top:10px">Wird sofort übernommen und gespeichert. Die Heatmap bleibt immer dunkel, damit die Farben stimmen.</p>
+  <h4 style="margin:14px 0 6px">🔠 Schriftgröße <small class="mut">(nur dieses Gerät)</small></h4>
+  <div class="seg" id="uiZ"><button data-z="0.9">Klein</button><button data-z="1">Normal</button><button data-z="1.12">Groß</button><button data-z="1.25">Sehr groß</button></div>
+  <label class="row" style="font-size:14px"><input type="checkbox" id="uiC"> Kompakt – weniger Abstand, mehr Inhalt</label>
+  <p class="mut" style="font-size:11px;margin:2px 0 0">Gilt für Fenster, unteren Bereich und Chart-Beschriftung (dort höchstens etwas größer, damit nichts abgeschnitten wird).</p>
   <div class="row"><button data-close class="on">Fertig</button></div>
 </div></div>
 
@@ -577,7 +591,15 @@ applyTheme((()=>{try{if(!localStorage.getItem('wdesk_theme_v2')){localStorage.se
 function renderDesign(){const cur=document.documentElement.dataset.theme;$('#thGrid').innerHTML=Object.entries(THEMES).map(([k,t])=>`<button class="thcard ${k===cur?'on':''}" data-th="${k}" style="background:${t.solid};color:${t.txt}">
  <div class="thprev" style="background:${t.grad||t.chart||t.bg};border:1px solid ${t.line}">${[30,46,38,58,50,64,44].map((h,i)=>`<i style="left:${8+i*13}px;height:${h*0.8}px;background:${i%3===2?t.dn:t.up}"></i>`).join('')}<span style="position:absolute;right:6px;top:6px;background:${t.acc};color:${t.solid};font-size:10px;padding:1px 6px;border-radius:6px">Aktiv</span></div>
  <b style="font-size:13px">${t.name}</b><br><span style="font-size:11px;color:${t.mut}">${t.d}</span></button>`).join('');
- $('#thGrid').querySelectorAll('[data-th]').forEach(b=>b.onclick=()=>{applyTheme(b.dataset.th);renderDesign()})}
+ $('#thGrid').querySelectorAll('[data-th]').forEach(b=>b.onclick=()=>{applyTheme(b.dataset.th);renderDesign()});
+ const z=uiZoom();document.querySelectorAll('#uiZ [data-z]').forEach(b=>{b.classList.toggle('on',+b.dataset.z===z);b.onclick=()=>{UIV.z=+b.dataset.z;applyUi();renderDesign()}});
+ const c=$('#uiC');if(c){c.checked=!!UIV.c;c.onchange=()=>{UIV.c=c.checked;applyUi()}}}
+/* 🔠 Schriftgröße & Kompakt – nur dieses Gerät (wdesk_ui wird nicht abgeglichen) */
+const UIV=(()=>{try{return JSON.parse(localStorage.getItem('wdesk_ui')||'{}')||{}}catch(_){return{}}})();let CVF=1;
+const uiZoom=()=>[0.9,1,1.12,1.25].includes(+UIV.z)?+UIV.z:1;
+(()=>{try{const P=CanvasRenderingContext2D.prototype,d=Object.getOwnPropertyDescriptor(P,'font');if(d&&d.set&&d.get)Object.defineProperty(P,'font',{configurable:true,get(){return d.get.call(this)},set(v){d.set.call(this,CVF!==1&&typeof v==='string'?v.replace(/(\d+(?:\.\d+)?)px/,(m,n)=>(+n*CVF).toFixed(1)+'px'):v)}})}catch(_){}})();
+function applyUi(){const z=uiZoom(),r=document.documentElement;r.style.setProperty('--uiz',z);r.classList.toggle('uiz',z!==1);r.classList.toggle('compact',!!UIV.c);CVF=Math.min(1.2,z);try{localStorage.setItem('wdesk_ui',JSON.stringify(UIV))}catch(_){}if(typeof req==='function')try{req()}catch(_){}}
+applyUi();
 const SYMS={'BTC/USDT':65000,'ETH/USDT':3200,'SOL/USDT':150,'XRP/USDT':0.6,'BNB/USDT':600,'DOGE/USDT':0.15,'ADA/USDT':0.5,'TRX/USDT':0.2,'AVAX/USDT':30,'LINK/USDT':15,'DOT/USDT':6,'TON/USDT':5,'LTC/USDT':80,'BCH/USDT':400,'NEAR/USDT':5,'UNI/USDT':8,'APT/USDT':8,'ARB/USDT':0.8,'OP/USDT':1.8,'SUI/USDT':2,'ATOM/USDT':7,'FIL/USDT':5,'INJ/USDT':20,'ETC/USDT':25,'XLM/USDT':0.12,'HBAR/USDT':0.08,'AAVE/USDT':150,'FET/USDT':1.2,'RENDER/USDT':6,'TIA/USDT':6,'SEI/USDT':0.4,'WIF/USDT':2,'ENA/USDT':0.6,'POL/USDT':0.4,'ALGO/USDT':0.2,'ICP/USDT':8,'EUR/USD':1.08,'GOLD':2400};
 const TFMS={'1m':6e4,'5m':3e5,'15m':9e5,'1h':36e5,'4h':144e5,'1D':864e5,'1W':6048e5,'1M':26298e5};
 // Monatskerzen sind unterschiedlich lang: Ende = Beginn des nächsten Monats (UTC)
@@ -2588,7 +2610,7 @@ Object.assign(SY,{on:false,v:0,h:null,pushT:0,last:null,err:null},store('wdesk_s
 const syMeta=()=>store('wdesk_sync',{on:SY.on,v:SY.v,h:SY.h,pushT:SY.pushT,last:SY.last});
 const DEVID=store('wdesk_devid')||(()=>{const d=Math.random().toString(36).slice(2,10);store('wdesk_devid',d);return d})();
 const DEVN=/iPhone/.test(navigator.userAgent)?'iPhone':/iPad/.test(navigator.userAgent)?'iPad':/Android/.test(navigator.userAgent)?'Android':'PC';
-const SYEX=new Set(['wdesk_sync','wdesk_devid','wdesk_lvtok','wdesk_live','wdesk_seen','wdesk_view']);
+const SYEX=new Set(['wdesk_sync','wdesk_devid','wdesk_lvtok','wdesk_live','wdesk_seen','wdesk_view','wdesk_ui']);
 const syKeys=()=>Object.keys(localStorage).filter(k=>k.startsWith('wdesk_')&&!SYEX.has(k)&&!k.startsWith('wdesk_lq_')&&k!=='wdesk_bylist'&&!k.startsWith('wdesk_lvrem')&&!k.startsWith('wdesk_pc_')&&!k.startsWith('wdesk_xc_'));
 function syHash(s){let h=5381;for(let i=0;i<s.length;i++)h=(h*33)^s.charCodeAt(i);return(h>>>0).toString(36)+s.length}
 function svMap(){const m={},add=k=>{const y=bgSym(k);if(y&&BIN[y])m[y]=BIN[y]};AC.bots.forEach(b=>{if(!b.replay&&b.state!=='stopped'&&b.state!=='done')add(b.key)});AC.pos.forEach(p=>{if(!p.replay&&p.bot!=null)add(p.key)});LA.forEach(e=>{if(e.src==='binance')add('binance:'+e.sym)});return m}
