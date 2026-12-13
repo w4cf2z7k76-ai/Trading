@@ -12,7 +12,7 @@
 //   ANTHROPIC_API_KEY  (Secret)  für die Claude-Analyse in der App (console.anthropic.com)
 //   ALLOWED_ORIGIN     (Text)    https://w4cf2z7k76-ai.github.io
 
-const VERSION = '4.33';
+const VERSION = '4.34';
 const LTF = { '15m': '5m', '1h': '15m', '4h': '1h', '1D': '4h' }; // feiner Einstieg: kleinere Zeiteinheit
 const HOSTS = { demo: 'https://api-demo.bybit.com', live: 'https://api.bybit.com' };
 const RECV = '10000';
@@ -203,6 +203,36 @@ async function etfRun(env, now = Date.now()) {
     st.p = [...seen].sort().slice(-20);
   }
   await KV.put('etfst', JSON.stringify(st));
+}
+// 🔁 GitHub-Abläufe anstoßen, wenn GitHubs eigene Zeitpläne ausfallen (Secret GH_TOKEN: nur „Actions: Read and write“ für das Repo Trading).
+// Kalender stündlich um :05, ETF an US-Handelstagen 22–10 Uhr (Berlin) stündlich um :35 – nur wenn der Ablauf in der letzten Stunde nicht lief.
+const GH_REPO = 'w4cf2z7k76-ai/Trading';
+const GH_JOBS = [
+  { k: 'kal', wf: 'kalender.yml', n: 'Kalender', min: 5, when: () => true },
+  { k: 'etf', wf: 'etf.yml', n: 'ETF-Zuflüsse', min: 35, when: (h, wd) => (h >= 22 && wd >= 1 && wd <= 5) || (h <= 10 && wd >= 2 && wd <= 6) },
+];
+function berlinParts(t) { const f = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Berlin', weekday: 'short', hour: '2-digit', minute: '2-digit', day: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(t)), g = k => (f.find(x => x.type === k) || {}).value;
+  return { h: +g('hour'), m: +g('minute'), d: g('day'), wd: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(g('weekday')) }; }
+async function ghApi(env, path, init = {}) {
+  return fetch('https://api.github.com/repos/' + GH_REPO + path, { ...init, headers: { 'Authorization': 'Bearer ' + env.GH_TOKEN, 'Accept': 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', 'User-Agent': 'wellen-desk', ...(init.body ? { 'Content-Type': 'application/json' } : {}) }, signal: AbortSignal.timeout(8000) });
+}
+async function ghRun(env, now = Date.now()) {
+  if (!env.GH_TOKEN || !env.WDESK) return; const b = berlinParts(now), hk = b.d + '-' + b.h; let st = null;
+  for (const j of GH_JOBS) {
+    if (b.m < j.min || !j.when(b.h, b.wd)) continue;
+    if (!st) st = (await env.WDESK.get('ghst', 'json')) || {}; if (st[j.k] === hk) continue; st[j.k] = hk;
+    try {
+      const r = await ghApi(env, `/actions/workflows/${j.wf}/runs?per_page=1`);
+      if (r.status === 401 || r.status === 403) throw new Error(`GitHub-Schlüssel ungültig oder abgelaufen (HTTP ${r.status}) – neuen GH_TOKEN anlegen`);
+      if (!r.ok) throw new Error('GitHub HTTP ' + r.status);
+      const last = ((await r.json()).workflow_runs || [])[0], lt = last ? Date.parse(last.created_at) : 0;
+      if (last && (last.status === 'in_progress' || last.status === 'queued' || now - lt < 60 * 60e3)) continue; // lief gerade oder vor < 1 Std.
+      const d = await ghApi(env, `/actions/workflows/${j.wf}/dispatches`, { method: 'POST', body: JSON.stringify({ ref: 'main' }) });
+      if (d.status === 401 || d.status === 403) throw new Error(`GitHub-Schlüssel darf keine Abläufe starten (HTTP ${d.status}) – Recht „Actions: Read and write“ prüfen`);
+      if (d.status !== 204) throw new Error('Start fehlgeschlagen, GitHub HTTP ' + d.status);
+    } catch (e) { elogPush('server', `GitHub-Anstoß ${j.n}: ${e && e.name === 'TimeoutError' ? 'GitHub antwortet nicht (8 s)' : (e && e.message || e)}`, false); }
+  }
+  if (st) await env.WDESK.put('ghst', JSON.stringify(st));
 }
 // Kurse für die Wachliste (Hoch/Tief der letzten 2 Minuten), Binance mit Bybit als Ersatz
 const okxId = sym => sym.replace(/USDT$/, '-USDT');
@@ -1819,7 +1849,7 @@ async function repRun(env, opt = {}) {
 }
 
 export default {
-  async scheduled(event, env, ctx) { KENV = env; kvWrap(env); const c = n => e => { elogPush('server', `${n}: ${e && e.message || e}`, true); return null; }; ctx.waitUntil(Promise.all([hbRun(env).catch(c('Wächter')), etfRun(env).catch(c('ETF-Zuflüsse')), watchRun(env).catch(c('Alarme')), engRun(env).catch(c('Automatik')), bxRun(env).catch(c('Bybit-Demo-Lauf')), optRun(env).catch(c('Options-Schnappschuss')), repRun(env).catch(c('Bericht')), mrRun(env).catch(c('Morgen-Bericht')), eqRun(env).catch(c('Kontostand')), ...(env.BYBIT_KEY && env.BYBIT_SECRET && env.WDESK ? [bxRun(liveEnv(env)).catch(c('Bybit-LIVE-Lauf')), eqRun(liveEnv(env)).catch(c('Kontostand LIVE'))] : [])]).then(() => elogFlush(env)).catch(() => null)); },
+  async scheduled(event, env, ctx) { KENV = env; kvWrap(env); const c = n => e => { elogPush('server', `${n}: ${e && e.message || e}`, true); return null; }; ctx.waitUntil(Promise.all([hbRun(env).catch(c('Wächter')), etfRun(env).catch(c('ETF-Zuflüsse')), ghRun(env).catch(c('GitHub-Anstoß')), watchRun(env).catch(c('Alarme')), engRun(env).catch(c('Automatik')), bxRun(env).catch(c('Bybit-Demo-Lauf')), optRun(env).catch(c('Options-Schnappschuss')), repRun(env).catch(c('Bericht')), mrRun(env).catch(c('Morgen-Bericht')), eqRun(env).catch(c('Kontostand')), ...(env.BYBIT_KEY && env.BYBIT_SECRET && env.WDESK ? [bxRun(liveEnv(env)).catch(c('Bybit-LIVE-Lauf')), eqRun(liveEnv(env)).catch(c('Kontostand LIVE'))] : [])]).then(() => elogFlush(env)).catch(() => null)); },
   async fetch(req, env) {
     KENV = env; kvWrap(env);
     const h = cors(env, req);
