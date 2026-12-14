@@ -306,6 +306,8 @@ html.compact h4{margin:4px 0}
         <div class="row" style="flex-wrap:wrap">Ausführung <span class="chips" id="eEx" style="margin:0"></span></div>
         <div class="mut" id="eExNote" style="font-size:11px"></div>
         <label class="row"><input type="checkbox" id="eTP"> 50 % am Fibonacci-Ziel verkaufen, Rest läuft mit Nachzieh-Stop</label>
+        <div class="row" style="flex-wrap:wrap">Nachzieh-Stop ab <span class="chips" id="eTst" style="margin:0"></span></div>
+        <label class="row"><input type="checkbox" id="eHtf"> 📈 Trend-Filter: nur in Richtung des Trends der höheren Zeiteinheit</label>
         <label class="row" id="eUDr"><input type="checkbox" id="eUD"> 📊 USDT.D-Filter: steigt USDT.D → nur Short, fällt → nur Long (nur Krypto)</label>
         <div class="card" id="ePrev"></div>
         <div id="eRes"></div>
@@ -1656,7 +1658,7 @@ function openPos(o,price){
  if(z.margin>avail()+1e-6){toast(o.mode==='spot'?'Nicht genug Guthaben':'Nicht genug Margin – Hebel erhöhen oder Risiko senken');return null}
  const fee=price*z.qty*AC.fee;AC.bal-=fee;const lev=o.mode==='spot'?1:o.lev;
  const p={id:++uid,key:o.key,label:o.label,mode:o.mode,lev,liq:o.mode==='spot'?null:liqPrice(o.dir,price,lev),dir:o.dir,entry:price,qty0:z.qty,qty:z.qty,
-  sl:fin(o.sl)?o.sl:null,sl0:fin(o.sl)?o.sl:null,tps:o.tps.map(t=>({...t,hit:false})),be:o.be,trail:o.trail||0,ttp:o.ttp||0,csl:!!o.csl,ext:price,t0:nowT(),real:-fee,risk$:z.risk$,replay:o.replay,exits:[],tf:o.tf||curTf(),strat:o.strat||null};
+  sl:fin(o.sl)?o.sl:null,sl0:fin(o.sl)?o.sl:null,tps:o.tps.map(t=>({...t,hit:false})),be:o.be,trail:o.trail||0,tst:o.tst||null,ttp:o.ttp||0,csl:!!o.csl,ext:price,t0:nowT(),real:-fee,risk$:z.risk$,replay:o.replay,exits:[],tf:o.tf||curTf(),strat:o.strat||null};
  AC.pos.push(p);shotLater(p,'a');return p}
 function shotLater(p,suf){if(S.bg||p.key!==pkey())return;setTimeout(()=>{if(!S.bg&&p.key===pkey()&&!!p.replay===isRp())shotTake(p.id,suf)},80)}
 function closePart(p,px,q,why){if(SY.ro)return;q=Math.min(q,p.qty);if(q<=0)return;const fee=px*q*AC.fee,pnl=(px-p.entry)*p.dir*q-fee;AC.bal+=pnl;p.real+=pnl;p.qty-=q;p.exits.push({px,q,why});
@@ -1683,7 +1685,7 @@ function onPrice(h,l,c,closed){if(SY.ro)return;let ch=false;const fresh=new Set(
     if(last&&p.ttp>0){p.ttOn=true;p.ttExt=t.p;toast('Letztes Ziel erreicht – Trailing-TP läuft weiter')}
     else{closePart(p,t.p,last?p.qty:p.qty0*t.pct/100,'TP '+(k+1));if(!last)notify(p.bot?'bot':'trade',`🎯 ${p.label}: Ziel ${k+1} erreicht`,`@ ${fmt(t.p)} · ${t.pct} % geschlossen`,{tab:p.bot?'bots':pmode(p)})}
     if(k===0&&p.be&&AC.pos.includes(p))p.sl=p.sl==null?p.entry:(d>0?Math.max(p.sl,p.entry):Math.min(p.sl,p.entry))}});
-  if(AC.pos.includes(p)&&p.trail>0){p.ext=d>0?Math.max(p.ext,h):Math.min(p.ext,l);const ns=p.ext*(1-d*p.trail/100);if(p.sl==null||d*(ns-p.sl)>0){p.sl=ns;ch=true}}});
+  if(AC.pos.includes(p)&&p.trail>0){p.ext=d>0?Math.max(p.ext,h):Math.min(p.ext,l);/* Nachzieh-Stop ab: sofort | +1 R | nach Ziel 1 */const r0=p.sl0!=null?Math.abs(p.entry-p.sl0):0,on=!p.tst||p.tst==='now'||!(r0>0)||(p.tst==='tp1'?p.tps.some(t=>t.hit):d*(p.ext-p.entry)>=r0);if(on){const ns=p.ext*(1-d*p.trail/100);if(p.sl==null||d*(ns-p.sl)>0){p.sl=ns;ch=true}}}});
  if(botTick(h,l,c))ch=true;
  if(closed&&eBotTick(true))ch=true;
  if(ch){saveAcct();renderAcct();renderPanel()}}
@@ -1875,7 +1877,7 @@ const curTf=()=>S.custom?'csv':S.tf;
 const TFL=['5m','15m','1h','4h','1D'];
 
 const tfName=tf=>tf==='csv'?'CSV':tf;
-const EB={dev:0,tfs:null,waves:{'1':true,'3':true,'5':true,A:true,C:true},dir:'both',risk:1,riskUsd:0,lev:10,tp:true,htf:false,ex:'app',kelly:false,kmode:'fix',sf:true,kc:{budget:1000,warm:.5,min:.25,max:2,stop:50}};
+const EB={dev:0,tfs:null,waves:{'1':true,'3':true,'5':true,A:true,C:true},dir:'both',risk:1,riskUsd:0,lev:10,tp:true,htf:false,tst:'1r',ex:'app',kelly:false,kmode:'fix',sf:true,kc:{budget:1000,warm:.5,min:.25,max:2,stop:50}};
 const WNAME={'1':'Welle 1','3':'Welle 3','5':'Welle 5',A:'Welle A',C:'Welle C'};
 S.tfData={};
 function impOK(q){const w1=q[1]-q[0],w3=q[3]-q[2],w5=q[5]-q[4];return q[1]>q[0]&&q[2]<q[1]&&q[2]>q[0]&&q[3]>q[1]&&q[4]<q[3]&&q[4]>q[1]&&q[5]>q[4]&&q[5]>q[3]&&!(w3<w1&&w3<w5)}
@@ -1901,7 +1903,7 @@ function tfBars(tf){if(tf===curTf())return S.bars;
  return tf==='csv'?null:aggBars(S.bars,S.tfms,TFMS[tf])}
 function tfAvail(tf){if(tf===curTf())return true;if(S.src==='binance'&&!S.full)return tf!=='csv';if(tf==='csv')return false;const m=TFMS[tf];return m>=S.tfms&&m%S.tfms===0}
 const devOf=B=>{const n=Math.min(150,B.length);let s=0;for(let i=B.length-n;i<B.length;i++)s+=(B[i].h-B[i].l)/B[i].c;return nearestDev(s/n*4)};
-function eMig(bt){if(!bt.tfs){bt.tfs=[bt.tf||curTf()];bt.st={}}bt.st=bt.st||{};if(bt.type==='elliott'&&(bt.tp1r!==false||bt.htf)){bt.tp1r=false;bt.htf=false}} // „Ziel 1 ≥ 1:1“ und Trend-Filter entfernt (Tests: kein Vorteil)
+function eMig(bt){if(!bt.tfs){bt.tfs=[bt.tf||curTf()];bt.st={}}bt.st=bt.st||{};if(bt.type==='elliott'&&bt.tp1r!==false){bt.tp1r=false}} // „Ziel 1 ≥ 1:1“ und Trend-Filter entfernt (Tests: kein Vorteil)
 // kleinere Zeiteinheit für den feinen Einstieg
 const ELT={'15m':'5m','1h':'15m','4h':'1h','1D':'4h'};
 // Wellen je Zeiteinheit (falls eingestellt), sonst die allgemeinen Wellen
@@ -1913,8 +1915,9 @@ function eOpenBot(bt,tf,st,m,px,sl,dev,kr,tg){if(m.side*(px-sl)<=0){st.last=tg+'
  if(tps.length&&bt.tp1r!==false){const r1=Math.abs(px-sl);if(Math.abs(tps[0].p-px)<r1){tps[0].p=px+m.side*r1;if(Math.abs(tps[1].p-px)<2*r1)tps[1].p=px+m.side*2*r1}}
  if(kr&&kr.paused){st.last=tg+' – ⏸ Pause nach 5 Verlusten';return}
  {const dh=bt.dlb?{pc:bt.dlb}:botDayHit();if(dh){st.last=tg+' – ⏸ Tageslimit Bots erreicht';if(!bt.dlb&&AC.gdbN!==dh.d){AC.gdbN=dh.d;notify('bot','🛑 Bots: Tagesverlust '+ff(dh.pc.toFixed(1))+' %',`Grenze ${ff(dh.mx)} % erreicht – keine neuen Bot-Trades bis Mitternacht. Laufende Positionen behalten Stop und Ziele.`)}return}}
+ {const mx=bt.dmx!=null?+bt.dmx:(+AC.gdd||0);if(mx>0&&!isRp()){const n=AC.pos.filter(q=>q.bot!=null&&!q.replay&&q.dir===m.side).length;if(n>=mx){st.last=`${tg} – übersprungen (schon ${n} Bot-Trades ${m.side>0?'Long':'Short'}, Grenze ${mx})`;return}}}
  {const cp=isRp()?null:calPauseNow();if(cp){st.last=`${tg} – ⏸ Termin-Pause bis ${calHM(cp.u)} (${cp.n})`;if(AC.gcalN!==cp.t){AC.gcalN=cp.t;notify('bot','⏸ Bots: Termin-Pause',`${cp.n} um ${calHM(cp.t)} – keine neuen Bot-Trades bis ${calHM(cp.u)}. Laufende Positionen behalten Stop und Ziele.`)}return}}
- const p=openPos({key:pkey(),label:(S.custom||S.sym)+' 🤖'+tfName(tf),mode:'fut',dir:m.side,sl,tps,be:true,trail:dev*100,ttp:0,csl:false,riskPct:kr?kr.pct:bt.riskUsd>0&&AC.bal>0?bt.riskUsd/AC.bal*100:bt.risk,base:kr?kr.base:undefined,lev,replay:isRp()},px);
+ const p=openPos({key:pkey(),label:(S.custom||S.sym)+' 🤖'+tfName(tf),mode:'fut',dir:m.side,sl,tps,be:true,trail:dev*100,tst:bt.tst||'1r',ttp:0,csl:false,riskPct:kr?kr.pct:bt.riskUsd>0&&AC.bal>0?bt.riskUsd/AC.bal*100:bt.risk,base:kr?kr.base:undefined,lev,replay:isRp()},px);
  if(p){p.bot=bt.id;p.btf=tf;p.wave=m.wave;bt.trades++;st.last=`${tg} eröffnet @ ${fmt(px)}`;toast('🤖 '+st.last);notify('bot','🤖 '+(S.custom||S.sym)+' Elliott-Bot',st.last)}else st.last=tg+' – abgelehnt (Margin)'}
 // Feiner Einstieg (live): Setup wartet, bis die kleinere Zeiteinheit nach einem Rücksetzer über/unter die letzten 5 Kerzen ausbricht
 function eFineLive(bt,tf,st,kr){const pd=st.pend,L0=ELT[tf];if(!pd||!L0)return false;const now=nowT(),px=lastP(),d=pd.side,drop=w=>{st.pend=null;st.last=pd.tg+' – verworfen ('+w+')';return true};
@@ -2326,7 +2329,7 @@ setTimeout(()=>calLoad().then(()=>{calTick();renderCal()}),3000);setInterval(()=
 /* ===================== Zusatz-Funktionen (einzeln ein/aus) ===================== */
 const FEAT=Object.assign({alarm:true,div:true,guard:true,check:true,fng:true,report:true,train:true},store('wdesk_feat')||{});
 const featSave=()=>store('wdesk_feat',FEAT);
-const GD=Object.assign({max:3,maxN:0,ls:3,lh:2,sl:true,bmax:0,rmax:0,cb:30,ca:15},store('wdesk_guard')||{});
+const GD=Object.assign({max:3,maxN:0,ls:3,lh:2,sl:true,bmax:0,rmax:0,dmax:2,cb:30,ca:15},store('wdesk_guard')||{});
 setTimeout(()=>{try{gdbSync()}catch(_){}},2500);
 
 /* ---- 1. Preis-Alarme ---- */
@@ -2383,6 +2386,7 @@ function gdWhen(t){const d=new Date(t),h=d.toLocaleTimeString('de-DE',{hour:'2-d
 function guardMsg(bot){if(isRp())return null;if(!bot){const cm=chMsg();if(cm)return cm}if(!FEAT.guard)return null;const d=dayStats();if(bot)return null;if(GD.max>0&&d.pct<=-GD.max/100)return `🛑 Tageslimit erreicht (${gdAccN()}, eigene Trades ${pct(d.pct)} heute) – neue Trades erst morgen wieder`;if(GD.maxN>0&&d.n>=GD.maxN)return `🛑 ${gdAccN()}: heute schon ${d.n} eigene Trades – Limit ${GD.maxN} erreicht`;
  if(GD.ls>0){const r=lossRun();if(r.n>=GD.ls&&r.until>Date.now()){const m=Math.ceil((r.until-Date.now())/6e4);return `🛑 ${r.n} Verluste in Folge (${gdAccN()}: ${r.L.slice(0,GD.ls).map(t=>`${gdWhen(t.t1)} ${String(t.label||'').replace(/ 🟠| 🔴| 🤖.*/g,'')} ${money(t.pnl)}`).join(' · ')}) – Pause noch ${m>=60?Math.floor(m/60)+' Std. '+(m%60)+' Min.':m+' Min.'} (gegen Rache-Trades)`}}return null}
 function gdbSync(push){const v=FEAT.guard&&GD.bmax>0?GD.bmax:0;if((+AC.gdb||0)!==v){AC.gdb=v;saveAcct();setTimeout(bgSync,300)}
+ {const dd=FEAT.guard&&GD.dmax>0?GD.dmax:0;if((+AC.gdd||0)!==dd){AC.gdd=dd;saveAcct();setTimeout(bgSync,300)}}
  const gc=gdCal(),gcCh=JSON.stringify(AC.gcal||null)!==JSON.stringify(gc);if(gcCh){AC.gcal=gc;saveAcct();setTimeout(bgSync,300)}
  if((push||gcCh)&&AC.bots.some(b=>b.ex==='bybit')&&lvTokOK())bxCfg()}
 /* 📅 Bot-Pause um ★★★-Termine (USD): gleiche Regel wie auf dem Server */
@@ -2402,13 +2406,14 @@ function guardOpen(){const d=dayStats();$('#gdOut').innerHTML=`<div class="card"
  <label class="row" style="font-size:13px">Max. Verlust pro Tag (Bots) <input class="inp" id="gdBm" inputmode="decimal" value="${GD.bmax>0?ff(String(GD.bmax)):''}" placeholder="aus" style="width:70px;flex:none;margin-left:auto"> %</label>
  <div class="mut" style="font-size:11px">Zählt nur Bot-Verluste (App-Demo und Bybit-Demo getrennt). Ist die Grenze erreicht, eröffnen Elliott-Bots bis Mitternacht keine neuen Trades; laufende Positionen behalten Stop und Ziele.</div>
  <label class="row" style="font-size:13px">Gesamtrisiko Bybit-Bots max. <input class="inp" id="gdRm" inputmode="decimal" value="${GD.rmax>0?ff(String(GD.rmax)):''}" placeholder="aus" style="width:70px;flex:none;margin-left:auto"> %</label>
+ <label class="row" style="font-size:13px">Bot-Trades in dieselbe Richtung max. <input class="inp" id="gdDm" inputmode="numeric" value="${GD.dmax>0?GD.dmax:''}" placeholder="aus" style="width:70px;flex:none;margin-left:auto"></label>
  <div class="mut" style="font-size:11px">Vor jedem neuen Bot-Trade zählt der Server zusammen, was alle offenen Bybit-Stops plus der neue Stop kosten würden. Liegt die Summe über der Grenze, wird der Trade übersprungen. Bis zu 15 Bot-Positionen gleichzeitig, pro Coin eine.</div>
  <label class="row" style="font-size:13px">Pause um ★★★-Termine: vorher <input class="inp" id="gdCb" inputmode="numeric" value="${GD.cb>0?GD.cb:''}" placeholder="aus" style="width:46px;flex:none;margin-left:auto"> nachher <input class="inp" id="gdCa" inputmode="numeric" value="${GD.ca>0?GD.ca:''}" placeholder="aus" style="width:46px;flex:none;margin-left:4px"> Min.</label>
  <div class="mut" style="font-size:11px">Rund um wichtige US-Termine (★★★ USD, z. B. CPI, Fed) eröffnen Bots nichts Neues – Elliott-Bots (App-Demo und Bybit-Demo), Max-Pain-Bot und Wallet-Kopie. Laufende Positionen behalten Stop und Ziele.${(()=>{const c=calPauseNow();return c?` <span class="warn">⏸ Gerade aktiv bis ${calHM(c.u)} (${c.n})</span>`:''})()}</div></div>
  <label class="row" style="font-size:14px;margin-top:8px"><input type="checkbox" id="gdChk" ${FEAT.check?'checked':''}> Checkliste vor jedem Trade</label>
  <div class="mut" style="font-size:11px">Leeres Feld = Regel aus. Alle Regeln zählen und sperren nur deine eigenen Trades – Bot-Verluste zählen nicht mit, Bots handeln weiter. Gilt für App-Demo, Bybit-Demo und Live. Laufende Positionen und Bots arbeiten weiter. Replay ist ausgenommen.</div>`;
- const sv=()=>{FEAT.guard=$('#gdOn').checked;FEAT.check=$('#gdChk').checked;const m=num($('#gdMax').value);GD.max=m>0&&m<100?m:0;const n=parseInt($('#gdN').value,10);GD.maxN=n>0?n:0;const ls=parseInt($('#gdLs').value,10);GD.ls=ls>0?ls:0;const lh=num($('#gdLh').value);if(lh>0&&lh<=48)GD.lh=lh;GD.sl=$('#gdSl').checked;const bm=num($('#gdBm').value);GD.bmax=bm>0&&bm<100?bm:0;const rm=num($('#gdRm').value),rm0=GD.rmax;GD.rmax=rm>0&&rm<100?rm:0;const cb=parseInt($('#gdCb').value,10),ca=parseInt($('#gdCa').value,10);GD.cb=cb>0&&cb<=240?cb:0;GD.ca=ca>0&&ca<=240?ca:0;featSave();store('wdesk_guard',GD);gdbSync(true);if(rm0!==GD.rmax&&AC.bots.some(b=>b.ex==='bybit'))bxCfg();guardOpen()};
- ['#gdOn','#gdChk','#gdMax','#gdN','#gdLs','#gdLh','#gdSl','#gdBm','#gdRm','#gdCb','#gdCa'].forEach(s=>$(s).onchange=sv);$('#mGuard').classList.add('open')}
+ const sv=()=>{FEAT.guard=$('#gdOn').checked;FEAT.check=$('#gdChk').checked;const m=num($('#gdMax').value);GD.max=m>0&&m<100?m:0;const n=parseInt($('#gdN').value,10);GD.maxN=n>0?n:0;const ls=parseInt($('#gdLs').value,10);GD.ls=ls>0?ls:0;const lh=num($('#gdLh').value);if(lh>0&&lh<=48)GD.lh=lh;GD.sl=$('#gdSl').checked;const bm=num($('#gdBm').value);GD.bmax=bm>0&&bm<100?bm:0;const rm=num($('#gdRm').value),rm0=GD.rmax;GD.rmax=rm>0&&rm<100?rm:0;{const dm=parseInt($('#gdDm').value,10),dm0=GD.dmax;GD.dmax=dm>0&&dm<=10?dm:0;if(dm0!==GD.dmax)GD._dmCh=1}const cb=parseInt($('#gdCb').value,10),ca=parseInt($('#gdCa').value,10);GD.cb=cb>0&&cb<=240?cb:0;GD.ca=ca>0&&ca<=240?ca:0;featSave();store('wdesk_guard',GD);gdbSync(true);if((rm0!==GD.rmax||GD._dmCh)&&AC.bots.some(b=>b.ex==='bybit'))bxCfg();delete GD._dmCh;guardOpen()};
+ ['#gdOn','#gdChk','#gdMax','#gdN','#gdLs','#gdLh','#gdDm','#gdSl','#gdBm','#gdRm','#gdCb','#gdCa'].forEach(s=>$(s).onchange=sv);$('#mGuard').classList.add('open')}
 let CK=null;
 function ckOpen(o,go){CK={o,go};const L=o.dir>0,ev=typeof CAL!=='undefined'&&CAL.ev?CAL.ev.find(e=>e.s===3&&!e.hol&&e.t>Date.now()-15*6e4&&e.t<Date.now()+60*6e4):null;
  const risk=o.mode==='fut'?o.riskPct:null,hasSL=o.sl>0;
@@ -3046,7 +3051,7 @@ const BX={levMax:20,posMax:15};let BXS=null;
 function bxCan(){return !!(lvTokOK()&&LVT&&LVT.demo&&S.src==='binance'&&!S.custom&&!isRp()&&BIN[S.sym])}
 function bxWhy(){return !lvTokOK()?'erst im Live-Konto am Server anmelden':!(LVT&&LVT.demo)?'auf dem Server ist noch kein Bybit-Demo-Schlüssel eingetragen':S.custom||S.src!=='binance'||!BIN[S.sym]?'dieses Paar gibt es nicht bei Bybit':isRp()?'nicht im Replay':'nicht verfügbar'}
 function bxCfg(){if(!lvTokOK())return Promise.resolve();syNudge();const L=AC.bots.filter(b=>b.ex==='bybit'),map={};L.forEach(b=>{const y=bgSym(b.key);if(y&&BIN[y])map[y]=BIN[y]});
- return lvApi('/bx/cfg',{bots:L.map(b=>{const{st,...r}=b;return r}),map,dlb:FEAT.guard&&GD.bmax>0?GD.bmax:0,rmax:FEAT.guard&&GD.rmax>0?GD.rmax:0,cal:gdCal()}).then(r=>{if(!isLvT()){BXS=r;BXS.t=Date.now()}if(S.tab==='bots')renderBots()}).catch(e=>toast('Bybit: '+(e.code==='notfound'?'Server ist noch alt – worker.js (v1.7) einspielen':e.message)))}
+ return lvApi('/bx/cfg',{bots:L.map(b=>{const{st,...r}=b;return r}),map,dlb:FEAT.guard&&GD.bmax>0?GD.bmax:0,rmax:FEAT.guard&&GD.rmax>0?GD.rmax:0,dmax:FEAT.guard&&GD.dmax>0?GD.dmax:0,cal:gdCal()}).then(r=>{if(!isLvT()){BXS=r;BXS.t=Date.now()}if(S.tab==='bots')renderBots()}).catch(e=>toast('Bybit: '+(e.code==='notfound'?'Server ist noch alt – worker.js (v1.7) einspielen':e.message)))}
 let bxBusy=false;
 async function bxRefresh(force){if(bxBusy&&force){BX.again=true;return}if(bxBusy||!lvTokOK()||!(AC.bots.some(b=>b.ex==='bybit')||BYm()))return;if(!force&&BXS&&Date.now()-BXS.t<20000)return;bxBusy=true;
  try{const r0=await lvApi('/bx/state',{});if((r0.acc==='live')!==isLvT())return;BXS=r0;BXS.t=Date.now();bxMerge();if(S.tab==='bots'&&!document.hidden)renderBots();if(S.tab==='spot'||S.tab==='fut')renderPanel();try{if($('#mAcct').classList.contains('open'))renderAcct();tkChips()}catch(_){}if($('#mLive').classList.contains('open')){const o=$('#bxOut');if(o)o.innerHTML=bxOutHTML()}}catch(_){}finally{bxBusy=false;if(BX.again){BX.again=false;setTimeout(()=>bxRefresh(true),50)}}}
@@ -3065,7 +3070,7 @@ function kbHTML(bt,r){const c=v=>v>=0?'ok':'bad',lab=(r.warmup?`Anlauf ${r.n}/20
 function rankRows(){const G={};AC.hist.forEach(t=>{if(t.bot==null||t.replay)return;(G[t.bot]||(G[t.bot]=[])).push(t)});
  return Object.entries(G).map(([id,L])=>{L=L.slice().sort((a,b)=>(a.t1||0)-(b.t1||0));const b=AC.bots.find(x=>String(x.id)===id),n=L.length,w=L.filter(t=>t.pnl>0).length,pnl=L.reduce((x,t)=>x+t.pnl,0),RL=L.filter(t=>fin(t.R)&&!t.Ru),sR=RL.reduce((x,t)=>x+t.R,0),gw=L.filter(t=>t.pnl>0).reduce((x,t)=>x+t.pnl,0),gl=-L.filter(t=>t.pnl<0).reduce((x,t)=>x+t.pnl,0);
   let pk=0,cu=0,dd=0;L.forEach(t=>{cu+=t.pnl;pk=Math.max(pk,cu);dd=Math.max(dd,pk-cu)});const hx=L[L.length-1],ex=b?b.ex:(hx.ex?'bybit':'app');
-  const set=b?(b.type==='elliott'?[b.tfs.map(tfName).join('+'),b.dir==='both'?'':b.dir==='long'?'nur Long':'nur Short',b.htf?'Trend-Filter':'',b.kelly?(b.kc&&b.kc.auto?'🤖 Auto':'🎲 Kelly'):(b.riskUsd>0?money(b.riskUsd):ff(b.risk)+' %'),b.lev+'×'].filter(Boolean).join(' · '):({grid:'Grid',channel:'Channel'})[b.type]||b.type):'';
+  const set=b?(b.type==='elliott'?[b.tfs.map(tfName).join('+'),b.dir==='both'?'':b.dir==='long'?'nur Long':'nur Short',b.htf?'Trend-Filter':'',b.trail!==false&&b.type==='elliott'?({now:'Nachzieh sofort',tp1:'Nachzieh nach Ziel 1'}[b.tst]||'Nachzieh ab +1 R'):'',b.kelly?(b.kc&&b.kc.auto?'🤖 Auto':'🎲 Kelly'):(b.riskUsd>0?money(b.riskUsd):ff(b.risk)+' %'),b.lev+'×'].filter(Boolean).join(' · '):({grid:'Grid',channel:'Channel'})[b.type]||b.type):'';
   return{id,b,lab:(b?b.label:(hx.label||'Bot '+id).replace(/ 🤖.*| 🟠| 🔴/g,''))+(b&&b.type==='elliott'?' 🌊':''),ex,set,n,w,wr:n?w/n:0,pnl,aR:RL.length?sR/RL.length:null,sR,pf:gl>0?gw/gl:(gw>0?99:0),dd,ok:n>=20,stopped:b&&(b.state==='stopped'||b.state==='done')}})
  .sort((a,b)=>(b.ok-a.ok)||((b.aR!=null?b.aR:-9)-(a.aR!=null?a.aR:-9))||(b.pnl-a.pnl))}
 function rankOpen(){let m=$('#mRank');if(!m){m=document.createElement('div');m.className='modal';m.id='mRank';m.innerHTML='<div class="box" style="width:min(96%,560px)"><h3>🏁 Bot-Rangliste</h3><div id="rkOut"></div><div class="row"><button data-close class="on">Fertig</button></div></div>';document.body.appendChild(m);m.addEventListener('click',e=>{if(e.target===m||e.target.hasAttribute('data-close'))m.classList.remove('open')})}
@@ -3077,7 +3082,7 @@ function rankOpen(){let m=$('#mRank');if(!m){m=document.createElement('div');m.c
  const best=L.find(r=>r.ok);if(best)h+=`<div class="mut" style="font-size:12px;margin-top:6px">Tipp: Mit „⧉ Variante anlegen“ auf der Bot-Karte startest du eine Kopie mit einer geänderten Einstellung – so findest du heraus, was besser läuft.</div>`;
  $('#rkOut').innerHTML=h;m.classList.add('open')}
 function botClone(bt){if(bt.type!=='elliott'){toast('Varianten gibt es für Elliott-Bots');return}
- Object.assign(EB,{tfs:bt.tfs.slice(),waves:{...bt.waves},dir:bt.dir,risk:bt.risk,riskUsd:bt.riskUsd||0,lev:bt.lev,tp:bt.tp,htf:!!bt.htf,ex:bt.ex,sf:bt.sf!==false,kelly:!!bt.kelly,kmode:bt.kelly?(bt.kc&&bt.kc.auto?'auto':'kelly'):'fix'});
+ Object.assign(EB,{tfs:bt.tfs.slice(),waves:{...bt.waves},dir:bt.dir,risk:bt.risk,riskUsd:bt.riskUsd||0,lev:bt.lev,tp:bt.tp,htf:!!bt.htf,tst:bt.tst||'1r',ex:bt.ex,sf:bt.sf!==false,kelly:!!bt.kelly,kmode:bt.kelly?(bt.kc&&bt.kc.auto?'auto':'kelly'):'fix'});
  if(bt.kc)EB.kc={budget:bt.kc.budget,warm:bt.kc.warm,min:bt.kc.min,max:bt.kc.max,stop:bt.kc.stop};BT.type='elliott';renderBots();
  setTimeout(()=>{const f=$('#bType');if(f)f.scrollIntoView({block:'start',behavior:'smooth'})},60);toast('⧉ Einstellungen übernommen – ändere z. B. Zeiteinheit oder Trend-Filter und starte die Variante')}
 function kbSave(bt){saveAcct();if(bt.ex==='bybit')bxCfg();else setTimeout(bgSync,300);renderBots()}
@@ -3631,7 +3636,7 @@ function statHTML(){const m={};AC.hist.filter(t=>!t.ex).forEach(t=>{const k=stat
   rows.map(r=>`<tr><td><b>${r.k}</b></td><td style="text-align:right">${r.n}</td><td style="text-align:right">${pct(r.wr)}</td><td style="text-align:right" class="${r.aR>=0?'ok':'bad'}">${fR(r.aR)}</td><td style="text-align:right" class="${r.sP>=0?'ok':'bad'}">${fR(r.sR)}<br><small>${money(r.sP)}</small></td></tr>`).join('')+'</table>';
  const best=rows.filter(r=>r.n>=5)[0];h+=`<div class="mut" style="font-size:11px;margin-top:4px">${best?`Am besten bisher: <b>${best.k}</b> (${best.n} Trades, ${fR(best.aR)} je Trade).`:'Ab 5 Trades pro Gruppe wird es aussagekräftig.'} Manuelle Trades bekommen ihre Strategie im Order-Fenster oder im Tagebuch (Trade antippen).</div></div>`;return h}
 const eDev=()=>EB.dev||nearestDev(defaultDev());
-function eCfg(){return{dev:EB.dev,tfs:(EB.tfs||[curTf()]).filter(t=>EB.ex==='bybit'?t!=='csv':tfAvail(t)),waves:{...EB.waves},dir:EB.dir,risk:EB.risk,riskUsd:EB.riskUsd||0,lev:EB.lev,tp:EB.tp,tp1r:false,htf:false,fine:!!EB.fine,fsl:EB.fsl||'eng',wtf:EB.wtfOn&&EB.wtf?Object.fromEntries((EB.tfs||[]).filter(t=>EB.wtf[t]).map(t=>[t,{...EB.wtf[t]}])):null,ud:!!EB.ud&&!TFG[S.sym]&&!S.custom,ex:EB.ex==='bybit'&&bxCan()?'bybit':'app',sf:EB.sf!==false,kelly:!!EB.kelly,kc:EB.kelly?{auto:EB.kmode==='auto',budget:+EB.kc.budget,warm:clamp(+EB.kc.warm,.05,5),min:clamp(+EB.kc.min,.05,5),max:clamp(+EB.kc.max,.1,5),stop:clamp(+EB.kc.stop,5,95),pnl0:0,wd:0}:null}}
+function eCfg(){return{dev:EB.dev,tfs:(EB.tfs||[curTf()]).filter(t=>EB.ex==='bybit'?t!=='csv':tfAvail(t)),waves:{...EB.waves},dir:EB.dir,risk:EB.risk,riskUsd:EB.riskUsd||0,lev:EB.lev,tp:EB.tp,tp1r:false,htf:!!EB.htf,tst:EB.tst||'1r',fine:!!EB.fine,fsl:EB.fsl||'eng',wtf:EB.wtfOn&&EB.wtf?Object.fromEntries((EB.tfs||[]).filter(t=>EB.wtf[t]).map(t=>[t,{...EB.wtf[t]}])):null,ud:!!EB.ud&&!TFG[S.sym]&&!S.custom,ex:EB.ex==='bybit'&&bxCan()?'bybit':'app',sf:EB.sf!==false,kelly:!!EB.kelly,kc:EB.kelly?{auto:EB.kmode==='auto',budget:+EB.kc.budget,warm:clamp(+EB.kc.warm,.05,5),min:clamp(+EB.kc.min,.05,5),max:clamp(+EB.kc.max,.1,5),stop:clamp(+EB.kc.stop,5,95),pnl0:0,wd:0}:null}}
 async function kbBacktest(c){if(S.src==='binance'&&!S.full)await refreshTfData(c.tfs.filter(t=>t!==S.tf));let all=[];
  for(const tf of c.tfs){const B=tf===curTf()?S.bars:tfBars(tf);if(!B||B.length<60)continue;all=all.concat(eSim({...eTfCfg(c,tf),dev:c.dev||devOf(B)},B))}
  const n=all.length,sum=all.reduce((x,t)=>x+t.R,0);if(n<10)return{n,sum,warm:.25,few:true};if(sum<=0)return{n,sum,bad:true};const K=kAdj(all.map((t,i)=>({R:t.R,t1:i})));return{n,sum,warm:Math.min(1,Math.max(.25,(K.adj||0)/2))}}
@@ -3695,7 +3700,7 @@ function eFine(c,m,b,tfms,L,stopB,aH){if(!L||!L.length)return null;const t0=b.t+
     const e=x.c,risk=Math.abs(e-sl);let s2=sl,real=0,q2=1,tp=c.tp&&d*(m.tp-e)>0?(c.tp1r!==false&&Math.abs(m.tp-e)<risk?e+d*risk:m.tp):null,hit=false,ext=e;
     for(let u=k+1;u<L.length;u++){const y=L[u];if(d>0?y.l<=s2:y.h>=s2)return{R:(real+q2*(s2-e)*d-e*AC.fee*2)/risk,t:y.t,wave:m.wave,d};
      if(tp&&!hit&&(d>0?y.h>=tp:y.l<=tp)){hit=true;real+=.5*(tp-e)*d;q2=.5;s2=d>0?Math.max(s2,e):Math.min(s2,e)}
-     ext=d>0?Math.max(ext,y.h):Math.min(ext,y.l);const ns=ext*(1-d*c.dev);if(d*(ns-s2)>0)s2=ns}
+     ext=d>0?Math.max(ext,y.h):Math.min(ext,y.l);{const ts=c.tst||'1r';if(ts==='now'||(ts==='tp1'?hit:d*(ext-e)>=risk)){const ns=ext*(1-d*c.dev);if(d*(ns-s2)>0)s2=ns}}}
     const lx=L[L.length-1].c;return{R:(real+q2*(lx-e)*d-e*AC.fee*2)/risk,t:Infinity,wave:m.wave,d}}}}
  return{skip:1}}
 function eSim(c,B){const N=B.length,tr=[];let pos=null,lastPiv=-1,busy=0,zk=0;{const zk2=c.dev+'|'+N+'|'+(N?B[N-1].t+'|'+B[N-1].c+'|'+B[N-1].h+'|'+B[N-1].l:'');if(!B._zz||B._zz.k!==zk2)B._zz={k:zk2,z:zigzag(B,c.dev).filter(p=>!p.prov)}}const ZF=B._zz.z;const I=c.sc||c.vp||c.as||c.fine?eInd(B):null,tfms=B.length>1?B[1].t-B[0].t:0;
@@ -3703,7 +3708,7 @@ function eSim(c,B){const N=B.length,tr=[];let pos=null,lastPiv=-1,busy=0,zk=0;{c
  for(let i=30;i<N;i++){const b=B[i];
   if(pos){const d=pos.d;if(d>0?b.l<=pos.sl:b.h>=pos.sl)close(pos.sl);
    else{if(pos.tp&&!pos.tpHit&&(d>0?b.h>=pos.tp:b.l<=pos.tp)){pos.tpHit=true;pos.real+=.5*(pos.tp-pos.e)*d;pos.q=.5;pos.sl=d>0?Math.max(pos.sl,pos.e):Math.min(pos.sl,pos.e)}
-    pos.ext=d>0?Math.max(pos.ext,b.h):Math.min(pos.ext,b.l);const ns=pos.ext*(1-d*c.dev);if(d*(ns-pos.sl)>0)pos.sl=ns}}
+    pos.ext=d>0?Math.max(pos.ext,b.h):Math.min(pos.ext,b.l);{const ts=c.tst||'1r';if(ts==='now'||(ts==='tp1'?pos.tpHit:d*(pos.ext-pos.e)>=pos.risk)){const ns=pos.ext*(1-d*c.dev);if(d*(ns-pos.sl)>0)pos.sl=ns}}}}
   // Wellenpunkte: einmal über alle Kerzen gerechnet, je Kerze nur die bis dahin bestätigten (gleiches Ergebnis, viel schneller)
   while(zk<ZF.length&&ZF[zk].c<=i)zk++;if(zk<3)continue;const lp=ZF[zk-1];if(lp.i===lastPiv)continue;lastPiv=lp.i;const z=ZF.slice(0,zk);
   const m=eMatch(z,c);if(!m)continue;if(c.htf&&htfTrend(B.slice(0,i+1),4)!==m.side)continue;if(c.udF&&c.udF(b.t)===m.side)continue;
@@ -3838,7 +3843,7 @@ function eForm(){const chip=(id,vals,cur,lab,set)=>{$(id).innerHTML=vals.map(v=>
  chip('#eRisk',[.5,1,2],EB.riskUsd>0?null:EB.risk,v=>`${ff(v)} %<br><small>${money(AC.bal*v/100).replace(',00','')}</small>`,v=>{EB.risk=+v;EB.riskUsd=0;$('#eRiskUsd').value=''});{const ri=$('#eRiskUsd');if(document.activeElement!==ri)ri.value=EB.riskUsd>0?ff(String(EB.riskUsd)):'';$('#eRisk').style.opacity=EB.riskUsd>0?.4:1;ri.oninput=()=>{const u=num(ri.value);EB.riskUsd=u>0?u:0;$('#eRisk').style.opacity=EB.riskUsd>0?.4:1;$('#eRisk').querySelectorAll('button').forEach(b=>b.classList.toggle('on',!(EB.riskUsd>0)&&+b.dataset.c===EB.risk))}}chip('#eLev',[3,5,10,20],EB.lev,v=>v+'×',v=>EB.lev=+v);
  chip('#eEx',['app','bybit'],EB.ex||'app',v=>v==='app'?'App-Demo':'🟠 Bybit Demo',v=>{if(v==='bybit'&&!bxCan()){toast(bxWhy());return}EB.ex=v});
  $('#eExNote').innerHTML=EB.ex==='bybit'?`Echte Orders im <b>Bybit-Demo-Konto</b> über deinen Server – läuft auch bei geschlossener App. Risiko vom Bybit-Guthaben, Stop und Ziele liegen bei Bybit. Pro Paar eine Bot-Position gleichzeitig · Hebel max. ${BX.levMax}× · max. ${BX.posMax} Positionen.`:(bxCan()?'':'<span class="mut">🟠 Bybit Demo: '+bxWhy()+'</span>');
- $('#eTP').checked=EB.tp;$('#eUD').checked=!!EB.ud;$('#eUDr').style.display=TFG[S.sym]||S.custom?'none':'';
+ $('#eTP').checked=EB.tp;$('#eHtf').checked=!!EB.htf;$('#eTst').innerHTML=[['now','sofort'],['1r','ab +1 R'],['tp1','nach Ziel 1']].map(([k,t])=>`<button data-tst="${k}" class="${(EB.tst||'1r')===k?'on':''}">${t}</button>`).join('');$('#eUD').checked=!!EB.ud;$('#eUDr').style.display=TFG[S.sym]||S.custom?'none':'';
  const z=zigzag(S.bars,eDev()).filter(p=>!p.prov),m=eMatch(z,{waves:{'1':1,'3':1,'5':1,A:1,C:1},dir:'both'});
  $('#ePrev').innerHTML=`<div class="mut" style="font-size:12px;line-height:1.5">Aufwärts: <b class="ok">Long</b> in Welle 1, 3, 5 · <b class="bad">Short</b> in A und C. Abwärts genau umgekehrt. Jede Zeiteinheit zählt und handelt für sich (eigene Position, eigener Stop).<br>
  Stop: hinter dem letzten Wellenpunkt, wird automatisch im Abstand der Wellen-Größe nachgezogen, nach dem ersten Ziel auf Einstand.<br>
@@ -5043,7 +5048,7 @@ $('#tkTplS').onclick=()=>{const n=(prompt('Name der Vorlage (gleicher Name = üb
 $('#tkTplD').onclick=()=>{const i=+$('#tkTpl').value;if($('#tkTpl').value===''||!TPL[i]){toast('Erst eine Vorlage auswählen');return}if(!confirm('Vorlage „'+TPL[i].n+'“ löschen?'))return;TPL.splice(i,1);TK.tpl=null;tplSave();tplFill()};
 $('#tkSend').onclick=()=>{if(BYm()){bxTicket();return}if(LIVE.mode!=='app'){toast('Live-Handel ist gesperrt – unter Menü → Börse & Live-Konto mit Face ID freischalten');return}const o=tkRead();const err=tkCheck(o);if(err){toast(err);return}const go=()=>{$('#mTrade').classList.remove('open');TKV=null;placeOrder(o);req()};if(FEAT.check&&!isRp())ckOpen(o,go);else go()};
 $('#bType').onclick=e=>{const b=e.target.closest('button');if(!b)return;BT.type=b.dataset.v;renderBots()};
-$('#pBots').addEventListener('input',e=>{if(BT.type!=='elliott')botUpd()});$('#eTestB').onclick=()=>{$('#eRes').innerHTML='<div class="mut">Rechne …</div>';setTimeout(()=>eTest(),30)};$('#eMultiB').onclick=()=>eMultiPick();$('#eTP').onchange=e=>{EB.tp=e.target.checked};$('#eUD').onchange=e=>{EB.ud=e.target.checked};$('#bStart').onclick=botStart;$('#bSug').onclick=botSuggest;
+$('#pBots').addEventListener('input',e=>{if(BT.type!=='elliott')botUpd()});$('#eTestB').onclick=()=>{$('#eRes').innerHTML='<div class="mut">Rechne …</div>';setTimeout(()=>eTest(),30)};$('#eMultiB').onclick=()=>eMultiPick();$('#eTP').onchange=e=>{EB.tp=e.target.checked};$('#eHtf').onchange=e=>{EB.htf=e.target.checked};$('#eTst').onclick=e=>{const b=e.target.closest('[data-tst]');if(!b)return;EB.tst=b.dataset.tst;$('#eTst').querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b))};$('#eUD').onchange=e=>{EB.ud=e.target.checked};$('#bStart').onclick=botStart;$('#bSug').onclick=botSuggest;
 $('#hPin').onchange=e=>{HM.pin=e.target.checked;store('wdesk_hm',HM);req()};$('#hCan').onchange=e=>{HM.candles=e.target.checked;store('wdesk_hm',HM);req()};$('#hOver').onchange=e=>{HM.over=e.target.checked;store('wdesk_hm',HM);req()};$('#hLiqOn').onchange=e=>{VIS.liq=e.target.checked;saveVis();req()};$('#hLqMin').onchange=e=>{HM.lqMin=+e.target.value;store('wdesk_hm',HM);req()};
 $('#tabbar').onclick=e=>{const b=e.target.closest('button');if(b)setTab(b.dataset.tab)};
 setInterval(()=>{if($('#mAcct').classList.contains('open')&&AC.pos.some(mine)&&!uiBusy($('#mAcct')))renderAcct();if((S.tab==='spot'||S.tab==='fut'||S.tab==='bots')&&(AC.pos.some(mine)||AC.bots.some(mine))&&!uiBusy($('#panel')))renderPanel()},2000);
@@ -5075,7 +5080,7 @@ window.addEventListener('resize',resize);
 if(window.ResizeObserver)new ResizeObserver(resize).observe($('#wrap'));
 
 {const v=store('wdesk_view');if(v&&!/^#nav=/.test(location.hash)){if(typeof v.sym==='string'&&v.sym)S.sym=v.sym;if(TFMS[v.tf]){S.tf=v.tf;S.tfms=TFMS[v.tf]}if(v.ud)S.custom='USDT.D';try{$('#tf').value=S.tf}catch(_){}if(v.tab&&v.tab!=='chart'&&document.querySelector(`#tabbar button[data-tab="${v.tab}"]`))setTimeout(()=>{try{setTab(v.tab)}catch(_){}},300)}}
-try{let n=0;AC.bots.forEach(b=>{if(b.type==='elliott'&&(b.tp1r!==false||b.htf)){eMig(b);n++}});if(n){saveAcct();if(AC.bots.some(b=>b.ex==='bybit'))setTimeout(()=>{try{bxCfg()}catch(_){}},4000)}}catch(_){}
+try{let n=0;AC.bots.forEach(b=>{if(b.type==='elliott'&&b.tp1r!==false){eMig(b);n++}});if(n){saveAcct();if(AC.bots.some(b=>b.ex==='bybit'))setTimeout(()=>{try{bxCfg()}catch(_){}},4000)}}catch(_){}
 buildTools();buildSym();resize();m2Layout();loadData();setTimeout(shotPrune,8000);setTimeout(pnCheck,500);setTimeout(()=>{let pend=/^#nav=/.test(location.hash);try{pend=pend||!!sessionStorage.getItem('wdesk_pnav')}catch(_){}if(OV.start&&!pend&&!document.querySelector('.modal.open'))ovOpen()},1500);setTimeout(()=>{try{if(lvTokOK())aiState()}catch(_){}},6000);
 if(!store('wdesk_seen')){store('wdesk_seen',1);$('#mHelp').classList.add('open')}
 })();
