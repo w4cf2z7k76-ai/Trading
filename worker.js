@@ -12,7 +12,7 @@
 //   ANTHROPIC_API_KEY  (Secret)  für die Claude-Analyse in der App (console.anthropic.com)
 //   ALLOWED_ORIGIN     (Text)    https://w4cf2z7k76-ai.github.io
 
-const VERSION = '4.34';
+const VERSION = '4.35';
 const LTF = { '15m': '5m', '1h': '15m', '4h': '1h', '1D': '4h' }; // feiner Einstieg: kleinere Zeiteinheit
 const HOSTS = { demo: 'https://api-demo.bybit.com', live: 'https://api.bybit.com' };
 const RECV = '10000';
@@ -29,14 +29,7 @@ const ALLOW = {
   'GET /v5/market/instruments-info': 1,
   'GET /v5/market/tickers': 1,
   'GET /v5/user/query-api': 1,
-  'POST /v5/order/create': 1,
-  'POST /v5/order/amend': 1,
-  'POST /v5/order/cancel': 1,
-  'POST /v5/order/cancel-all': 1,
-  'POST /v5/position/set-leverage': 1,
-  'POST /v5/position/trading-stop': 1,
-  'POST /v5/position/switch-isolated': 1,
-  'POST /v5/account/set-margin-mode': 1,
+  // Nur Lesen: Orders laufen ausschließlich über /bx/hand (dort greifen Schlösser + Live-Grenzen)
 };
 
 const enc = new TextEncoder();
@@ -141,7 +134,14 @@ async function elogFlush(env) {
   for (const it of imp.slice(0, 2)) { try { await pushAll(env, { title: '⚠️ Fehler: ' + (it.a === 'bot' ? 'Bot/Bybit' : it.a), body: it.m.slice(0, 160), sym: '' }); } catch (_) {} }
   if (neu || now - (L.w || 0) > 60 * 60e3) { L.w = now; L.c.n++; try { await KV.put('elog', JSON.stringify(L)); } catch (_) { KVW += wc; } }
 }
+// Schalter aus der App (Mitteilungen): msg.kind = live | trade | bot | alarm | report | etf … – ausgeschaltet → Server schickt nichts
+async function ntOff(env, kind) {
+  if (!kind) return false;
+  try { const KV = env.__KV0 || env.WDESK, snap = await KV.get('snap', 'json'), raw = snap && snap.data && snap.data.wdesk_notif; const nt = raw ? (typeof raw === 'string' ? JSON.parse(raw) : raw) : null;
+    return !!(nt && nt[kind] === false); } catch (_) { return false; }
+}
 async function pushAll(env, msg, skipAlive) {
+  if (msg && msg.kind && await ntOff(env, msg.kind)) return { sent: 0, off: msg.kind };
   const KV = env.__KV0 || env.WDESK; const subs = (await KV.get('subs', 'json')) || []; if (!subs.length) return { sent: 0 };
   const alive = skipAlive ? ((await KV.get('alive', 'json')) || {}) : {}; const keep = [], res = []; let sent = 0, gone = false;
   for (const s of subs) {
@@ -269,8 +269,8 @@ async function watchRun(env) {
     if (!px[x.sym] || px[x.sym].err) return false; const p = lp(x); if (!isFinite(p)) return false; x.pNow = p; return x.cond === 'above' ? px[x.sym].h >= p : px[x.sym].l <= p; });
   if (!hits.length) return { hits: 0 };
   for (const x of hits.slice(0, 6)) { sent[x.id] = now;
-    if (x.chNow != null) { await pushAll(env, { title: x.title + ` (${x.chNow >= 0 ? '+' : ''}${x.chNow.toFixed(2).replace('.', ',')} %)`, body: (x.body ? x.body + ' · ' : '') + 'Kurs ' + deNum(x.cNow), tag: x.id + '-' + now, nav: x.nav || null }, true); continue; }
-    const c = px[x.sym].c; await pushAll(env, { title: x.tl ? x.title + ' (' + (x.cond === 'above' ? 'nach oben' : 'nach unten') + ' bei ' + deNum(x.pNow) + ')' : x.title, body: (x.body ? x.body + ' · ' : '') + 'Kurs ' + deNum(c), tag: x.rep ? x.id + '-' + now : x.id, nav: x.nav || null }, true); }
+    if (x.chNow != null) { await pushAll(env, { kind: 'alarm', title: x.title + ` (${x.chNow >= 0 ? '+' : ''}${x.chNow.toFixed(2).replace('.', ',')} %)`, body: (x.body ? x.body + ' · ' : '') + 'Kurs ' + deNum(x.cNow), tag: x.id + '-' + now, nav: x.nav || null }, true); continue; }
+    const c = px[x.sym].c; await pushAll(env, { kind: 'alarm', title: x.tl ? x.title + ' (' + (x.cond === 'above' ? 'nach oben' : 'nach unten') + ' bei ' + deNum(x.pNow) + ')' : x.title, body: (x.body ? x.body + ' · ' : '') + 'Kurs ' + deNum(c), tag: x.rep ? x.id + '-' + now : x.id, nav: x.nav || null }, true); }
   const cut = now - 14 * 864e5; for (const k in sent) if (sent[k] < cut) delete sent[k];
   await KV.put('sent', JSON.stringify(sent));
   return { hits: hits.length };
@@ -888,7 +888,7 @@ async function engRun(env, opt = {}) {
     const r = events.length ? events[events.length - 1].title : 'Zwischenstand';
     await KV.put('eng', JSON.stringify({ v, t: nprog, b: nseen, w: now, r, la: laProg }));
     res.saved = v;
-    for (const e of events.slice(0, 6)) await pushAll(env, { title: e.title, body: e.body, tag: (e.kind === 'live' ? 'la-' : 'bot-') + now + '-' + Math.random().toString(36).slice(2, 6), nav: { sym: e.nav.sym, tf: e.nav.tf || null, tab: e.nav.tab } }, false);
+    for (const e of events.slice(0, 6)) await pushAll(env, { kind: e.kind || 'bot', title: e.title, body: e.body, tag: (e.kind === 'live' ? 'la-' : 'bot-') + now + '-' + Math.random().toString(36).slice(2, 6), nav: { sym: e.nav.sym, tf: e.nav.tf || null, tab: e.nav.tab } }, false);
     { const lv = events.find(e => e.kind === 'live' && e.nav && map[e.nav.sym]); if (lv) { try { await aiAuto(env, { sym: lv.nav.sym, code: map[lv.nav.sym], tf: lv.nav.tf, title: lv.title, body: lv.body }); } catch (_) {} } }
   } else {
     const per = !changed && (!eng.w || now - eng.w >= ENG_WRITE || eng.v !== head.v);
@@ -954,7 +954,7 @@ async function bxLoad(KV) {
 }
 const bxPaused = (bx, cfg, id) => { const s = bx.bots[id], c = cfg.bots[id]; return !!(s && s.paused && !(c && c.resumeT > s.pausedT)); };
 function bxInb(env, bx, ev, now) { if (!ev.length) return; const L = env.__live; bx.inb = [...ev.map((e, i) => ({ id: (now + i).toString(36) + (L ? 'bl' : 'bx'), t: now, title: L ? lvTxt(e.title) : e.title, body: L ? lvTxt(e.body || '') : (e.body || ''), sym: e.sym || null })).reverse(), ...(bx.inb || [])].slice(0, 100); }
-async function bxPush(env, title, body, sym) { if (env.__live) { title = lvTxt(title); body = lvTxt(body); } try { await pushAll(env, { title, body, tag: 'bx-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6), nav: { sym, tab: 'bots' } }, false); } catch (_) {} }
+async function bxPush(env, title, body, sym) { if (env.__live) { title = lvTxt(title); body = lvTxt(body); } try { await pushAll(env, { kind: 'bot', title, body, tag: 'bx-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6), nav: { sym, tab: 'bots' } }, false); } catch (_) {} }
 function bxPause(bx, id, why, now) { const s = bx.bots[id] || (bx.bots[id] = {}); s.paused = why; s.pausedT = now; }
 // Position bei Bybit schließen (Orders weg, Rest per Market reduce-only)
 async function bxClose(env, p, x, why) {
@@ -1228,11 +1228,17 @@ async function bxHand(env, b, opt = {}) {
   const op = b.op;
   if (env.__live && op === 'open') { // Sperren + Grenzen für echtes Geld
     if (!liveOn(env)) throw new Error('Live-Handel ist auf dem Server gesperrt – in Cloudflare das Secret LIVE_TRADING = ja eintragen');
-    const L = liveLim((await KV.get('bxcfg', 'json')) || {}), px = b.type === 'market' ? +b.ref : +b.price, val = (+b.qty) * px;
+    const code0 = String(b.code || ''), cat0 = b.mode === 'spot' ? 'spot' : 'linear';
+    let mkt = 0; try { const tk = await bxCall(env, 'GET', '/v5/market/tickers', { category: cat0, symbol: code0 }); mkt = bxNum(((tk.list || [])[0] || {}).lastPrice, 0); } catch (e) { mkt = 0; }
+    if (!(mkt > 0)) throw new Error('Live: aktueller Kurs von Bybit nicht abrufbar – Order nicht gesendet');
+    // Wert immer mit dem echten Bybit-Kurs prüfen (nie mit einem Preis vom Handy); bei Limit/Stop zählt der höhere der beiden
+    const L = liveLim((await KV.get('bxcfg', 'json')) || {}), px = b.type === 'market' ? mkt : Math.max(mkt, +b.price || 0), val = (+b.qty) * px;
     if (!(val > 0)) throw new Error('Positionswert unklar – Order nicht gesendet');
+    if (b.mode !== 'spot') { const sl = +b.sl, ent = b.type === 'market' ? mkt : (+b.price || mkt), d = +b.dir < 0 ? -1 : 1;
+      if (b.sl == null || b.sl === '' || !(sl > 0)) throw new Error('Live: Stop-Loss ist Pflicht');
+      if (d > 0 ? sl >= ent : sl <= ent) throw new Error('Live: Stop-Loss liegt auf der falschen Seite des Einstiegs'); }
     if (val > L.usd * 1.001) throw new Error(`Live-Grenze: max. $${L.usd} Positionswert pro Trade (diese Order: $${val.toFixed(2)})`);
     if (b.mode !== 'spot' && (+b.lev || 1) > L.lev) throw new Error(`Live-Grenze: max. ${L.lev}× Hebel`);
-    if (b.mode !== 'spot' && !isFinite(+b.sl)) throw new Error('Live: Stop-Loss ist Pflicht');
     if (bx.pos.filter(q => q.kind === 'hand').length >= L.pos) throw new Error(`Live-Grenze: max. ${L.pos} offene Live-Positionen/Orders`);
   }
   if (op === 'open') { const cfg0 = await KV.get('bxcfg', 'json') || {}; if (bxLocked(cfg0, now)) throw new Error(`Tagesverlust-Grenze erreicht (−${String(cfg0.lock.loss).replace('.', ',')} %) – neue Orders erst ab Mitternacht wieder möglich`); }
@@ -1344,7 +1350,7 @@ async function bxHand(env, b, opt = {}) {
       if (op === 'cancel' && !p.filled) { await bxCancelSafe(env, 'linear', p); bx.pos = bx.pos.filter(q => q !== p); await bxDead(KV, [p.id]); ev.push({ title: `🟠 Bybit Demo: Order ${p.label} storniert`, body: 'von dir', sym: p.sym }); }
       else if (op === 'close') { if (!x) throw new Error('Keine offene Position bei Bybit'); await bxClose(env, p, x, 'Von Hand geschlossen'); try { if (await bxBook(env, bx, p, now, ev)) { try { await bxCall(env, 'POST', '/v5/order/cancel-all', { category: 'linear', symbol: p.code }); } catch (_) {} } } catch (_) {} }
       else if (op === 'part') { if (!x) throw new Error('Keine offene Position bei Bybit'); const q = bxFloor(bxNum(x.size, 0) * Math.min(1, Math.max(.05, +b.pct || .5)), p.step); if (!(q >= p.min)) throw new Error('Teil zu klein'); await bxCall(env, 'POST', '/v5/order/create', { category: 'linear', symbol: p.code, side: p.dir > 0 ? 'Sell' : 'Buy', orderType: 'Market', qty: bxS(q, p.step), reduceOnly: true, positionIdx: 0 }); ev.push({ title: `🟠 Bybit Demo: ${p.label} teilweise geschlossen`, body: `${q} Stk. verkauft`, sym: p.sym }); p.partQ = (p.partQ || 0) + q; }
-      else if (op === 'sl' || op === 'be') { if (!x) throw new Error('Keine offene Position bei Bybit'); takeover(); const want = bxRnd(op === 'be' ? bxNum(x.avgPrice, p.entry) : +b.price, p.tick, -p.dir); await bxCall(env, 'POST', '/v5/position/trading-stop', { category: 'linear', symbol: p.code, stopLoss: bxS(want, p.tick), slTriggerBy: p.trig || 'LastPrice', tpslMode: 'Full', positionIdx: 0 }); p.sl = want; }
+      else if (op === 'sl' || op === 'be') { if (!x) throw new Error('Keine offene Position bei Bybit'); takeover(); const want = bxRnd(op === 'be' ? bxNum(x.avgPrice, p.entry) : +b.price, p.tick, -p.dir); if (!(want > 0)) throw new Error('Stop-Preis fehlt oder ist ungültig – Stop bleibt wie er ist'); await bxCall(env, 'POST', '/v5/position/trading-stop', { category: 'linear', symbol: p.code, stopLoss: bxS(want, p.tick), slTriggerBy: p.trig || 'LastPrice', tpslMode: 'Full', positionIdx: 0 }); p.sl = want; }
       else if (op === 'tp') { if (!x) throw new Error('Keine offene Position bei Bybit'); takeover(); await bxCancelTPs(env, p); p.tps = (b.tps || []).filter(t => isFinite(+t.p) && +t.pct > 0).slice(0, 3).map(t => ({ p: +t.p, pct: +t.pct })); p.qty0b = bxNum(x.size, 0); p.hits = 0; p.hitsSeen = 0; p.partQ = 0; res.warn = await bxPlaceTPs(env, p, bxNum(x.size, 0)); }
       else throw new Error('Unbekannte Aktion');
     }
@@ -1704,7 +1710,7 @@ async function aiAuto(env, ev) {
   if (r && r.ok) {
     const sz = (r.res.szenarien || [])[0], dir = sz && sz.richtung ? ' · ' + sz.richtung + (sz.wahrscheinlichkeit != null ? ' ' + sz.wahrscheinlichkeit + ' %' : '') : '';
     const body = String(r.res.kurz || r.res.welle || '').replace(/\s+/g, ' ').slice(0, 220) + dir;
-    await pushAll(env, { title: `🧠 Claude: ${ev.sym.replace(/\/USDT?$/, '')} ${ev.tf || ''}`.trim(), body, tag: 'ai-' + now, nav: { sym: ev.sym, tf: ev.tf || null, tab: 'chart' } }, false);
+    await pushAll(env, { kind: 'live', title: `🧠 Claude: ${ev.sym.replace(/\/USDT?$/, '')} ${ev.tf || ''}`.trim(), body, tag: 'ai-' + now, nav: { sym: ev.sym, tf: ev.tf || null, tab: 'chart' } }, false);
   }
   return r;
 }
@@ -1844,7 +1850,7 @@ async function repRun(env, opt = {}) {
   const bots = Object.values(G).map(a => ({ l: String(a[0].label || 'Bot').replace(/ 🤖.*| 🟠| 🔴/g, '') + (a[0].ex === 'bybit' ? ' 🟠' : ''), n: a.length, s: a.reduce((x, t) => x + (isFinite(t.R) ? t.R : 0), 0) })).sort((x, y) => y.s - x.s);
   const bb = bots.length && bots[0].s > 0 ? `🏆 Bester Bot: ${bots[0].l} (${bots[0].s >= 0 ? '+' : ''}${bots[0].s.toFixed(1).replace('.', ',')} R)` : null;
   const body = [part(L.filter(t => t.ex !== 'bybit'), 'Spielgeld'), part(L.filter(t => t.ex === 'bybit'), '🟠 Bybit'), bb].filter(Boolean).join(' · ') + ' – antippen für Details';
-  await pushAll(env, { title: '📈 Dein Wochenbericht', body, tag: 'rep-' + wk, nav: { act: 'rep' } }, false);
+  await pushAll(env, { kind: 'report', title: '📈 Dein Wochenbericht', body, tag: 'rep-' + wk, nav: { act: 'rep' } }, false);
   return { n: L.length };
 }
 
@@ -1864,8 +1870,19 @@ export default {
       if (url.pathname === '/login' && req.method === 'POST') {
         if (!env.APP_PASSWORD || !env.TOKEN_SECRET) return json(h, { error: 'setup', msg: 'APP_PASSWORD und TOKEN_SECRET fehlen in Cloudflare' }, 500);
         const b = await req.json().catch(() => ({}));
-        if (!safeEq(b.password, env.APP_PASSWORD)) { await new Promise(r => setTimeout(r, 1200)); return json(h, { error: 'auth', msg: 'Falsches Passwort' }, 401); }
-        return json(h, { ok: true, token: await makeToken(env, 720), hours: 720, demo: !!(env.BYBIT_DEMO_KEY && env.BYBIT_DEMO_SECRET), live: !!(env.BYBIT_KEY && env.BYBIT_SECRET) });
+        // Schutz gegen Raten: 5 Fehlversuche je Internet-Adresse → 15 Min. gesperrt (+ Push an dich)
+        const KVl = env.WDESK, ip = (req.headers.get('CF-Connecting-IP') || 'x').slice(0, 64), lk = 'lf:' + ip, now = Date.now();
+        let lf = null; try { lf = KVl ? await KVl.get(lk, 'json') : null; } catch (_) {}
+        if (lf && lf.u > now) return json(h, { error: 'auth', msg: `Zu viele Fehlversuche – Anmeldung gesperrt bis ${new Date(lf.u).toLocaleTimeString('de-DE', { timeZone: 'Europe/Berlin', hour: '2-digit', minute: '2-digit' })} Uhr` }, 429);
+        if (!safeEq(b.password, env.APP_PASSWORD)) {
+          await new Promise(r => setTimeout(r, 1200));
+          const f = { n: (lf && now - lf.t < 15 * 60e3 ? lf.n : 0) + 1, t: lf && now - lf.t < 15 * 60e3 ? lf.t : now, u: 0 };
+          if (f.n >= 5) { f.u = now + 15 * 60e3; try { await pushAll(env, { title: '🔐 Anmeldung gesperrt', body: `5 falsche Passwörter in kurzer Zeit – 15 Min. gesperrt. Warst du das nicht, ändere APP_PASSWORD in Cloudflare.`, sym: '' }); } catch (_) {} }
+          try { if (KVl) await KVl.put(lk, JSON.stringify(f), { expirationTtl: 3600 }); } catch (_) {}
+          return json(h, { error: 'auth', msg: f.u ? 'Zu viele Fehlversuche – 15 Min. gesperrt' : `Falsches Passwort (noch ${5 - f.n} Versuche)` }, 401);
+        }
+        if (lf) { try { await KVl.delete(lk); } catch (_) {} }
+        return json(h, { ok: true, token: await makeToken(env, 168), hours: 168, demo: !!(env.BYBIT_DEMO_KEY && env.BYBIT_DEMO_SECRET), live: !!(env.BYBIT_KEY && env.BYBIT_SECRET) });
       }
 
       // Ab hier nur mit gültigem Token
@@ -1876,7 +1893,7 @@ export default {
       if (url.pathname === '/px' && req.method === 'GET') {
         let u; try { u = new URL(url.searchParams.get('u') || ''); } catch (_) { return json(h, { error: 'bad', msg: 'Adresse fehlt' }, 400); }
         const okHost = ['www.okx.com', 'api.gateio.ws', 'fx-api.gateio.ws', 'api.coingecko.com', 'www.deribit.com', 'api.bybit.com', 'eapi.binance.com', 'fapi.binance.com', 'api.binance.com'];
-        const okPath = u.hostname === 'api.coingecko.com' ? /^\/api\/v3\/(coins\/markets|global)$/.test(u.pathname) : u.hostname === 'www.deribit.com' ? /^\/api\/v2\/public\/(get_book_summary_by_currency|get_volatility_index_data)$/.test(u.pathname) : u.hostname === 'api.bybit.com' ? (u.pathname === '/v5/market/tickers' && ['option', 'linear'].includes(u.searchParams.get('category'))) || /^\/v5\/market\/(account-ratio|open-interest|kline)$/.test(u.pathname) : u.hostname === 'eapi.binance.com' ? /^\/eapi\/v1\/(exchangeInfo|openInterest|mark|index)$/.test(u.pathname) : u.hostname === 'fapi.binance.com' ? /^\/(futures\/data\/(topLongShortPositionRatio|topLongShortAccountRatio|globalLongShortAccountRatio|takerlongshortRatio|openInterestHist)|fapi\/v1\/(premiumIndex|klines))$/.test(u.pathname) : u.hostname === 'api.binance.com' ? u.pathname === '/api/v3/klines' : /^\/api\/v[45]\//.test(u.pathname);
+        const okPath = u.hostname === 'api.coingecko.com' ? /^\/api\/v3\/(coins\/markets|global)$/.test(u.pathname) : u.hostname === 'www.deribit.com' ? /^\/api\/v2\/public\/(get_book_summary_by_currency|get_volatility_index_data)$/.test(u.pathname) : u.hostname === 'api.bybit.com' ? (u.pathname === '/v5/market/tickers' && ['option', 'linear'].includes(u.searchParams.get('category'))) || /^\/v5\/market\/(account-ratio|open-interest|kline)$/.test(u.pathname) : u.hostname === 'eapi.binance.com' ? /^\/eapi\/v1\/(exchangeInfo|openInterest|mark|index)$/.test(u.pathname) : u.hostname === 'fapi.binance.com' ? /^\/(futures\/data\/(topLongShortPositionRatio|topLongShortAccountRatio|globalLongShortAccountRatio|takerlongshortRatio|openInterestHist)|fapi\/v1\/(premiumIndex|klines))$/.test(u.pathname) : u.hostname === 'api.binance.com' ? u.pathname === '/api/v3/klines' : u.hostname === 'www.okx.com' ? /^\/api\/v5\/(market\/(index-tickers|tickers|ticker|candles|history-candles)|public\/[a-z-]+|rubik\/stat\/[a-z/-]+)$/.test(u.pathname) : /^\/api\/v4\/futures\/usdt\/(contract_stats|contracts(\/[A-Z0-9_]+)?|candlesticks|tickers)$/.test(u.pathname);
         if (u.protocol !== 'https:' || !okHost.includes(u.hostname) || !okPath) return json(h, { error: 'bad', msg: 'Adresse nicht erlaubt' }, 400);
         // fremde Quellen höchstens 8 s abwarten – sonst hängt die App bis zu ihrem eigenen Zeitlimit
         let r, t; try { r = await fetch(u.toString(), { headers: { 'Accept': 'application/json', 'User-Agent': 'wellen-desk' }, cf: { cacheTtl: 30 }, signal: AbortSignal.timeout(8000) }); t = await r.text(); }

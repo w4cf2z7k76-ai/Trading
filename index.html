@@ -2238,7 +2238,7 @@ async function calTry(U,n,f){const ctl=new AbortController(),to=setTimeout(()=>c
 const CALSRC2=[['allorigins2',u=>'https://api.allorigins.win/get?url='+encodeURIComponent(u)]];
 async function calFetch(){const FF='https://nfs.faireconomy.media/ff_calendar_thisweek.json';CAL.log=[];
  try{const ctl=new AbortController(),to=setTimeout(()=>ctl.abort(),10000);const r=await fetch('./calendar.json?t='+Date.now(),{cache:'no-store',signal:ctl.signal});clearTimeout(to);
-  if(r.ok){const j=await r.json();if(j&&Array.isArray(j.events)&&j.events.length){CAL.src='GitHub·'+(j.source||'');CAL.upd=Date.parse(j.updated)||0;return j.events}}CAL.log.push('GitHub-Datei: '+(r.ok?'leer':'fehlt (HTTP '+r.status+')'))}catch(e){CAL.log.push('GitHub-Datei: fehlt')}
+  if(r.ok){const j=await r.json();if(j&&Array.isArray(j.events)&&j.events.length){CAL.src='GitHub·'+calSan(j.source||'');CAL.upd=Date.parse(j.updated)||0;return j.events}}CAL.log.push('GitHub-Datei: '+(r.ok?'leer':'fehlt (HTTP '+r.status+')'))}catch(e){CAL.log.push('GitHub-Datei: fehlt')}
  const d0=new Date();d0.setHours(0,0,0,0);const from=new Date(d0.getTime()-2*864e5).toISOString(),to=new Date(d0.getTime()+8*864e5).toISOString();
  const ISO={US:'USD',EU:'EUR',DE:'EUR',GB:'GBP',JP:'JPY',CN:'CNY',CA:'CAD',AU:'AUD',CH:'CHF'};
  const srcs=[];[...CALSRC,...CALSRC2].forEach(([n,f])=>{srcs.push(['FF·'+n,FF,n,f])});
@@ -2251,9 +2251,11 @@ async function calFetch(){const FF='https://nfs.faireconomy.media/ff_calendar_th
  if(pref){const p=srcs.find(x=>x[0]===pref);if(p){try{const [nm,j]=await one(p);CAL.src=nm;return j}catch(_){}}}
  try{const [nm,j]=await Promise.any(srcs.filter(x=>x[0]!==pref).map(one));store('wdesk_calsrc',nm);CAL.src=nm;return j}catch(_){}
  throw new Error('alle Quellen fehlgeschlagen')}
-async function calLoad(force){const c=store('wdesk_cal');if(!force&&c&&Date.now()-c.ts<36e5){CAL.ev=c.ev;CAL.ts=c.ts;return}
+const calSan=v=>String(v==null?'':v).replace(/[<>&"'`]/g,'').slice(0,140);
+const calClean=L=>(L||[]).map(e=>({...e,title:calSan(e.title),cc:calSan(e.cc).slice(0,6),fc:calSan(e.fc),pv:calSan(e.pv),ac:calSan(e.ac)}));
+async function calLoad(force){const c=store('wdesk_cal');if(!force&&c&&Date.now()-c.ts<36e5){CAL.ev=calClean(c.ev);CAL.ts=c.ts;return}
  if(CAL.busy)return;if(!force&&CAL.errT&&Date.now()-CAL.errT<5*6e4)return;CAL.busy=true;try{const j=await calFetch();
-  CAL.ev=j.map(e=>({t:Date.parse(e.date),title:e.title||'',cc:e.country||'',s:calStar(e.impact),hol:e.impact==='Holiday',fc:e.forecast||'',pv:e.previous||'',ac:e.actual||''})).filter(e=>isFinite(e.t)).sort((a,b)=>a.t-b.t);
+  CAL.ev=calClean(j.map(e=>({t:Date.parse(e.date),title:e.title||'',cc:e.country||'',s:calStar(e.impact),hol:e.impact==='Holiday',fc:e.forecast||'',pv:e.previous||'',ac:e.actual||''})).filter(e=>isFinite(e.t)).sort((a,b)=>a.t-b.t));
   CAL.ts=Date.now();CAL.err=false;try{store('wdesk_cal',{ev:CAL.ev,ts:CAL.ts})}catch(_){}}
  catch(e){CAL.err=true;CAL.errT=Date.now();if(c){CAL.ev=c.ev;CAL.ts=c.ts}}finally{CAL.busy=false}}
 const calIn=ms=>{const m=Math.round(ms/6e4);return m<60?m+' Min.':m<1440?Math.floor(m/60)+' Std. '+(m%60?m%60+' Min.':''):Math.round(m/1440)+' Tg.'};
