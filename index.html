@@ -3188,7 +3188,7 @@ async function puCatchUp(){if(!PU.on||!lvTokOK()||SY.ro)return;try{const r=await
   AL.slice().forEach(a=>{if(sent['al:'+a.id]){inbAdd('alarm',`🔔 ${a.label} hat ${fmt(a.p)} erreicht`,(a.note?a.note+' · ':'')+'per Push gemeldet');AL.splice(AL.indexOf(a),1);ch=true}});if(ch)alSave();
   LA.forEach(e=>[['cur'],['skc']].forEach(([f])=>{const c=e[f];if(!c||c.none)return;if(!c.dead&&sent[`la:${e.id}:${f}:inv:${c.inv}`]){c.dead=true;e.lastT=null;ch=true}if(!c.hit&&sent[`la:${e.id}:${f}:tgt:${c.tgt}`]){c.hit=true;ch=true}}));
   if(ch){laSave();req()}}catch(_){}}
-async function puAlive(on){if(!(PU.on||svAct())||!lvTokOK())return;try{await (on?lvApi:lvApi0)('/push/alive',{dev:DEVID,on})}catch(_){}}/* beim Wegschalten kappt das iPhone die Verbindung oft → kein Eintrag im Fehler-Protokoll */
+async function puAlive(on){if(!(PU.on||svAct())||!lvTokOK())return;try{await lvApi0('/push/alive',{dev:DEVID,on})}catch(e){if(!on)return;/* nach dem Entsperren ist das Netz oft noch nicht da → einmal nach 4 s nachfassen, erst dann ins Protokoll */await new Promise(r=>setTimeout(r,4000));if(document.hidden)return;try{await lvApi('/push/alive',{dev:DEVID,on})}catch(_){}}}/* beim Wegschalten kappt das iPhone die Verbindung oft → kein Eintrag im Fehler-Protokoll */
 setInterval(()=>{if(!document.hidden){puAlive(true);if(PU.on)puSched()}},3*6e4);
 document.addEventListener('visibilitychange',()=>{if(document.hidden){puSync();puAlive(false)}else{puAlive(true);puCatchUp()}});
 setTimeout(()=>{puAlive(true);if(PU.on){puCatchUp().then(puSched)}},3000);
