@@ -12,7 +12,7 @@
 //   ANTHROPIC_API_KEY  (Secret)  für die Claude-Analyse in der App (console.anthropic.com)
 //   ALLOWED_ORIGIN     (Text)    https://w4cf2z7k76-ai.github.io
 
-const VERSION = '4.36';
+const VERSION = '4.37';
 const LTF = { '15m': '5m', '1h': '15m', '4h': '1h', '1D': '4h' }; // feiner Einstieg: kleinere Zeiteinheit
 const HOSTS = { demo: 'https://api-demo.bybit.com', live: 'https://api.bybit.com' };
 const RECV = '10000';
@@ -1523,7 +1523,13 @@ async function bxRun(env, opt = {}) {
 
 // ================= ⚖️ Optionen + Positionierung: stündliche Schnappschüsse, Max-Pain-Bot, Schatten-Filter =================
 const OPMON = { JAN: 0, FEB: 1, MAR: 2, APR: 3, MAY: 4, JUN: 5, JUL: 6, AUG: 7, SEP: 8, OCT: 9, NOV: 10, DEC: 11 };
-async function oJ(u) { const r = await fetch(u, { headers: { 'Accept': 'application/json', 'User-Agent': 'wellen-desk' } }); if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }
+// Deribit, Bybit und Binance-Futures sperren US-Standorte von Cloudflare → diese Abrufe laufen über den Baustein in Westeuropa (dort, wo du bist)
+const OEU = /^https:\/\/(www\.deribit\.com|api\.bybit\.com|api\.bytick\.com|fapi\.binance\.com)\//;
+async function oJ(u) {
+  const init = { headers: { 'Accept': 'application/json', 'User-Agent': 'wellen-desk' } };
+  if (OEU.test(u) && KENV && KENV.BYEU) { const x = await bxFetch(KENV, u, init); if (!(x.status >= 200 && x.status < 300)) throw new Error('HTTP ' + x.status); return JSON.parse(x.txt); }
+  const r = await fetch(u, init); if (!r.ok) throw new Error('HTTP ' + r.status); return r.json();
+}
 // offene Optionen von Deribit, Bybit und OKX (Binance braucht je Verfall eine Abfrage – im Server ausgelassen)
 async function oLoad(cur, now) {
   const L = [], src = {}, err = {}; let dvol = null, spot = 0; const fail = n => e => { err[n] = e && e.message || 'Fehler'; return null; };
@@ -1771,7 +1777,7 @@ export class BybitEU {
   async fetch(req) {
     try {
       const { url, init } = await req.json();
-      if (!/^https:\/\/(api(-demo)?\.bybit\.com|data-api\.binance\.vision|api\.binance\.com|www\.okx\.com)\//.test(url)) return Response.json({ ok: false, error: 'url' });
+      if (!/^https:\/\/(api(-demo)?\.bybit\.com|api\.bytick\.com|data-api\.binance\.vision|api\.binance\.com|fapi\.binance\.com|www\.okx\.com|www\.deribit\.com)\//.test(url)) return Response.json({ ok: false, error: 'url' });
       const r = await fetch(url, init); const txt = await r.text();
       if (!this.colo) { try { const t = await (await fetch('https://www.cloudflare.com/cdn-cgi/trace')).text(); this.colo = (t.match(/colo=(\w+)/) || [])[1] || 'eu'; } catch (_) { this.colo = 'eu'; } }
       return Response.json({ ok: true, status: r.status, txt, colo: this.colo });

@@ -4537,7 +4537,10 @@ async function optBybit(cur,now){const j=await optGet(`https://api.bybit.com/v5/
   L.push({exp,k:+m[5],c:m[6]==='C',oi:+r.openInterest||0,vol:+r.volume24h||0,iv:(+r.markIv||0)*100,u:+r.underlyingPrice||+r.indexPrice||0})}
  return{L,src:'Bybit'}}
 // Binance (Europäische Optionen): Verfallstage aus exchangeInfo, offener Bestand je Verfall, IV aus mark
-async function optBinance(cur,now){const B='https://eapi.binance.com/eapi/v1/',info=await optGet(B+'exchangeInfo'),S0=((info&&info.optionSymbols)||[]).filter(x=>x.underlying===cur+'USDT'&&+x.expiryDate>now);if(!S0.length)throw new Error('Binance: keine Daten');
+/* Binance-Optionen sind in Deutschland gesperrt (HTTP 403/451) → 24 Std. nicht mehr fragen, kein Eintrag im Fehler-Protokoll (Sperre wird nicht umgangen) */
+let OPBN=+(store('wdesk_opbn')||0);
+async function optGetBN(u){try{return await getJ0(u)}catch(e){try{return await pxJ0(u)}catch(e2){if(/\b(403|451)\b/.test(e2&&e2.message||'')){OPBN=Date.now()+864e5;store('wdesk_opbn',OPBN);throw new Error('Binance-Optionen in deiner Region gesperrt')}erNet(u,e2);throw e2}}}
+async function optBinance(cur,now){if(Date.now()<OPBN)throw new Error('Binance-Optionen in deiner Region gesperrt');const B='https://eapi.binance.com/eapi/v1/',info=await optGetBN(B+'exchangeInfo'),S0=((info&&info.optionSymbols)||[]).filter(x=>x.underlying===cur+'USDT'&&+x.expiryDate>now);if(!S0.length)throw new Error('Binance: keine Daten');
  const U={};S0.forEach(x=>U[x.symbol]=+x.unit||1);const exps=[...new Set(S0.map(x=>x.symbol.split('-')[1]))];
  const [mk,ix,...OI]=await Promise.all([optGet(B+'mark').catch(()=>[]),optGet(B+'index?underlying='+cur+'USDT').catch(()=>null),...exps.map(e=>optGet(`${B}openInterest?underlyingAsset=${cur}&expiration=${e}`).catch(()=>[]))]);
  const IV={};(Array.isArray(mk)?mk:[]).forEach(x=>IV[x.symbol]=(+x.markIV||0)*100);const u=ix&&+ix.indexPrice||0,L=[];
