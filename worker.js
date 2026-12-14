@@ -12,7 +12,7 @@
 //   ANTHROPIC_API_KEY  (Secret)  für die Claude-Analyse in der App (console.anthropic.com)
 //   ALLOWED_ORIGIN     (Text)    https://w4cf2z7k76-ai.github.io
 
-const VERSION = '4.37';
+const VERSION = '4.38';
 const LTF = { '15m': '5m', '1h': '15m', '4h': '1h', '1D': '4h' }; // feiner Einstieg: kleinere Zeiteinheit
 const HOSTS = { demo: 'https://api-demo.bybit.com', live: 'https://api.bybit.com' };
 const RECV = '10000';
@@ -1121,6 +1121,16 @@ async function bxCancelSafe(env, cat, p) {
     throw new Error('Bybit hat das Stornieren abgelehnt: ' + (e.message || e) + ' – Order ist noch offen, bitte nochmal versuchen');
   }
 }
+// Ändern einer wartenden Order: schlägt es fehl, bei Bybit nachsehen, ob sie inzwischen ausgeführt oder weg ist (klare Meldung statt Bybit-Code)
+async function bxAmendSafe(env, cat, p, body) {
+  try { return await bxCall(env, 'POST', '/v5/order/amend', body); }
+  catch (e) {
+    const o = await bxOrderStatus(env, cat, p.code, 'wh' + p.id), st = (o && o.orderStatus) || '';
+    if (/Filled/.test(st)) throw new Error('Die Order wurde gerade bei Bybit ausgeführt – sie erscheint gleich als offene Position (dann dort Stop/Ziele ändern)');
+    if (!o || /Cancel|Reject|Deactivat/.test(st)) throw new Error('Die Order ist bei Bybit nicht mehr offen (ausgeführt, storniert oder abgelaufen) – die Liste wird gleich aktualisiert');
+    throw e;
+  }
+}
 async function bxOrderStatus(env, cat, code, link) {
   for (const path of ['/v5/order/realtime', '/v5/order/history']) {
     try { const r = await bxCall(env, 'GET', path, { category: cat, symbol: code, orderLinkId: link }); const o = (r.list || [])[0]; if (o) return o; } catch (_) {}
@@ -1309,7 +1319,7 @@ async function bxHand(env, b, opt = {}) {
         try { await bxCancelSafe(env, cat, p); } catch (e) { res.warn = ['Alte Limit-Order konnte nicht storniert werden – bitte bei Bybit prüfen']; }
         p.id = nid; p.oid = r2.orderId; p.type = 'market';
         if (cat === 'spot') { const log = m => res.warn = [...(res.warn || []), m]; await bxSpotRun(env, bx, p, now, ev, log); }
-      } else { await bxCall(env, 'POST', '/v5/order/amend', body); }
+      } else { await bxAmendSafe(env, cat, p, body); }
       if (!p.filled) p.entry = px;
       if (b.cross && cat === 'linear') { try { const pl2 = await bxCall(env, 'GET', '/v5/position/list', { category: 'linear', symbol: p.code }); const x = (pl2.list || []).find(y => bxNum(y.size, 0) > 0); if (x) { p.entry = bxNum(x.avgPrice, px); p.filled = true; p.t0 = now; res.warn = [...(res.warn || []), ...(await bxPlaceTPs(env, p, bxNum(x.size, p.qty0b)))]; } } catch (_) {} }
       ev.push(p.filled ? { title: `🟠 Bybit Demo: ${p.label} ${p.dir > 0 ? 'Long' : 'Short'} ausgeführt`, body: `@ ${deNum(p.entry)} · Stop ${deNum(p.sl)}`, sym: p.sym } : { title: `🟠 Bybit Demo: Order ${p.label} geändert`, body: (amended ? 'neuer Preis ' : 'Market statt ') + deNum(px), sym: p.sym });
@@ -1342,7 +1352,7 @@ async function bxHand(env, b, opt = {}) {
       else if (op === 'tp') { if (!p.filled) throw new Error('Noch nicht gekauft'); await bxCancelTPs(env, p); p.tps = (b.tps || []).filter(t => isFinite(+t.p) && +t.pct > 0).slice(0, 3).map(t => ({ p: +t.p, pct: +t.pct })); const f = await bxSpotFills(env, p); const rem = bxFloor(Math.max(0, p.qtyNet - f.sq), p.step); p.hits = 0; p.tqBase = -f.tq; res.warn = await bxPlaceTPs(env, p, rem); }
       else throw new Error('Unbekannte Aktion');
     } else if (!p.filled && (op === 'sl' || op === 'tp')) { // wartende Futures-Order: Stop direkt an der Order ändern, Ziele gelten nach Ausführung
-      if (op === 'sl') { const tick = p.tick || (await bxInstr(env, p.code)).tick, want = bxRnd(+b.price, tick, -p.dir); if (!(want > 0)) throw new Error('Preis fehlt'); await bxCall(env, 'POST', '/v5/order/amend', { category: 'linear', symbol: p.code, orderId: p.oid, stopLoss: bxS(want, tick) }); p.sl = want; ev.push({ title: `🟠 Bybit Demo: Stop ${p.label} geändert`, body: 'Order wartet · Stop ' + deNum(want), sym: p.sym }); }
+      if (op === 'sl') { const tick = p.tick || (await bxInstr(env, p.code)).tick, want = bxRnd(+b.price, tick, -p.dir); if (!(want > 0)) throw new Error('Preis fehlt'); await bxAmendSafe(env, 'linear', p, { category: 'linear', symbol: p.code, orderId: p.oid, stopLoss: bxS(want, tick) }); p.sl = want; ev.push({ title: `🟠 Bybit Demo: Stop ${p.label} geändert`, body: 'Order wartet · Stop ' + deNum(want), sym: p.sym }); }
       else { p.tps = (b.tps || []).filter(t => isFinite(+t.p) && +t.pct > 0).slice(0, 3).map(t => ({ p: +t.p, pct: +t.pct })); ev.push({ title: `🟠 Bybit Demo: Ziele ${p.label} geändert`, body: 'gelten nach Ausführung: ' + p.tps.map(t => deNum(t.p)).join(' / '), sym: p.sym }); }
     } else {
       const pl = await bxCall(env, 'GET', '/v5/position/list', { category: 'linear', symbol: p.code }); const x = (pl.list || []).find(y => bxNum(y.size, 0) > 0);
@@ -1530,13 +1540,26 @@ async function oJ(u) {
   if (OEU.test(u) && KENV && KENV.BYEU) { const x = await bxFetch(KENV, u, init); if (!(x.status >= 200 && x.status < 300)) throw new Error('HTTP ' + x.status); return JSON.parse(x.txt); }
   const r = await fetch(u, init); if (!r.ok) throw new Error('HTTP ' + r.status); return r.json();
 }
+// Deribit lehnt Rechenzentren oft ab (403) → einmal nach 3 s nachfassen; sonst die letzten guten Daten (max. 6 Std.) nehmen
+async function oDeribit(cur, now) {
+  const url = `https://www.deribit.com/api/v2/public/get_book_summary_by_currency?currency=${cur}&kind=option`, KV = KENV && KENV.WDESK, ck = 'odrb:' + cur;
+  let j = null, e0 = null;
+  for (let i = 0; i < 2 && !j; i++) { try { j = await oJ(url); } catch (e) { e0 = e; if (i === 0 && /HTTP (403|429|5\d\d)/.test(e.message || '')) await new Promise(r => setTimeout(r, 3000)); else break; } }
+  if (j) {
+    const list = []; (j.result || []).forEach(r => { const m = /^([A-Z]+)-(\d{1,2})([A-Z]{3})(\d{2})-([\d.]+)-([CP])$/.exec(r.instrument_name || ''); if (m && OPMON[m[3]] != null && +r.open_interest > 0) list.push([Date.UTC(2000 + +m[4], OPMON[m[3]], +m[2], 8), +m[5], m[6] === 'C', +r.open_interest, +r.underlying_price || 0]); });
+    if (KV && list.length) { try { await KV.put(ck, JSON.stringify({ t: now, list })); } catch (_) {} }
+    return { list, t: now, old: false };
+  }
+  if (KV) { try { const c = await KV.get(ck, 'json'); if (c && c.list && c.list.length && now - c.t <= 6 * 36e5) return { list: c.list, t: c.t, old: true }; } catch (_) {} }
+  throw e0 || new Error('keine Daten');
+}
 // offene Optionen von Deribit, Bybit und OKX (Binance braucht je Verfall eine Abfrage – im Server ausgelassen)
 async function oLoad(cur, now) {
-  const L = [], src = {}, err = {}; let dvol = null, spot = 0; const fail = n => e => { err[n] = e && e.message || 'Fehler'; return null; };
+  const L = [], src = {}, err = {}, old = {}; let dvol = null, spot = 0; const fail = n => e => { err[n] = e && e.message || 'Fehler'; return null; };
   const byJ = async p => { try { return await oJ('https://api.bybit.com' + p); } catch (e) { return oJ('https://api.bytick.com' + p); } };
   const add = (n, exp, k, c, oi, u) => { if (!(exp > now) || !(oi > 0)) return; L.push({ exp, k, c, oi }); src[n] = (src[n] || 0) + oi; if (u > 0 && !spot) spot = u; };
   await Promise.all([
-    oJ(`https://www.deribit.com/api/v2/public/get_book_summary_by_currency?currency=${cur}&kind=option`).then(j => (j.result || []).forEach(r => { const m = /^([A-Z]+)-(\d{1,2})([A-Z]{3})(\d{2})-([\d.]+)-([CP])$/.exec(r.instrument_name || ''); if (m && OPMON[m[3]] != null) add('Deribit', Date.UTC(2000 + +m[4], OPMON[m[3]], +m[2], 8), +m[5], m[6] === 'C', +r.open_interest || 0, +r.underlying_price || 0); })).catch(fail('Deribit')),
+    oDeribit(cur, now).then(D => { if (D.old) old.Deribit = D.t; D.list.forEach(r => add('Deribit', r[0], r[1], r[2], r[3], r[4])); }).catch(fail('Deribit')),
     oJ(`https://www.deribit.com/api/v2/public/get_volatility_index_data?currency=${cur}&start_timestamp=${now - 864e5}&end_timestamp=${now}&resolution=3600`).then(j => { const d = (j.result && j.result.data) || []; if (d.length) dvol = +d[d.length - 1][4]; }).catch(() => null),
     byJ(`/v5/market/tickers?category=option&baseCoin=${cur}`).then(j => ((j.result && j.result.list) || []).forEach(r => { const m = /^([A-Z]+)-(\d{1,2})([A-Z]{3})(\d{2})-([\d.]+)-([CP])(?:-[A-Z]+)?$/.exec(r.symbol || ''); if (m && OPMON[m[3]] != null) add('Bybit', Date.UTC(2000 + +m[4], OPMON[m[3]], +m[2], 8), +m[5], m[6] === 'C', +r.openInterest || 0, +r.underlyingPrice || 0); })).catch(fail('Bybit')),
     oJ(`https://www.okx.com/api/v5/public/open-interest?instType=OPTION&instFamily=${cur}-USD`).then(j => (j.data || []).forEach(x => { const m = /^([A-Z]+)-USD-(\d{2})(\d{2})(\d{2})-([\d.]+)-([CP])$/.exec(x.instId || ''); if (m) add('OKX', Date.UTC(2000 + +m[2], +m[3] - 1, +m[4], 8), +m[5], m[6] === 'C', +x.oiCcy || 0, 0); })).catch(fail('OKX'))
@@ -1544,7 +1567,7 @@ async function oLoad(cur, now) {
   // Kurs notfalls aus den normalen Kursquellen (wenn keine Options-Börse ihn mitliefert)
   if (!spot) { try { const k = await klines(cur + 'USDT', '1m', 2, 'bybit'); if (!k.err) spot = k.bars[k.bars.length - 1].c; } catch (_) {} }
   ['Deribit', 'Bybit', 'OKX'].forEach(n => { if (!src[n] && !err[n]) err[n] = 'keine Daten'; });
-  return { L, src, dvol, spot, err };
+  return { L, src, dvol, spot, err, old };
 }
 function oMaxPain(A) { const ks = [...new Set(A.map(x => x.k))].sort((a, b) => a - b); let best = null, bv = Infinity; for (const X of ks) { let v = 0; for (const o of A) v += o.oi * (o.c ? Math.max(0, X - o.k) : Math.max(0, o.k - X)); if (v < bv) { bv = v; best = X; } } return best; }
 function oWalls(A, px) { const K = {}; A.forEach(o => { const z = K[o.k] || (K[o.k] = { k: o.k, c: 0, p: 0 }); o.c ? z.c += o.oi : z.p += o.oi; }); const V = Object.values(K); const cw = V.filter(x => x.k >= px).reduce((b, x) => !b || x.c > b.c ? x : b, null), pw = V.filter(x => x.k <= px).reduce((b, x) => !b || x.p > b.p ? x : b, null); return { cw: cw ? cw.k : null, pw: pw ? pw.k : null }; }
@@ -1560,10 +1583,10 @@ async function optRun(env) {
   const KV = env.WDESK; if (!KV) return; const now = Date.now(), T = (await KV.get('osnapT', 'json')) || {};
   const cur = ['BTC', 'ETH'].find(c => !T[c] || now - T[c] >= 3540e3); if (!cur) return;
   T[cur] = now; await KV.put('osnapT', JSON.stringify(T));
-  const { L, src, dvol, spot, err } = await oLoad(cur, now), P = await oPosi(cur + 'USDT');
+  const { L, src, dvol, spot, err, old } = await oLoad(cur, now), P = await oPosi(cur + 'USDT');
   if (!P.ok) err.Positionierung = 'keine Daten';
   for (const [k, v] of Object.entries(err)) elogPush('daten', `${cur} ${k}: ${v}`);
-  const tot = L.reduce((s, o) => s + o.oi, 0); let snap = { t: now, cur, px: spot || null, dvol, P, e: Object.keys(err).length ? err : undefined, by: 'server' };
+  const tot = L.reduce((s, o) => s + o.oi, 0); let snap = { t: now, cur, px: spot || null, dvol, P, e: Object.keys(err).length ? err : undefined, old: Object.keys(old).length ? old : undefined, by: 'server' };
   if (L.length && spot) {
     const E = {}; L.forEach(o => (E[o.exp] = E[o.exp] || []).push(o));
     const ex = Object.keys(E).map(Number).sort((a, b) => a - b).map(t => { const A = E[t], oc = A.filter(o => o.c).reduce((s, o) => s + o.oi, 0), op = A.reduce((s, o) => s + o.oi, 0) - oc; return { t, A, oi: oc + op, pc: oc ? +(op / oc).toFixed(3) : null }; });
@@ -1649,7 +1672,7 @@ async function mpRun(env, bx, cfg, mpc, equity, now, ev, log, bpos) {
     if (now >= w1) { setL(`Fenster vorbei (Verfall ${dt(E0.t)})`); continue; }
     if (s.mpE === E0.t) { setL(`schon gehandelt für Verfall ${dt(E0.t)}`); continue; }
     // nur mit Deribit-Daten (größter Options-Markt) – sonst ist Max Pain ungenau
-    const sn = arr.filter(x => x.big && x.src && x.src.Deribit > 0 && now - x.t < 3 * 36e5 && x.big.t === E0.t).pop();
+    const sn = arr.filter(x => x.big && x.src && x.src.Deribit > 0 && now - x.t < 3 * 36e5 && !(x.old && x.old.Deribit && now - x.old.Deribit > 3 * 36e5) && x.big.t === E0.t).pop();
     if (!sn) { setL('im Fenster · Deribit-Daten fehlen (Server gesperrt) – bitte die App öffnen (Optionen-Reiter)'); continue; }
     const E = sn.big;
     const code = cur + 'USDT'; let px = 0; try { const k = await klines(code, '1m', 2, 'bybit'); if (!k.err) px = k.bars[k.bars.length - 1].c; } catch (_) {}
