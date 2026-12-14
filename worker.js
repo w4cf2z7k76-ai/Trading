@@ -12,7 +12,7 @@
 //   ANTHROPIC_API_KEY  (Secret)  für die Claude-Analyse in der App (console.anthropic.com)
 //   ALLOWED_ORIGIN     (Text)    https://w4cf2z7k76-ai.github.io
 
-const VERSION = '4.35';
+const VERSION = '4.36';
 const LTF = { '15m': '5m', '1h': '15m', '4h': '1h', '1D': '4h' }; // feiner Einstieg: kleinere Zeiteinheit
 const HOSTS = { demo: 'https://api-demo.bybit.com', live: 'https://api.bybit.com' };
 const RECV = '10000';
@@ -1234,7 +1234,7 @@ async function bxHand(env, b, opt = {}) {
     // Wert immer mit dem echten Bybit-Kurs prüfen (nie mit einem Preis vom Handy); bei Limit/Stop zählt der höhere der beiden
     const L = liveLim((await KV.get('bxcfg', 'json')) || {}), px = b.type === 'market' ? mkt : Math.max(mkt, +b.price || 0), val = (+b.qty) * px;
     if (!(val > 0)) throw new Error('Positionswert unklar – Order nicht gesendet');
-    if (b.mode !== 'spot') { const sl = +b.sl, ent = b.type === 'market' ? mkt : (+b.price || mkt), d = +b.dir < 0 ? -1 : 1;
+    { const sl = +b.sl, ent = b.type === 'market' ? mkt : (+b.price || mkt), d = b.mode === 'spot' ? 1 : (+b.dir < 0 ? -1 : 1); // Stop-Pflicht auch für Spot (Stop überwacht der Server)
       if (b.sl == null || b.sl === '' || !(sl > 0)) throw new Error('Live: Stop-Loss ist Pflicht');
       if (d > 0 ? sl >= ent : sl <= ent) throw new Error('Live: Stop-Loss liegt auf der falschen Seite des Einstiegs'); }
     if (val > L.usd * 1.001) throw new Error(`Live-Grenze: max. $${L.usd} Positionswert pro Trade (diese Order: $${val.toFixed(2)})`);
@@ -1336,7 +1336,7 @@ async function bxHand(env, b, opt = {}) {
     } else if (p.mode === 'spot') {
       if (op === 'cancel' && !p.filled) { await bxCancelSafe(env, 'spot', p); bx.pos = bx.pos.filter(q => q !== p); await bxDead(KV, [p.id]); ev.push({ title: `🟠 Bybit Demo: Spot-Kauf ${p.base} storniert`, body: 'von dir', sym: p.sym }); }
       else if (op === 'close' || op === 'part') { if (!p.filled) throw new Error('Kauf ist noch nicht ausgeführt – stornieren'); const f = await bxSpotFills(env, p), rem = Math.max(0, p.qtyNet - f.sq); p.closing = op === 'close' ? 'Von Hand verkauft' : null; await bxSpotSell(env, p, op === 'close' ? rem : rem * Math.min(1, Math.max(.05, +b.pct || .5))); await bxSpotRun(env, bx, p, now, ev, () => {}); }
-      else if (op === 'sl') { p.sl = isFinite(+b.price) ? +b.price : null; }
+      else if (op === 'sl') { const v = +b.price; if (env.__live && !(v > 0)) throw new Error('Live: Stop-Loss ist Pflicht – verschieben ja, entfernen nein'); p.sl = isFinite(v) && v > 0 ? v : null; }
       else if (op === 'be') { if (!p.filled) throw new Error('Noch nicht gekauft'); p.sl = p.entry; }
       else if (op === 'tp' && !p.filled) { p.tps = (b.tps || []).filter(t => isFinite(+t.p) && +t.pct > 0).slice(0, 3).map(t => ({ p: +t.p, pct: +t.pct })); ev.push({ title: `🟠 Bybit Demo: Ziele ${p.label} geändert`, body: 'gelten nach dem Kauf: ' + p.tps.map(t => deNum(t.p)).join(' / '), sym: p.sym }); }
       else if (op === 'tp') { if (!p.filled) throw new Error('Noch nicht gekauft'); await bxCancelTPs(env, p); p.tps = (b.tps || []).filter(t => isFinite(+t.p) && +t.pct > 0).slice(0, 3).map(t => ({ p: +t.p, pct: +t.pct })); const f = await bxSpotFills(env, p); const rem = bxFloor(Math.max(0, p.qtyNet - f.sq), p.step); p.hits = 0; p.tqBase = -f.tq; res.warn = await bxPlaceTPs(env, p, rem); }
