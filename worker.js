@@ -12,7 +12,7 @@
 //   ANTHROPIC_API_KEY  (Secret)  für die Claude-Analyse in der App (console.anthropic.com)
 //   ALLOWED_ORIGIN     (Text)    https://w4cf2z7k76-ai.github.io
 
-const VERSION = '4.39';
+const VERSION = '4.40';
 const LTF = { '15m': '5m', '1h': '15m', '4h': '1h', '1D': '4h' }; // feiner Einstieg: kleinere Zeiteinheit
 const HOSTS = { demo: 'https://api-demo.bybit.com', live: 'https://api.bybit.com' };
 const RECV = '10000';
@@ -1620,13 +1620,13 @@ async function whRun(env) {
   let mids = {}; try { mids = await hl({ type: 'allMids' }); } catch (_) {}
   const cpc = (await KV.get('cpcfg', 'json')) || {}, cpW = new Set(cpc.on ? (cpc.wallets || []).map(w => w.a) : []);
   const fmtP = v => v >= 1000 ? v.toLocaleString('de-DE', { maximumFractionDigits: 1 }) : v.toLocaleString('de-DE', { maximumSignificantDigits: 5 });
-  const keep = {}, msgs = [];
+  const keep = {}, msgs = [], inb = [];
   for (const w of W) {
     let x = null; try { x = await hl({ type: 'clearinghouseState', user: w.a }); } catch (_) { if (st.snap[w.a]) keep[w.a] = st.snap[w.a]; continue; }
     const cur = {}; ((x && x.assetPositions) || []).map(q => q.position).filter(p => p && +p.szi !== 0).forEach(p => { cur[p.coin] = { dir: +p.szi > 0 ? 1 : -1, sz: Math.abs(+p.szi), lev: (p.leverage && +p.leverage.value) || null }; });
     keep[w.a] = cur; const old = st.snap[w.a]; if (!old) continue; // erster Blick: nur merken
     const nm = w.n || (w.a.slice(0, 6) + '…' + w.a.slice(-4)), copy = cpW.has(w.a);
-    const ev = (coin, txt, big) => { if (copy && big) return; const px = +mids[coin] || 0; msgs.push({ title: `🐋 ${nm}: ${coin} ${txt}`, body: (px ? 'Kurs ' + fmtP(px) + ' · ' : '') + 'Gefolgter Trader (Hyperliquid)', sym: '' }); };
+    const ev = (coin, txt, big) => { const px = +mids[coin] || 0; inb.push({ id: (now + inb.length).toString(36) + 'wh', t: now, a: w.a, n: w.n || '', coin, txt, px: px || null }); if (copy && big) return; msgs.push({ title: `🐋 ${nm}: ${coin} ${txt}`, body: (px ? 'Kurs ' + fmtP(px) + ' · ' : '') + 'Gefolgter Trader (Hyperliquid)', sym: '' }); };
     Object.keys(cur).forEach(c => { const n = cur[c], o = old[c];
       if (!o) ev(c, `${n.dir > 0 ? 'Long' : 'Short'} eröffnet${n.lev ? ` (${n.lev}×)` : ''}`, true);
       else if (o.dir !== n.dir) ev(c, `gedreht → ${n.dir > 0 ? 'Long' : 'Short'}`, true);
@@ -1635,6 +1635,7 @@ async function whRun(env) {
     Object.keys(old).forEach(c => { if (!cur[c]) ev(c, `${old[c].dir > 0 ? 'Long' : 'Short'} geschlossen`, true); });
   }
   st.snap = keep; await KV.put('whst', JSON.stringify(st));
+  if (inb.length) { const L = (await KV.get('whinb', 'json')) || []; L.unshift(...inb.reverse()); if (L.length > 60) L.length = 60; await KV.put('whinb', JSON.stringify(L)); }
   for (const m of msgs.slice(0, 8)) { try { await pushAll(env, { kind: 'whale', ...m }); } catch (_) {} }
   if (msgs.length > 8) { try { await pushAll(env, { kind: 'whale', title: `🐋 ${msgs.length - 8} weitere Änderungen`, body: 'Details im Smart-Reiter', sym: '' }); } catch (_) {} }
 }
@@ -1962,6 +1963,10 @@ export default {
       }
 
       // ---- ⚖️ Options-Verlauf + Max-Pain-Bot ----
+      if (url.pathname === '/wh/inb' && req.method === 'GET') { // Meldungen der gefolgten Hyperliquid-Trader (vom Server erkannt)
+        const KV = env.WDESK; if (!KV) return json(h, { error: 'nokv', msg: 'Speicher (KV) fehlt' }, 400);
+        return json(h, { ok: true, list: (await KV.get('whinb', 'json')) || [] });
+      }
       if (url.pathname === '/opt/snap' && req.method === 'GET') {
         const KV = env.WDESK; if (!KV) return json(h, { error: 'nokv', msg: 'Speicher (KV) fehlt' }, 400);
         const cur = url.searchParams.get('cur') === 'ETH' ? 'ETH' : 'BTC', arr = (await KV.get('osnap:' + cur, 'json')) || [], mpc = (await KV.get('mpcfg', 'json')) || {}, bx = (await KV.get('bx', 'json')) || {};

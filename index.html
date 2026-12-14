@@ -2104,7 +2104,7 @@ function laSheet(){const e=laFind();if(!e)return'';return `<div class="card"><h4
 
 /* ---------- Mitteilungen (Posteingang mit rotem Punkt) ---------- */
 const INB=store('wdesk_inbox')||[];
-const INBIC={live:'🔴',trade:'💼',bot:'🤖',setup:'🌊',usdtd:'💵',cal:'📅',alarm:'🔔',div:'📐',report:'📈'};
+const INBIC={whale:'🐋',live:'🔴',trade:'💼',bot:'🤖',setup:'🌊',usdtd:'💵',cal:'📅',alarm:'🔔',div:'📐',report:'📈'};
 const inbN=()=>INB.filter(x=>!x.read).length;
 function inbAdd(kind,title,body,nav){if(nav&&nav.skip)return;try{if(isRp()&&!S.bg)return}catch(_){}
  const n=Object.assign({sym:S.custom?null:S.sym,tf:S.custom?null:S.tf,tab:kind==='bot'?'bots':'chart'},nav||{});
@@ -4844,11 +4844,22 @@ async function smCopyManual(coin,dir){const sym=HLSYM[coin];if(!sym)return;
  toast(`Vorschlag: Stop ${ff(SM.slp)} %, Ziel ${ff(SM.slp*2)} % – bitte prüfen und anpassen`)}
 // gefolgte Wallets prüfen: Eröffnen / Schließen / Drehen / Aufstocken erkennen
 let smPolling=false;
+/* 🐋 Meldungen gefolgter Trader: App und Server erkennen dieselbe Änderung → nur einmal (gleicher Trader, Münze, Aktion innerhalb 5 Min.) */
+function smAlertAdd(x,noInb){const nm=x.n||shortA(x.a);if(SM.alerts.some(y=>y.a===x.a&&y.coin===x.coin&&y.txt===x.txt&&Math.abs(y.t-x.t)<3e5))return false;
+ SM.alerts.unshift({t:x.t,a:x.a,n:nm,coin:x.coin,txt:x.txt,px:x.px||null});SM.alerts.sort((a,b)=>b.t-a.t);SM.alerts=SM.alerts.slice(0,60);
+ if(!noInb){INB.push({id:x.id||(x.t.toString(36)+Math.random().toString(36).slice(2,5)),t:x.t,kind:'whale',title:`🐋 ${nm}: ${x.coin} ${x.txt}`,body:(x.px?'Kurs '+fmt(x.px)+' · ':'')+'Gefolgter Trader (Hyperliquid)'+(x.srv?' · ☁️ Server':''),nav:{tab:'smart',sym:null},read:false});
+  INB.sort((a,b)=>b.t-a.t);if(INB.length>150)INB.length=150;store('wdesk_inbox',INB);inbBadge();if($('#mInbox')&&$('#mInbox').classList.contains('open'))inbRender()}
+ return true}
+let whBusy=false;
+async function whMerge(){if(whBusy||!lvTokOK()||document.hidden)return;whBusy=true;try{const r=await lvApi0('/wh/inb');const t0=+store('wdesk_whinb_t')||0;let mx=t0,n=0;
+ ((r&&r.list)||[]).filter(e=>e&&e.t>t0).sort((a,b)=>a.t-b.t).forEach(e=>{mx=Math.max(mx,e.t);if(smAlertAdd({...e,srv:true}))n++});
+ if(mx>t0)store('wdesk_whinb_t',mx);if(n){smSave();if(S.tab==='smart')renderSmart()}}catch(_){}whBusy=false}
+setInterval(whMerge,60000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)setTimeout(whMerge,2500)});setTimeout(whMerge,4000);
 async function smPoll(silentFirst){if(smPolling||!SM.watch.length||document.hidden)return;smPolling=true;let ch=false,mids=null;
  try{mids=await hl({type:'allMids'})}catch(e){SMV.stat=netErr(e);smPolling=false;if(S.tab==='smart')renderSmart();return}
  for(const w of SM.watch){let st;try{st=await hl({type:'clearinghouseState',user:w.a})}catch(e){continue}
   const now={};smPositions(st).forEach(p=>now[p.coin]={dir:p.dir,sz:p.sz,entry:p.entry,lev:p.lev});const old=SM.snap[w.a];SM.snap[w.a]=now;ch=true;if(!old)continue;
-  const ev=(coin,txt,act)=>{const px=mids&&mids[coin]?+mids[coin]:null;SM.alerts.unshift({t:Date.now(),a:w.a,n:w.n,coin,txt,px});SM.alerts=SM.alerts.slice(0,60);toast(`🐋 ${w.n}: ${coin} ${txt}`);if(SM.auto&&HLSYM[coin]&&px)act(px)};
+  const ev=(coin,txt,act)=>{const px=mids&&mids[coin]?+mids[coin]:null;if(smAlertAdd({t:Date.now(),a:w.a,n:w.n,coin,txt,px}))toast(`🐋 ${w.n||shortA(w.a)}: ${coin} ${txt}`);if(SM.auto&&HLSYM[coin]&&px)act(px)};
   Object.keys(now).forEach(c=>{const n=now[c],o=old[c];
    if(!o)ev(c,`${n.dir>0?'Long':'Short'} eröffnet (${n.lev}×)`,px=>smCopyOpen(w,c,n,px));
    else if(o.dir!==n.dir)ev(c,`gedreht → ${n.dir>0?'Long':'Short'}`,px=>{smCopyClose(w,c,px,'Wallet hat gedreht');smCopyOpen(w,c,n,px)});
@@ -4918,7 +4929,7 @@ function renderSmart(){const el=$('#smOut');if(!el)return;const dt=t=>{const d=n
  <div class="row">Eigener Stop <span class="chips" id="smSl" style="margin:0">${[2,3,5,8].map(v=>`<button data-s="${v}" class="${v===SM.slp?'on':''}">${v} %</button>`).join('')}</span></div>
  <div class="warn" style="font-size:11px">Kopiert nur ins Spielgeld-Konto der App (APP-DEMO) – nicht auf Bybit. Für Bybit Demo: Karte „🐋 Auf Bybit Demo kopieren“.</div><div class="mut" style="font-size:11px">Nur BTC, ETH, SOL, XRP, BNB, DOGE. Prüfung jede Minute, solange die App offen ist – du kommst also immer etwas später rein als das Original. Hebel max. 20×. Der eigene Stop schützt dich, falls die Wallet ihren Verlust laufen lässt.</div></div>`;
  h+=cpHtml();
- if(SM.alerts.length){h+=`<div class="card"><h4><span>🔔 Meldungen</span><button id="smClr">Leeren</button></h4><table>`;SM.alerts.slice(0,15).forEach(x=>h+=`<tr><td>${dt(x.t)} <b>${x.n}</b><br><span class="mut">${x.coin} ${x.txt}</span></td><td>${x.px?fmt(x.px):''}</td></tr>`);h+='</table></div>'}
+ if(SM.alerts.length){h+=`<div class="card"><h4><span>🔔 Meldungen</span><button id="smClr">Leeren</button></h4><table>`;SM.alerts.slice(0,15).forEach(x=>h+=`<tr><td>${dt(x.t)} <b>${x.n||shortA(x.a)}</b><br><span class="mut">${x.coin} ${x.txt}</span></td><td>${x.px?fmt(x.px):''}</td></tr>`);h+='</table></div>'}
  const srt={score:(a,b)=>smScore(b)-smScore(a),act:(a,b)=>smAct(b)-smAct(a)||((b.w.day&&b.w.day.vlm)||0)-((a.w.day&&a.w.day.vlm)||0),month:(a,b)=>b.w.month.roi-a.w.month.roi,week:(a,b)=>b.w.week.pnl-a.w.week.pnl,size:(a,b)=>b.av-a.av}[SM.sort]||((a,b)=>smScore(b)-smScore(a));
  h+=`<div class="card"><h4><span>🏆 Top-Trader Hyperliquid</span><button id="smLoad" ${SMV.busy?'disabled':''}>${SM.top.length?'Neu laden':'Laden'}</button></h4>`;
  if(SM.top.length){h+=`<div class="mut" style="font-size:11px">Stand ${dt(SM.topT)} · nur Konten ab $25k, im Monat und insgesamt im Plus, mit echtem Handelsvolumen</div>
