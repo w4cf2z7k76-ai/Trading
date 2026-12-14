@@ -2515,7 +2515,7 @@ const isLvT=()=>LIVE.mode==='blive'&&!!LIVE.trade&&LVU;const BYm=()=>LIVE.mode==
 const BXLIVE_OPS=['/bx/state','/bx/hand','/bx/hist','/bx/eqh','/bx/daylim','/bx/lim','/bx/mmode'];
 let KVFULL=0;const kvFull=()=>Date.now()<KVFULL;
 async function lvApi(path,body,ms){if(kvFull()&&body&&/^\/(sync|push\/alive|opt\/push|elog)$/.test(path)){const e=new Error('Server-Speicher voll – 15 Min. pausiert');e.code='kvfull';throw e}try{return await lvApi0(path,body,ms)}catch(e){if(/limit exceeded/i.test(e.message))KVFULL=Date.now()+15*60e3;elogApp(/^\/px/.test(path)?'daten':'verbindung',`Server ${String(path).split('?')[0]}: ${e.name==='AbortError'?'Zeitüberschreitung':e.message}`);throw e}}
-async function lvApi0(path,body,ms){const t=performance.now();try{return await lvApi00(path,body,ms)}finally{pfNet('Server '+String(path).split('?')[0],performance.now()-t)}}
+async function lvApi0(path,body,ms){const t=performance.now();try{return await lvApi00(path,body,ms)}finally{const d=performance.now()-t;if(d<(ms||15000)+3000)pfNet('Server '+String(path).split('?')[0],d)}}/* länger als das eigene Zeitlimit = iPhone hat die App angehalten, keine echte Wartezeit */
 async function lvApi00(path,body,ms){if(!LIVE.url)throw new Error('Keine Server-Adresse eingetragen');
  if(isLvT()&&body&&BXLIVE_OPS.includes(path)){body={...body,acc:'live'};if(path==='/bx/hand'){if(!LIVE.pk)throw new Error('Für Live-Handel zuerst Face ID einrichten');if(!(await faceCheck()))throw new Error('Face ID abgebrochen – nichts gesendet')}}const ctl=new AbortController(),to=setTimeout(()=>ctl.abort(),ms||15000);let r;
  try{r=await fetch(LIVE.url.replace(/\/+$/,'')+path,{method:body?'POST':'GET',headers:{'Content-Type':'application/json',...(LVT&&path!=='/login'?{Authorization:'Bearer '+LVT.tok}:{})},body:body?JSON.stringify(body):undefined,signal:ctl.signal})}
@@ -3188,7 +3188,7 @@ async function puCatchUp(){if(!PU.on||!lvTokOK()||SY.ro)return;try{const r=await
   AL.slice().forEach(a=>{if(sent['al:'+a.id]){inbAdd('alarm',`🔔 ${a.label} hat ${fmt(a.p)} erreicht`,(a.note?a.note+' · ':'')+'per Push gemeldet');AL.splice(AL.indexOf(a),1);ch=true}});if(ch)alSave();
   LA.forEach(e=>[['cur'],['skc']].forEach(([f])=>{const c=e[f];if(!c||c.none)return;if(!c.dead&&sent[`la:${e.id}:${f}:inv:${c.inv}`]){c.dead=true;e.lastT=null;ch=true}if(!c.hit&&sent[`la:${e.id}:${f}:tgt:${c.tgt}`]){c.hit=true;ch=true}}));
   if(ch){laSave();req()}}catch(_){}}
-async function puAlive(on){if(!(PU.on||svAct())||!lvTokOK())return;try{await lvApi('/push/alive',{dev:DEVID,on})}catch(_){}}
+async function puAlive(on){if(!(PU.on||svAct())||!lvTokOK())return;try{await (on?lvApi:lvApi0)('/push/alive',{dev:DEVID,on})}catch(_){}}/* beim Wegschalten kappt das iPhone die Verbindung oft → kein Eintrag im Fehler-Protokoll */
 setInterval(()=>{if(!document.hidden){puAlive(true);if(PU.on)puSched()}},3*6e4);
 document.addEventListener('visibilitychange',()=>{if(document.hidden){puSync();puAlive(false)}else{puAlive(true);puCatchUp()}});
 setTimeout(()=>{puAlive(true);if(PU.on){puCatchUp().then(puSched)}},3000);
@@ -3245,7 +3245,7 @@ setTimeout(()=>{updMode();lvRefresh(true)},1500);
 /* ---------- Menü oben rechts ---------- */
 /* ⏱ Leistungs-Messung auf dem echten Handy: Hänger > 0,2 s (mit letzter Aktion), langsame Abrufe > 3 s, Startzeit */
 const PF=Object.assign({h:[],n:[],st:[]},store('wdesk_perf')||{});if(!PF.v2){PF.n=[];PF.v2=1}/* alte Abruf-Zeiten enthielten Schlafzeiten des Handys */
-let pfHidT=-1;document.addEventListener('visibilitychange',()=>{if(document.hidden)pfHidT=performance.now()});let pfAct={a:'Start der App',t:performance.now()},pfSaveT=0;
+let pfHidT=-1;document.addEventListener('visibilitychange',()=>{if(document.hidden)pfHidT=performance.now()});['blur','pagehide','freeze'].forEach(k=>(k==='freeze'?document:window).addEventListener(k,()=>{pfHidT=performance.now()}));let pfAct={a:'Start der App',t:performance.now()},pfSaveT=0;
 const pfSave=()=>{if(pfSaveT)return;pfSaveT=setTimeout(()=>{pfSaveT=0;PF.h=PF.h.slice(-150);PF.n=PF.n.slice(-150);PF.st=PF.st.slice(-20);store('wdesk_perf',PF)},2000)};
 function pfNet(u,ms){if(ms<3000||document.hidden||pfHidT>=performance.now()-ms)return;/* App war zwischendurch im Hintergrund → keine echte Wartezeit */let h=String(u);try{if(/^https?:/.test(h)){const U=new URL(h);h=U.host+U.pathname.slice(0,40)}}catch(_){}PF.n.push({t:Date.now(),u:h,ms:Math.round(ms)});pfSave()}
 document.addEventListener('click',e=>{const b=e.target.closest('button,[data-tab],[data-m],select,label,.pos,.mrow');if(!b)return;const tab=b.dataset&&b.dataset.tab;let a=tab?'Reiter '+((b.textContent||'').trim()||tab):((b.getAttribute&&b.getAttribute('aria-label'))||(b.textContent||'')).trim().replace(/\s+/g,' ').slice(0,40);if(a)pfAct={a,t:performance.now()}},true);
@@ -3253,7 +3253,7 @@ document.addEventListener('change',e=>{const t=e.target;if(t&&t.id)pfAct={a:'Ein
 // sichtbares Drücken (auch auf dem iPhone zuverlässig, unabhängig von :active)
 document.addEventListener('pointerdown',e=>{const b=e.target.closest('button,.btn,.mrow,label.row');if(!b||b.disabled)return;b.classList.add('pressed');const t0=performance.now(),off=()=>setTimeout(()=>b.classList.remove('pressed'),Math.max(0,140-(performance.now()-t0)));b.addEventListener('pointerup',off,{once:true});b.addEventListener('pointercancel',off,{once:true});b.addEventListener('pointerleave',off,{once:true});setTimeout(()=>b.classList.remove('pressed'),900)},{passive:true});
 let pfDlg=0;['confirm','alert','prompt'].forEach(k=>{const f=window[k];if(f)window[k]=function(...a){try{return f.apply(window,a)}finally{pfDlg=performance.now()}}});
-{let last=performance.now(),vis=0;const loop=n=>{const gap=n-last;last=n;if(gap>220&&gap<10000&&!document.hidden&&n-vis>1500&&n-pfDlg>500){ // > 10 s = iPhone hat die App angehalten (Sperre, Kontrollzentrum), kein Hänger
+{let last=performance.now(),vis=0;const loop=n=>{const gap=n-last;last=n;if(gap>220&&gap<10000&&!document.hidden&&n-vis>1500&&n-pfDlg>500&&pfHidT<n-gap-50){ // > 10 s = iPhone hat die App angehalten (Sperre, Kontrollzentrum), kein Hänger
 const a=n-pfAct.t<4000?pfAct.a:'Hintergrund (Kurse/Bots/Daten)';PF.h.push({t:Date.now(),ms:Math.round(gap),a,tab:S.tab,sym:S.sym});pfSave()}requestAnimationFrame(loop)};requestAnimationFrame(loop);
  document.addEventListener('visibilitychange',()=>{vis=last=performance.now()})} // Bild-Lücke > 0,22 s = Hänger
 {const t0=performance.now(),iv=setInterval(()=>{if(S.bars&&S.bars.length){clearInterval(iv);PF.st.push({t:Date.now(),ms:Math.round(performance.now()),tab:S.tab});pfSave()}else if(performance.now()-t0>60000)clearInterval(iv)},100)}
