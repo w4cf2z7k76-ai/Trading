@@ -4809,13 +4809,26 @@ async function hl(body){const ctl=new AbortController(),to=setTimeout(()=>ctl.ab
 const shortA=a=>a?a.slice(0,6)+'…'+a.slice(-4):'';
 const usd=v=>{const a=Math.abs(v);return (v<0?'-':'')+'$'+(a>=1e9?ff((a/1e9).toFixed(2))+' Mrd':a>=1e6?ff((a/1e6).toFixed(a>=1e8?0:1))+' Mio':a>=1e3?ff((a/1e3).toFixed(1))+'k':a.toFixed(0))};
 const netErr=e=>'Keine Verbindung zu Hyperliquid'+(location.hostname.includes('claude')||location.protocol==='file:'?' – in der Claude-Vorschau sind Abrufe aus dem Internet gesperrt. In der installierten App funktioniert es.':' ('+(e&&e.message||e)+').');
+/* Top-Trader: Aktivität, Wertung, „Jetzt offen“ */
+const smAct=x=>{const w=x.w||{};return w.day&&w.day.vlm>0?2:w.week&&w.week.vlm>0?1:0};
+const smActIc=x=>['⚪','🟡','🟢'][smAct(x)];
+const smGamble=x=>x.w&&x.w.month&&x.w.month.roi>10;
+function smScore(x){const w=x.w||{},c=(v,m)=>Math.max(-m,Math.min(m,+v||0)),m=w.month||{},k=w.week||{},a=w.allTime||{};
+ let s=c(m.roi,3)*.4+c(a.roi,5)*.2+(k.pnl>0?c(k.roi,1)*.4:-.2);
+ s*=x.av>=1e6?1:x.av>=1e5?.9:.75;s*=[.6,.9,1][smAct(x)];if(smGamble(x))s*=.4;return s}
+async function smOpenCheck(L){if(SMV.ob)return;const wait=SMV.oT?120000-(Date.now()-SMV.oT):0;if(wait>0){toast(`Bitte noch ${Math.ceil(wait/1000)} s warten`);return}
+ SMV.ob=true;SMV.oT=Date.now();SMV.op=SMV.op||{};renderSmart();let n=0,bad=0;
+ for(let i=0;i<L.length;i+=5){await Promise.all(L.slice(i,i+5).map(async a=>{try{const st=await hl({type:'clearinghouseState',user:a});SMV.op[a]=smPositions(st).sort((p,q)=>Math.abs(q.val)-Math.abs(p.val));n++}catch(_){bad++}}));if(S.tab==='smart')renderSmart()}
+ SMV.ob=false;SMV.oS=`Positionen geprüft: ${n}${bad?` · ${bad} nicht erreichbar`:''} · ${new Date().toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'})}`;renderSmart()}
+function smOpenTxt(a){const P=SMV.op&&SMV.op[a];if(!P)return '';if(!P.length)return '<span class="mut">· jetzt keine Position</span>';
+ return '· jetzt '+P.slice(0,2).map(p=>`<b class="${p.dir>0?'ok':'bad'}">${p.coin} ${p.dir>0?'Long':'Short'} ${Math.round(p.lev)}×</b>`).join(', ')+(P.length>2?` +${P.length-2}`:'')}
 function smName(a){const w=SM.watch.find(x=>x.a===a),t=SM.top.find(x=>x.a===a);return (w&&w.n)||(t&&t.n)||shortA(a)}
 async function smLoadTop(){if(SMV.busy)return;SMV.busy=true;SMV.stat='Lade Rangliste von Hyperliquid … (große Datei, ca. 40 MB – WLAN empfohlen)';renderSmart();
  try{const r=await fetch(HLLB);if(!r.ok)throw new Error('HTTP '+r.status);const j=await r.json(),rows=j.leaderboardRows||[];
   const W=row=>{const o={};(row.windowPerformances||[]).forEach(([k,v])=>o[k]={pnl:+v.pnl,roi:+v.roi,vlm:+v.vlm});return o};
   const list=[];rows.forEach(r=>{const w=W(r),av=+r.accountValue;if(!(av>=25000)||!w.month||!w.week||!w.allTime)return;
    if(!(w.month.pnl>0&&w.allTime.pnl>0&&w.month.vlm>av))return;
-   const score=Math.min(w.month.roi,3)*(w.week.pnl>0?1:.4)*(w.allTime.roi>0?1:.5)*(av>=100000?1:.8);list.push({a:r.ethAddress,n:r.displayName||'',av,w,score})});
+   const score=smScore({av,w});list.push({a:r.ethAddress,n:r.displayName||'',av,w,score})});
   list.sort((a,b)=>b.score-a.score);SM.top=list.slice(0,150);SM.topT=Date.now();smSave();SMV.stat=`${rows.length.toLocaleString('de-DE')} Trader geprüft – ${list.length.toLocaleString('de-DE')} beständig im Plus, die besten 150 gespeichert.`}
  catch(e){SMV.stat=netErr(e)}SMV.busy=false;renderSmart()}
 async function smWallet(a){SMV.det={a,loading:true};renderSmart();$('#panel').scrollTop=0;
@@ -4906,11 +4919,14 @@ function renderSmart(){const el=$('#smOut');if(!el)return;const dt=t=>{const d=n
  <div class="warn" style="font-size:11px">Kopiert nur ins Spielgeld-Konto der App (APP-DEMO) – nicht auf Bybit. Für Bybit Demo: Karte „🐋 Auf Bybit Demo kopieren“.</div><div class="mut" style="font-size:11px">Nur BTC, ETH, SOL, XRP, BNB, DOGE. Prüfung jede Minute, solange die App offen ist – du kommst also immer etwas später rein als das Original. Hebel max. 20×. Der eigene Stop schützt dich, falls die Wallet ihren Verlust laufen lässt.</div></div>`;
  h+=cpHtml();
  if(SM.alerts.length){h+=`<div class="card"><h4><span>🔔 Meldungen</span><button id="smClr">Leeren</button></h4><table>`;SM.alerts.slice(0,15).forEach(x=>h+=`<tr><td>${dt(x.t)} <b>${x.n}</b><br><span class="mut">${x.coin} ${x.txt}</span></td><td>${x.px?fmt(x.px):''}</td></tr>`);h+='</table></div>'}
- const srt={score:(a,b)=>b.score-a.score,month:(a,b)=>b.w.month.roi-a.w.month.roi,week:(a,b)=>b.w.week.pnl-a.w.week.pnl,size:(a,b)=>b.av-a.av}[SM.sort];
+ const srt={score:(a,b)=>smScore(b)-smScore(a),act:(a,b)=>smAct(b)-smAct(a)||((b.w.day&&b.w.day.vlm)||0)-((a.w.day&&a.w.day.vlm)||0),month:(a,b)=>b.w.month.roi-a.w.month.roi,week:(a,b)=>b.w.week.pnl-a.w.week.pnl,size:(a,b)=>b.av-a.av}[SM.sort]||((a,b)=>smScore(b)-smScore(a));
  h+=`<div class="card"><h4><span>🏆 Top-Trader Hyperliquid</span><button id="smLoad" ${SMV.busy?'disabled':''}>${SM.top.length?'Neu laden':'Laden'}</button></h4>`;
  if(SM.top.length){h+=`<div class="mut" style="font-size:11px">Stand ${dt(SM.topT)} · nur Konten ab $25k, im Monat und insgesamt im Plus, mit echtem Handelsvolumen</div>
-  <div class="row">Sortieren <span class="chips" id="smSort" style="margin:0">${[['score','Beständig'],['month','Monat %'],['week','Woche $'],['size','Größe']].map(([k,l])=>`<button data-o="${k}" class="${k===SM.sort?'on':''}">${l}</button>`).join('')}</span></div><table>`;
-  SM.top.slice().sort(srt).slice(0,30).forEach((x,k)=>{const f=SM.watch.some(w=>w.a===x.a);h+=`<tr><td>${k+1}. <b>${x.n||shortA(x.a)}</b><br><span class="mut" style="font-size:11px">Konto ${usd(x.av)} · Woche <span class="${x.w.week.pnl>=0?'ok':'bad'}">${usd(x.w.week.pnl)}</span> · Monat <span class="ok">${pct(x.w.month.roi)}</span></span></td>
+  ${Date.now()-SM.topT>864e5?`<div class="warn" style="font-size:12px;margin:4px 0">⚠️ Daten von vor ${Math.max(1,Math.floor((Date.now()-SM.topT)/864e5))} Tag${Math.floor((Date.now()-SM.topT)/864e5)>1?'en':''} – „Neu laden“ (am besten im WLAN)</div>`:''}
+  <div class="row">Sortieren <span class="chips" id="smSort" style="margin:0">${[['score','Beständig'],['act','Aktiv'],['month','Monat %'],['week','Woche $'],['size','Größe']].map(([k,l])=>`<button data-o="${k}" class="${k===SM.sort?'on':''}">${l}</button>`).join('')}</span></div>
+  <div class="row" style="justify-content:space-between"><span class="mut" style="font-size:11px">🟢 heute gehandelt · 🟡 diese Woche · ⚪ ruhig (Stand Laden) · ⚠️ = über 1000 % im Monat, oft Glück/hoher Hebel</span><button id="smOpen" ${SMV.ob?'disabled':''} style="white-space:nowrap">${SMV.ob?'Prüfe …':'📍 Jetzt offen?'}</button></div>${SMV.oS?`<div class="mut" style="font-size:11px">${SMV.oS}</div>`:''}<table>`;
+  const LS=SM.top.slice().sort(srt),fw=LS.filter(x=>SM.watch.some(w=>w.a===x.a));SMV.shown=[...fw,...LS.filter(x=>!SM.watch.some(w=>w.a===x.a))].slice(0,30);
+  SMV.shown.forEach((x,k)=>{const f=SM.watch.some(w=>w.a===x.a);h+=`<tr><td>${k+1}. ${smActIc(x)} <b>${x.n||shortA(x.a)}</b>${f?' <span class="mut" style="font-size:11px">★ gefolgt</span>':''}<br><span class="mut" style="font-size:11px">Konto ${usd(x.av)} · Woche <span class="${x.w.week.pnl>=0?'ok':'bad'}">${usd(x.w.week.pnl)}</span> · Monat <span class="ok">${pct(x.w.month.roi)}</span>${smGamble(x)?' ⚠️':''} ${smOpenTxt(x.a)}</span></td>
    <td style="white-space:nowrap"><button data-sw="${x.a}" style="padding:4px 7px">🔎</button> <button data-fw="${x.a}" style="padding:4px 7px" class="${f?'on':''}">★</button></td></tr>`});h+='</table>'}
  else h+='<div class="mut" style="font-size:12px">Lädt die öffentliche Hyperliquid-Rangliste und filtert Trader heraus, die beständig im Plus sind – nicht nur die größten. Die Datei ist groß (ca. 40 MB), am besten im WLAN.</div>';
  h+=`</div><p class="mut" style="font-size:11px">Vergangene Gewinne garantieren nichts – große Trader sichern sich oft woanders ab. Nur Spielgeld, keine Anlageberatung.</p>`;
@@ -4921,7 +4937,7 @@ function renderSmart(){const el=$('#smOut');if(!el)return;const dt=t=>{const d=n
  on('#smRisk button',b=>{SM.risk=+b.dataset.r;smSave();renderSmart()});on('#smSl button',b=>{SM.slp=+b.dataset.s;smSave();renderSmart()});on('#smSort button',b=>{SM.sort=b.dataset.o;smSave();renderSmart()});
  if($('#smClose'))$('#smClose').onclick=()=>{SMV.det=null;renderSmart()};if($('#smFol'))$('#smFol').onclick=()=>smFollow(SMV.det.a);
  if($('#smClr'))$('#smClr').onclick=()=>{SM.alerts=[];smSave();renderSmart()};
- $('#smLoad').onclick=smLoadTop;$('#smAuto').onchange=e=>{SM.auto=e.target.checked;smSave();toast(SM.auto?'Auto-Kopie an (Spielgeld)':'Auto-Kopie aus')};cpBind();
+ $('#smLoad').onclick=smLoadTop;if($('#smOpen'))$('#smOpen').onclick=()=>smOpenCheck((SMV.shown||[]).map(x=>x.a));$('#smAuto').onchange=e=>{SM.auto=e.target.checked;smSave();toast(SM.auto?'Auto-Kopie an (Spielgeld)':'Auto-Kopie aus')};cpBind();
  $('#smAdd').onclick=()=>{const a=$('#smAddr').value.trim().toLowerCase();if(!/^0x[0-9a-f]{40}$/.test(a)){toast('Ungültige Adresse (0x + 40 Zeichen)');return}if(!SM.watch.some(w=>w.a===a))smFollow(a);smWallet(a)}}
 
 /* ---------- Teiler Chart/Fenster + iPhone-Höhe ---------- */
