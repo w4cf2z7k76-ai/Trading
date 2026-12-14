@@ -2147,7 +2147,7 @@ $('#inbClr').onclick=()=>{if(!confirm('Alle Mitteilungen löschen?'))return;INB.
 setTimeout(inbBadge,300);
 
 /* ---------- Benachrichtigungen ---------- */
-const NT=Object.assign({on:false,live:true,trade:true,bot:true,setup:false,usdtd:true,cal:true,alarm:true,div:true,report:true,etf:true,stf:'4h'},store('wdesk_notif')||{});
+const NT=Object.assign({on:false,live:true,trade:true,bot:true,setup:false,usdtd:true,cal:true,alarm:true,div:true,report:true,etf:true,whale:true,stf:'4h'},store('wdesk_notif')||{});
 const ntHas=()=>'Notification' in window;
 const ntOK=()=>ntHas()&&Notification.permission==='granted';
 function notify(kind,title,body,nav){if(SY.ro)return;try{inbAdd(kind,title,body,nav)}catch(_){}try{if(kind==='live'&&AIS&&AIS.auto&&AIS.auto.on&&lvTokOK()){const y=(nav&&nav.sym)||S.sym,tf=(nav&&nav.tf)||S.tf;if(BIN[y])lvApi('/ai/auto',{sym:y,code:BIN[y],tf,title,body:body||''},120000).catch(()=>{})}}catch(_){}if(!NT.on||!NT[kind]||!ntOK())return;const o={body:body||'',icon:'icon-192.png',badge:'icon-192.png',tag:kind+'-'+Date.now(),data:{nav:Object.assign({sym:S.custom?null:S.sym,tf:S.custom?null:S.tf},nav||{})}};
@@ -2197,7 +2197,7 @@ function renderSet(){const el=$('#setOut'),ok=ntOK(),lb=store('wdesk_lastbk');co
  if(!ntHas())h+='<div class="warn" style="font-size:13px">Geht nur in der installierten App (vom Home-Bildschirm geöffnet, iOS 16.4 oder neuer).</div>';
  else{h+=`<div class="row"><button id="ntOn" class="${NT.on&&ok?'on':''}">${NT.on&&ok?'✅ An':'Einschalten'}</button>${NT.on&&ok?'<button id="ntOff">Aus</button><button id="ntTest">Test senden</button>':''}</div>`;
   if(Notification.permission==='denied')h+='<div class="warn" style="font-size:12px">Vom iPhone blockiert – erlauben unter Einstellungen › Mitteilungen › Wellen-Desk.</div>';
-  if(NT.on&&ok)h+=cb('live','🔴 Live-Analyse: neue Welle, ungültig, Ziel erreicht')+cb('trade','Trades: Stop, Ziele (SK/TP), Order ausgeführt')+cb('bot','Bots: Einstieg, Ausstieg, Stop')+cb('setup','Neue Elliott-Setups (Watchlist, alle 15 Min.)')+cb('usdtd','USDT.D-Alarm (wenn deine Marke gekreuzt wird)')+cb('cal','Wirtschaftskalender: 15 Min. vor wichtigen Terminen')+cb('alarm','Preis-Alarme')+cb('div','Neue Divergenzen (offener Chart)')+cb('report','Wochen-Bericht (sonntags)')+cb('etf','BTC-ETF: große Zu-/Abflüsse ab 500 Mio. $ (kommt vom Server)')+
+  if(NT.on&&ok)h+=cb('live','🔴 Live-Analyse: neue Welle, ungültig, Ziel erreicht')+cb('trade','Trades: Stop, Ziele (SK/TP), Order ausgeführt')+cb('bot','Bots: Einstieg, Ausstieg, Stop')+cb('setup','Neue Elliott-Setups (Watchlist, alle 15 Min.)')+cb('usdtd','USDT.D-Alarm (wenn deine Marke gekreuzt wird)')+cb('cal','Wirtschaftskalender: 15 Min. vor wichtigen Terminen')+cb('alarm','Preis-Alarme')+cb('div','Neue Divergenzen (offener Chart)')+cb('report','Wochen-Bericht (sonntags)')+cb('etf','BTC-ETF: große Zu-/Abflüsse ab 500 Mio. $ (kommt vom Server)')+cb('whale','🐋 Gefolgte Trader (★ im Smart-Reiter): eröffnet, aufgestockt, geschlossen … (kommt vom Server, auch bei geschlossener App)')+
    (NT.setup?`<div class="row" style="font-size:13px">Zeiteinheit <span class="chips" id="ntTf" style="margin:0">${TFL.map(t=>`<button data-t="${t}" class="${t===NT.stf?'on':''}">${t}</button>`).join('')}</span></div>`:'');
   h+='<div class="mut" style="font-size:11px;margin-top:4px">Kommen, solange die App offen ist oder gerade erst in den Hintergrund ging. Bei gesperrtem iPhone pausiert iOS die App.</div>'}
  h+='</div>';

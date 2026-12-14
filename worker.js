@@ -12,7 +12,7 @@
 //   ANTHROPIC_API_KEY  (Secret)  für die Claude-Analyse in der App (console.anthropic.com)
 //   ALLOWED_ORIGIN     (Text)    https://w4cf2z7k76-ai.github.io
 
-const VERSION = '4.38';
+const VERSION = '4.39';
 const LTF = { '15m': '5m', '1h': '15m', '4h': '1h', '1D': '4h' }; // feiner Einstieg: kleinere Zeiteinheit
 const HOSTS = { demo: 'https://api-demo.bybit.com', live: 'https://api.bybit.com' };
 const RECV = '10000';
@@ -1608,6 +1608,36 @@ async function fltEval(env, sym, code, dir, px) {
   try { const base = String(code || '').replace(/USDT$/, ''); if (base) { const E = makeEngine({ acct: { bal: 0 }, data: {}, notify: () => {} }), sc = E.mkScore(await E.mkData(u => oJ(u), base)); if (sc && sc.why.length >= 2) { const a = dir > 0 ? sc.L : sc.S; out.a = a === 'r' ? 'block' : 'ok'; out.as = sc.s; } } } catch (_) {}
   return Object.keys(out).length ? out : null;
 }
+// 🔔 Gefolgte Hyperliquid-Trader (★ in der App): alle 2 Min. prüfen, Änderungen als Mitteilung (Schalter „whale“ in der App)
+async function whRun(env) {
+  const KV = env.WDESK; if (!KV) return; const now = Date.now(), st = (await KV.get('whst', 'json')) || { t: 0, snap: {} };
+  if (now - st.t < 115e3) return;
+  let sm = null; try { const sn = await KV.get('snap', 'json'), raw = sn && sn.data && sn.data.wdesk_sm; sm = raw ? (typeof raw === 'string' ? JSON.parse(raw) : raw) : null; } catch (_) {}
+  const W = ((sm && sm.watch) || []).filter(w => w && /^0x[0-9a-fA-F]{40}$/.test(w.a)).slice(0, 10);
+  st.t = now;
+  if (!W.length) { st.snap = {}; await KV.put('whst', JSON.stringify(st)); return; }
+  const hl = async b => { const r = await fetch('https://api.hyperliquid.xyz/info', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b), signal: AbortSignal.timeout(8000) }); if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); };
+  let mids = {}; try { mids = await hl({ type: 'allMids' }); } catch (_) {}
+  const cpc = (await KV.get('cpcfg', 'json')) || {}, cpW = new Set(cpc.on ? (cpc.wallets || []).map(w => w.a) : []);
+  const fmtP = v => v >= 1000 ? v.toLocaleString('de-DE', { maximumFractionDigits: 1 }) : v.toLocaleString('de-DE', { maximumSignificantDigits: 5 });
+  const keep = {}, msgs = [];
+  for (const w of W) {
+    let x = null; try { x = await hl({ type: 'clearinghouseState', user: w.a }); } catch (_) { if (st.snap[w.a]) keep[w.a] = st.snap[w.a]; continue; }
+    const cur = {}; ((x && x.assetPositions) || []).map(q => q.position).filter(p => p && +p.szi !== 0).forEach(p => { cur[p.coin] = { dir: +p.szi > 0 ? 1 : -1, sz: Math.abs(+p.szi), lev: (p.leverage && +p.leverage.value) || null }; });
+    keep[w.a] = cur; const old = st.snap[w.a]; if (!old) continue; // erster Blick: nur merken
+    const nm = w.n || (w.a.slice(0, 6) + '…' + w.a.slice(-4)), copy = cpW.has(w.a);
+    const ev = (coin, txt, big) => { if (copy && big) return; const px = +mids[coin] || 0; msgs.push({ title: `🐋 ${nm}: ${coin} ${txt}`, body: (px ? 'Kurs ' + fmtP(px) + ' · ' : '') + 'Gefolgter Trader (Hyperliquid)', sym: '' }); };
+    Object.keys(cur).forEach(c => { const n = cur[c], o = old[c];
+      if (!o) ev(c, `${n.dir > 0 ? 'Long' : 'Short'} eröffnet${n.lev ? ` (${n.lev}×)` : ''}`, true);
+      else if (o.dir !== n.dir) ev(c, `gedreht → ${n.dir > 0 ? 'Long' : 'Short'}`, true);
+      else if (n.sz > o.sz * 1.25) ev(c, `${n.dir > 0 ? 'Long' : 'Short'} aufgestockt`, false);
+      else if (n.sz < o.sz * .75) ev(c, 'teilweise geschlossen', false); });
+    Object.keys(old).forEach(c => { if (!cur[c]) ev(c, `${old[c].dir > 0 ? 'Long' : 'Short'} geschlossen`, true); });
+  }
+  st.snap = keep; await KV.put('whst', JSON.stringify(st));
+  for (const m of msgs.slice(0, 8)) { try { await pushAll(env, { kind: 'whale', ...m }); } catch (_) {} }
+  if (msgs.length > 8) { try { await pushAll(env, { kind: 'whale', title: `🐋 ${msgs.length - 8} weitere Änderungen`, body: 'Details im Smart-Reiter', sym: '' }); } catch (_) {} }
+}
 // 🧲 Max-Pain-Bot (nur Bybit Demo): in den letzten 3 Tagen vor dem größten Verfall Richtung Max Pain, Ausstieg spätestens 15 Min. vor Verfall
 // 🐋 Wallet-Kopie auf Bybit Demo: gefolgte Hyperliquid-Wallets prüfen (jede Minute, auch bei geschlossener App) – eröffnen, drehen, schließen nachmachen
 async function cpRun(env, bx, cpc, equity, now, ev, log, bpos, dlb, calp) {
@@ -1884,7 +1914,7 @@ async function repRun(env, opt = {}) {
 }
 
 export default {
-  async scheduled(event, env, ctx) { KENV = env; kvWrap(env); const c = n => e => { elogPush('server', `${n}: ${e && e.message || e}`, true); return null; }; ctx.waitUntil(Promise.all([hbRun(env).catch(c('Wächter')), etfRun(env).catch(c('ETF-Zuflüsse')), ghRun(env).catch(c('GitHub-Anstoß')), watchRun(env).catch(c('Alarme')), engRun(env).catch(c('Automatik')), bxRun(env).catch(c('Bybit-Demo-Lauf')), optRun(env).catch(c('Options-Schnappschuss')), repRun(env).catch(c('Bericht')), mrRun(env).catch(c('Morgen-Bericht')), eqRun(env).catch(c('Kontostand')), ...(env.BYBIT_KEY && env.BYBIT_SECRET && env.WDESK ? [bxRun(liveEnv(env)).catch(c('Bybit-LIVE-Lauf')), eqRun(liveEnv(env)).catch(c('Kontostand LIVE'))] : [])]).then(() => elogFlush(env)).catch(() => null)); },
+  async scheduled(event, env, ctx) { KENV = env; kvWrap(env); const c = n => e => { elogPush('server', `${n}: ${e && e.message || e}`, true); return null; }; ctx.waitUntil(Promise.all([hbRun(env).catch(c('Wächter')), etfRun(env).catch(c('ETF-Zuflüsse')), ghRun(env).catch(c('GitHub-Anstoß')), watchRun(env).catch(c('Alarme')), engRun(env).catch(c('Automatik')), bxRun(env).catch(c('Bybit-Demo-Lauf')), optRun(env).catch(c('Options-Schnappschuss')), whRun(env).catch(c('Gefolgte Trader')), repRun(env).catch(c('Bericht')), mrRun(env).catch(c('Morgen-Bericht')), eqRun(env).catch(c('Kontostand')), ...(env.BYBIT_KEY && env.BYBIT_SECRET && env.WDESK ? [bxRun(liveEnv(env)).catch(c('Bybit-LIVE-Lauf')), eqRun(liveEnv(env)).catch(c('Kontostand LIVE'))] : [])]).then(() => elogFlush(env)).catch(() => null)); },
   async fetch(req, env) {
     KENV = env; kvWrap(env);
     const h = cors(env, req);
