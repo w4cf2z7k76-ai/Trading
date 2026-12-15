@@ -11,6 +11,9 @@ on:
       tfs:
         description: 'Zeiteinheiten (Komma)'
         default: '15m,1h,4h,1d'
+      quelle:
+        description: 'binance oder aktien'
+        default: 'binance'
 permissions:
   contents: write
 jobs:
@@ -19,7 +22,7 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - run: python3 tools/kurse.py
+      - run: python3 tools/${{ github.event.inputs.quelle == 'aktien' && 'aktien' || 'kurse' }}.py
         env:
           SYMS: ${{ github.event.inputs.syms }}
           DAYS: ${{ github.event.inputs.days }}
