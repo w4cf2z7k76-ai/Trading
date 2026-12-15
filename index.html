@@ -285,7 +285,7 @@ html.compact h4{margin:4px 0}
         <div class="mut" id="eTfNote" style="font-size:11px"></div>
         <div class="row" id="eDevR" style="flex-wrap:wrap">Wellen-Größe <span class="chips" id="eDev" style="margin:0"></span></div>
         <div class="row" id="eStrR" style="flex-wrap:wrap">Strategie <span class="chips" id="eStr" style="margin:0"></span></div>
-        <div id="eWrBox" style="border:1px solid var(--line);border-radius:8px;padding:6px 8px;margin:4px 0"><div class="row" style="flex-wrap:wrap">Einstieg <span class="chips" id="eWre" style="margin:0"></span></div><div class="row" style="flex-wrap:wrap">Ausstieg <span class="chips" id="eWrx" style="margin:0"></span></div><div class="mut" id="eWrNote" style="font-size:11px;line-height:1.45"></div></div>
+        <div id="eWrBox" style="border:1px solid var(--line);border-radius:8px;padding:6px 8px;margin:4px 0"><div class="row" style="flex-wrap:wrap">Einstieg <span class="chips" id="eWre" style="margin:0"></span></div><div class="row" style="flex-wrap:wrap">Ausstieg <span class="chips" id="eWrx" style="margin:0"></span></div><div class="row" style="flex-wrap:wrap">Wellen-Größe <span class="chips" id="eWrs" style="margin:0"></span></div><div class="mut" id="eWrNote" style="font-size:11px;line-height:1.45"></div></div>
         <div class="row" id="eWavesRow">Handeln <span class="chips" id="eWaves" style="margin:0"></span></div>
          <div class="row" style="margin:4px 0"><button id="eRec" style="font-size:12px;white-space:normal;text-align:left;max-width:100%">✨ Empfohlen: 1h + 4h · Wellen 1·3·5 · Trend-Filter · Nachzieh ab +1 R · ohne feinen Einstieg</button></div>
          <label class="row" id="eWtfOnL" style="margin:2px 0"><input type="checkbox" id="eWtfOn"> Wellen je Zeiteinheit getrennt</label><div id="eWtf"></div>
@@ -1880,7 +1880,7 @@ const curTf=()=>S.custom?'csv':S.tf;
 const TFL=['5m','15m','1h','4h','1D'];
 
 const tfName=tf=>tf==='csv'?'CSV':tf;
-const EB={dev:0,tfs:null,waves:{'1':true,'3':true,'5':true,A:false,C:false},dir:'both',risk:1,riskUsd:20,lev:10,tp:true,htf:true,fine:false,tst:'1r',wr:true,wre:'both',wrx:'stop',ex:'app',kelly:false,kmode:'fix',sf:true,kc:{budget:1000,warm:.5,min:.25,max:2,stop:50}};
+const EB={dev:0,tfs:null,waves:{'1':true,'3':true,'5':true,A:false,C:false},dir:'both',risk:1,riskUsd:20,lev:10,tp:true,htf:true,fine:false,tst:'1r',wr:true,wre:'both',wrx:'stop',wrs:'M',ex:'app',kelly:false,kmode:'fix',sf:true,kc:{budget:1000,warm:.5,min:.25,max:2,stop:50}};
 const WNAME={'1':'Welle 1','3':'Welle 3','5':'Welle 5',A:'Welle A',C:'Welle C'};
 S.tfData={};
 function impOK(q){const w1=q[1]-q[0],w3=q[3]-q[2],w5=q[5]-q[4];return q[1]>q[0]&&q[2]<q[1]&&q[2]>q[0]&&q[3]>q[1]&&q[4]<q[3]&&q[4]>q[1]&&q[5]>q[4]&&q[5]>q[3]&&!(w3<w1&&w3<w5)}
@@ -1896,7 +1896,7 @@ function eMatch(z,cfg){const n=z.length;if(n<3)return null;const last=z[n-1],res
  const ok=res.filter(m=>cfg.waves[m.wave]&&(cfg.dir==='both'||(cfg.dir==='long')===(m.side>0)));if(!ok.length)return null;
  ok.sort((a,b)=>b.len-a.len);return ok[0]}
 /* 🌊 Wellen-Reiter: Impuls 0→1, Einstieg in der Zone (61,8 %) oder beim Ausbruch über 1, Stop unter 0 (bzw. Welle-2-Tief), Stop nur an Wellenpunkten nachziehen. Short gespiegelt. */
-const WR_Z=.618,WR_X=.786,WR_B=.0015;
+const WR_Z=.618,WR_X=.786,WR_B=.0015,WR_F={S:.5,M:.75,L:1}; // Wellen-Größe: klein / mittel / groß (Anteil der automatischen Größe)
 function wrSetup(Z,B,i,cfg,dev,blk){let k=Z.length;while(k>0&&Z[k-1].c>i)k--;if(k<2)return null;const o=Z[k-2],a=Z[k-1];if(o.t===a.t)return null;const d=a.t===1?1:-1;
  const imp=Math.abs(a.p-o.p);if(imp<1.7*dev*a.p)return null;if(B[a.i].t<=(blk||0))return null;if(cfg.dir&&cfg.dir!=='both'&&(cfg.dir==='long')!==(d>0))return null;
  return{d,o:{p:o.p,t:B[o.i].t},a:{p:a.p,t:B[a.i].t},imp,ex:a.p,n:Math.max(3,a.i-o.i),k:0}}
@@ -1911,7 +1911,7 @@ function wrStop(w,Z,B,i){const d=w.d;let ai=-1;for(let j=i;j>=0;j--)if(B[j].t<=w
  for(const h of H){let ex=null;for(let j=h.i+1;j<=i;j++){const b=B[j];ex=ex==null?(d>0?b.l:b.h):(d>0?Math.min(ex,b.l):Math.max(ex,b.h));if(d*(b.c-h.p)>0){const s=ex*(1-d*WR_B);if(best==null||d*(s-best)>0)best=s;break}}}return best}
 function wrTick(bt,tf,st,kr,onClose){const live=S.src==='binance'&&!S.full&&tf!==curTf();if(!onClose&&!live)return false;
  const B=tfBars(tf);if(!B||B.length<30)return false;const i=B.length-1,lt=B[i].t;if(st.wrT===lt)return false;const first=st.wrT==null;st.wrT=lt;
- const dev=bt.dev||st.dev||(st.dev=devOf(B)),Z=zigzag(B,dev).filter(p=>!p.prov),mode=bt.wre||'both',my=AC.pos.filter(p=>p.bot===bt.id&&p.btf===tf);
+ const dev=(bt.dev||devOf(B))*(WR_F[bt.wrs]||WR_F.M),Z=zigzag(B,dev).filter(p=>!p.prov),mode=bt.wre||'both',my=AC.pos.filter(p=>p.bot===bt.id&&p.btf===tf);
  if((bt.tfOff||[]).includes(tf)){st.wr=null;st.last=tfName(tf)+': ⏸ Zeiteinheit aus';return true}
  if(my.length){st.wrBlk=lt;st.wr=null;my.forEach(p=>{if(!p.wr||p.sl==null)return;const ns=wrStop(p.wr,Z,B,i);if(ns!=null&&p.dir*(ns-p.sl)>0&&p.dir*(lastP()-ns)>0){p.sl=ns;st.last=`${tfName(tf)}: 🌊 Stop an Wellenpunkt nachgezogen → ${fmt(ns)}`;if(!isRp())toast(st.last)}});
   st.view={k:'wrp',txt:'🌊 Position läuft – der Stop wandert nur an Wellenpunkte (Tief von Welle 2, dann Welle 4 …)'};return true}
@@ -3102,7 +3102,7 @@ function kbHTML(bt,r){const c=v=>v>=0?'ok':'bad',lab=(r.warmup?`Anlauf ${r.n}/20
 function rankRows(){const G={};AC.hist.forEach(t=>{if(t.bot==null||t.replay)return;(G[t.bot]||(G[t.bot]=[])).push(t)});
  return Object.entries(G).map(([id,L])=>{L=L.slice().sort((a,b)=>(a.t1||0)-(b.t1||0));const b=AC.bots.find(x=>String(x.id)===id),n=L.length,w=L.filter(t=>t.pnl>0).length,pnl=L.reduce((x,t)=>x+t.pnl,0),RL=L.filter(t=>fin(t.R)&&!t.Ru),sR=RL.reduce((x,t)=>x+t.R,0),gw=L.filter(t=>t.pnl>0).reduce((x,t)=>x+t.pnl,0),gl=-L.filter(t=>t.pnl<0).reduce((x,t)=>x+t.pnl,0);
   let pk=0,cu=0,dd=0;L.forEach(t=>{cu+=t.pnl;pk=Math.max(pk,cu);dd=Math.max(dd,pk-cu)});const hx=L[L.length-1],ex=b?b.ex:(hx.ex?'bybit':'app');
-  const set=b?(b.type==='elliott'?[b.tfs.map(tfName).join('+'),b.dir==='both'?'':b.dir==='long'?'nur Long':'nur Short',b.wr?'🌊 Wellen-Reiter ('+({both:'Zone + Ausbruch',zone:'nur Zone',brk:'nur Ausbruch'}[b.wre||'both'])+(b.wrx==='half'?', ½ am Ziel':'')+')':'',b.htf?'Trend-Filter':'',!b.wr&&b.trail!==false&&b.type==='elliott'?({now:'Nachzieh sofort',tp1:'Nachzieh nach Ziel 1'}[b.tst]||'Nachzieh ab +1 R'):'',b.kelly?(b.kc&&b.kc.auto?'🤖 Auto':'🎲 Kelly'):(b.riskUsd>0?money(b.riskUsd):ff(b.risk)+' %'),b.lev+'×'].filter(Boolean).join(' · '):({grid:'Grid',channel:'Channel'})[b.type]||b.type):'';
+  const set=b?(b.type==='elliott'?[b.tfs.map(tfName).join('+'),b.dir==='both'?'':b.dir==='long'?'nur Long':'nur Short',b.wr?'🌊 Wellen-Reiter ('+({both:'Zone + Ausbruch',zone:'nur Zone',brk:'nur Ausbruch'}[b.wre||'both'])+(b.wrx==='half'?', ½ am Ziel':'')+', Wellen '+({S:'klein',M:'mittel',L:'groß'}[b.wrs||'M'])+')':'',b.htf?'Trend-Filter':'',!b.wr&&b.trail!==false&&b.type==='elliott'?({now:'Nachzieh sofort',tp1:'Nachzieh nach Ziel 1'}[b.tst]||'Nachzieh ab +1 R'):'',b.kelly?(b.kc&&b.kc.auto?'🤖 Auto':'🎲 Kelly'):(b.riskUsd>0?money(b.riskUsd):ff(b.risk)+' %'),b.lev+'×'].filter(Boolean).join(' · '):({grid:'Grid',channel:'Channel'})[b.type]||b.type):'';
   return{id,b,lab:(b?b.label:(hx.label||'Bot '+id).replace(/ 🤖.*| 🟠| 🔴/g,''))+(b&&b.type==='elliott'?' 🌊':''),ex,set,n,w,wr:n?w/n:0,pnl,aR:RL.length?sR/RL.length:null,sR,pf:gl>0?gw/gl:(gw>0?99:0),dd,ok:n>=20,stopped:b&&(b.state==='stopped'||b.state==='done')}})
  .sort((a,b)=>(b.ok-a.ok)||((b.aR!=null?b.aR:-9)-(a.aR!=null?a.aR:-9))||(b.pnl-a.pnl))}
 function rankOpen(){let m=$('#mRank');if(!m){m=document.createElement('div');m.className='modal';m.id='mRank';m.innerHTML='<div class="box" style="width:min(96%,560px)"><h3>🏁 Bot-Rangliste</h3><div id="rkOut"></div><div class="row"><button data-close class="on">Fertig</button></div></div>';document.body.appendChild(m);m.addEventListener('click',e=>{if(e.target===m||e.target.hasAttribute('data-close'))m.classList.remove('open')})}
@@ -3114,7 +3114,7 @@ function rankOpen(){let m=$('#mRank');if(!m){m=document.createElement('div');m.c
  const best=L.find(r=>r.ok);if(best)h+=`<div class="mut" style="font-size:12px;margin-top:6px">Tipp: Mit „⧉ Variante anlegen“ auf der Bot-Karte startest du eine Kopie mit einer geänderten Einstellung – so findest du heraus, was besser läuft.</div>`;
  $('#rkOut').innerHTML=h;m.classList.add('open')}
 function botClone(bt){if(bt.type!=='elliott'){toast('Varianten gibt es für Elliott-Bots');return}
- Object.assign(EB,{tfs:bt.tfs.slice(),waves:{...bt.waves},dir:bt.dir,risk:bt.risk,riskUsd:bt.riskUsd||0,lev:bt.lev,tp:bt.tp,htf:!!bt.htf,tst:bt.tst||'1r',wr:!!bt.wr,wre:bt.wre||'both',wrx:bt.wrx||'stop',ex:bt.ex,sf:bt.sf!==false,kelly:!!bt.kelly,kmode:bt.kelly?(bt.kc&&bt.kc.auto?'auto':'kelly'):'fix'});
+ Object.assign(EB,{tfs:bt.tfs.slice(),waves:{...bt.waves},dir:bt.dir,risk:bt.risk,riskUsd:bt.riskUsd||0,lev:bt.lev,tp:bt.tp,htf:!!bt.htf,tst:bt.tst||'1r',wr:!!bt.wr,wre:bt.wre||'both',wrx:bt.wrx||'stop',wrs:bt.wrs||'M',ex:bt.ex,sf:bt.sf!==false,kelly:!!bt.kelly,kmode:bt.kelly?(bt.kc&&bt.kc.auto?'auto':'kelly'):'fix'});
  if(bt.kc)EB.kc={budget:bt.kc.budget,warm:bt.kc.warm,min:bt.kc.min,max:bt.kc.max,stop:bt.kc.stop};BT.type='elliott';renderBots();
  setTimeout(()=>{const f=$('#bType');if(f)f.scrollIntoView({block:'start',behavior:'smooth'})},60);toast('⧉ Einstellungen übernommen – ändere z. B. Zeiteinheit oder Trend-Filter und starte die Variante')}
 function kbSave(bt){saveAcct();if(bt.ex==='bybit')bxCfg();else setTimeout(bgSync,300);renderBots()}
@@ -3668,7 +3668,7 @@ function statHTML(){const m={};AC.hist.filter(t=>!t.ex).forEach(t=>{const k=stat
   rows.map(r=>`<tr><td><b>${r.k}</b></td><td style="text-align:right">${r.n}</td><td style="text-align:right">${pct(r.wr)}</td><td style="text-align:right" class="${r.aR>=0?'ok':'bad'}">${fR(r.aR)}</td><td style="text-align:right" class="${r.sP>=0?'ok':'bad'}">${fR(r.sR)}<br><small>${money(r.sP)}</small></td></tr>`).join('')+'</table>';
  const best=rows.filter(r=>r.n>=5)[0];h+=`<div class="mut" style="font-size:11px;margin-top:4px">${best?`Am besten bisher: <b>${best.k}</b> (${best.n} Trades, ${fR(best.aR)} je Trade).`:'Ab 5 Trades pro Gruppe wird es aussagekräftig.'} Manuelle Trades bekommen ihre Strategie im Order-Fenster oder im Tagebuch (Trade antippen).</div></div>`;return h}
 const eDev=()=>EB.dev||nearestDev(defaultDev());
-function eCfg(){return{dev:EB.dev,tfs:(EB.tfs||[curTf()]).filter(t=>EB.ex==='bybit'?t!=='csv':tfAvail(t)),waves:{...EB.waves},dir:EB.dir,risk:EB.risk,riskUsd:EB.riskUsd||0,lev:EB.lev,tp:EB.tp,tp1r:false,htf:!!EB.htf,tst:EB.tst||'1r',wr:!!EB.wr,wre:EB.wre||'both',wrx:EB.wrx||'stop',fine:false,fsl:EB.fsl||'eng',wtf:false&&EB.wtf?Object.fromEntries((EB.tfs||[]).filter(t=>EB.wtf[t]).map(t=>[t,{...EB.wtf[t]}])):null,ud:false,ex:EB.ex==='bybit'&&bxCan()?'bybit':'app',sf:EB.sf!==false,kelly:false,kc:false?{auto:EB.kmode==='auto',budget:+EB.kc.budget,warm:clamp(+EB.kc.warm,.05,5),min:clamp(+EB.kc.min,.05,5),max:clamp(+EB.kc.max,.1,5),stop:clamp(+EB.kc.stop,5,95),pnl0:0,wd:0}:null}}
+function eCfg(){return{dev:EB.dev,tfs:(EB.tfs||[curTf()]).filter(t=>EB.ex==='bybit'?t!=='csv':tfAvail(t)),waves:{...EB.waves},dir:EB.dir,risk:EB.risk,riskUsd:EB.riskUsd||0,lev:EB.lev,tp:EB.tp,tp1r:false,htf:!!EB.htf,tst:EB.tst||'1r',wr:!!EB.wr,wre:EB.wre||'both',wrx:EB.wrx||'stop',wrs:EB.wrs||'M',fine:false,fsl:EB.fsl||'eng',wtf:false&&EB.wtf?Object.fromEntries((EB.tfs||[]).filter(t=>EB.wtf[t]).map(t=>[t,{...EB.wtf[t]}])):null,ud:false,ex:EB.ex==='bybit'&&bxCan()?'bybit':'app',sf:EB.sf!==false,kelly:false,kc:false?{auto:EB.kmode==='auto',budget:+EB.kc.budget,warm:clamp(+EB.kc.warm,.05,5),min:clamp(+EB.kc.min,.05,5),max:clamp(+EB.kc.max,.1,5),stop:clamp(+EB.kc.stop,5,95),pnl0:0,wd:0}:null}}
 async function kbBacktest(c){if(S.src==='binance'&&!S.full)await refreshTfData(c.tfs.filter(t=>t!==S.tf));let all=[];
  for(const tf of c.tfs){const B=tf===curTf()?S.bars:tfBars(tf);if(!B||B.length<60)continue;all=all.concat(eSim({...eTfCfg(c,tf),dev:c.dev||devOf(B)},B))}
  const n=all.length,sum=all.reduce((x,t)=>x+t.R,0);if(n<10)return{n,sum,warm:.25,few:true};if(sum<=0)return{n,sum,bad:true};const K=kAdj(all.map((t,i)=>({R:t.R,t1:i})));return{n,sum,warm:Math.min(1,Math.max(.25,(K.adj||0)/2))}}
@@ -3736,13 +3736,14 @@ function eFine(c,m,b,tfms,L,stopB,aH){if(!L||!L.length)return null;const t0=b.t+
     const lx=L[L.length-1].c;return{R:(real+q2*(lx-e)*d-e*AC.fee*2)/risk,t:Infinity,wave:m.wave,d}}}}
  return{skip:1}}
 // 🌊 Wellen-Reiter im Test (gleiche Regeln wie live, Einstieg zum Schlusskurs der Kerze)
-function wrSim(c,B){const N=B.length,tr=[],Z=zigzag(B,c.dev).filter(p=>!p.prov),mode=c.wre||'both';let pos=null,s=null,blk=0;
+function wrSim(c,B){const dv=c.dev*(WR_F[c.wrs]||WR_F.M);c={...c,dev:dv};const N=B.length,tr=[],Z=zigzag(B,c.dev).filter(p=>!p.prov),mode=c.wre||'both';let pos=null,s=null,blk=0;
  const close=(px,t)=>{const R=(pos.real+pos.q*(px-pos.e)*pos.d-pos.e*AC.fee*2)/pos.risk;tr.push({R,wave:'3',d:pos.d,t:pos.t,how:pos.how});pos=null;blk=t};
  for(let i=30;i<N;i++){const b=B[i];
-  if(pos){const d=pos.d;if(d>0?b.l<=pos.sl:b.h>=pos.sl){close(pos.sl,b.t);continue}
+  if(pos){const d=pos.d;if(d>0?b.l<=pos.sl:b.h>=pos.sl){close(pos.sl,B[i-1].t);continue}
    if(pos.tp&&!pos.tpHit&&(d>0?b.h>=pos.tp:b.l<=pos.tp)){pos.tpHit=true;pos.real+=.5*(pos.tp-pos.e)*d;pos.q=.5;pos.sl=d>0?Math.max(pos.sl,pos.e):Math.min(pos.sl,pos.e)}
    const ns=wrStop(pos.w,Z,B,i);if(ns!=null&&d*(ns-pos.sl)>0&&d*(b.c-ns)>0)pos.sl=ns;continue}
-  if(!s){s=wrSetup(Z,B,i,c,c.dev,blk);if(s&&c.htf&&htfTrend(B.slice(0,i+1),4)!==s.d){blk=s.a.t;s=null}if(!s)continue}
+  if(!s){s=wrSetup(Z,B,i,c,c.dev,blk);if(s&&c.htf&&htfTrend(B.slice(0,i+1),4)!==s.d){blk=s.a.t;s=null}if(!s)continue;
+   /* wie live: Kerzen seit Punkt 1 nachholen – passiert dort schon etwas, ist das Setup vorbei */let j=i-1;while(j>0&&B[j].t>s.a.t)j--;for(j++;j<i&&s;j++){if(wrStep(s,B[j],mode)){blk=s.a.t;s=null}}if(!s)continue}
   const r=wrStep(s,b,mode);if(!r)continue;
   if(r.act==='drop'){blk=s.a.t;s=null;continue}
   pos={d:s.d,e:b.c,sl:r.sl,risk:Math.abs(b.c-r.sl),tp:c.wrx==='half'&&s.d*(r.tp-b.c)>0?r.tp:null,q:1,real:0,t:b.t,how:r.how,w:{d:s.d,at:s.a.t,ap:s.a.p}};blk=b.t;s=null}
@@ -3891,11 +3892,12 @@ function eForm(){const chip=(id,vals,cur,lab,set)=>{$(id).innerHTML=vals.map(v=>
  {const wr=!!EB.wr;chip('#eStr',['wr','el'],wr?'wr':'el',v=>v==='wr'?'🌊 Wellen-Reiter':'Elliott klassisch',v=>{EB.wr=v==='wr'});
   chip('#eWre',['both','zone','brk'],EB.wre||'both',v=>({both:'Zone + Ausbruch',zone:'nur Zone',brk:'nur Ausbruch'})[v],v=>EB.wre=v);
   chip('#eWrx',['stop','half'],EB.wrx||'stop',v=>v==='stop'?'nur über Stop':'½ am Ziel 1,618',v=>EB.wrx=v);
+  chip('#eWrs',['S','M','L'],EB.wrs||'M',v=>({S:'klein',M:'mittel',L:'groß'})[v],v=>EB.wrs=v);
   chip('#eRiskQ',[10,20,50,100],EB.riskUsd,v=>v+' $',v=>{EB.riskUsd=+v});
   $('#eWrBox').style.display=wr?'':'none';['#eWavesRow','#eRec','#eTPl','#eTstR','#eSFl'].forEach(id=>{const e=$(id);if(e)e.style.display=wr?'none':''});
   ['#eDevR','#eWtfOnL','#eWtf','#eFineL','#eFslR','#eRModeR','#eKel','#eRiskRow','#eUDr','#eMultiB'].forEach(id=>{const e=$(id);if(e)e.style.display='none'});$('#eRiskUsdF').style.display='';
   $('#eWrNote').innerHTML='Impuls 0 → 1 · Einstieg bei 61,8 % (Stop unter 0) – oder, wenn die Zone nicht erreicht wird, beim Ausbruch über 1 (Stop unter Welle 2). Danach wandert der Stop nur an Wellenpunkte: über Hoch 1 → Tief 2, über Hoch 3 → Tief 4 … Short gespiegelt. Ein Trade pro Trend.'}
- if(EB.wr){const B=S.bars,dv=eDev(),Z=zigzag(B,dv).filter(p=>!p.prov),s=B.length>30?wrSetup(Z,B,B.length-1,{dir:EB.dir},dv,0):null;
+ if(EB.wr){const B=S.bars,dv=eDev()*(WR_F[EB.wrs]||WR_F.M),Z=zigzag(B,dv).filter(p=>!p.prov),s=B.length>30?wrSetup(Z,B,B.length-1,{dir:EB.dir},dv,0):null;
   $('#ePrev').innerHTML=`<div class="mut" style="font-size:12px;line-height:1.5">🌊 <b>Wellen-Reiter</b> – ${tfName(curTf())} jetzt: ${s?`Impuls ${s.d>0?'aufwärts':'abwärts'} 0 = ${fmt(s.o.p)} → 1 = ${fmt(s.a.p)} · Zone 61,8 % = <b>${fmt(s.a.p-s.d*WR_Z*s.imp)}</b> · Ausbruch ${s.d>0?'über':'unter'} ${fmt(s.a.p)}`:'kein frischer Impuls – der Bot wartet'}</div>`;return}
  const z=zigzag(S.bars,eDev()).filter(p=>!p.prov),m=eMatch(z,{waves:{'1':1,'3':1,'5':1,A:1,C:1},dir:'both'});
  $('#ePrev').innerHTML=`<div class="mut" style="font-size:12px;line-height:1.5">Aufwärts: <b class="ok">Long</b> in Welle 1, 3, 5 · <b class="bad">Short</b> in A und C. Abwärts genau umgekehrt. Jede Zeiteinheit zählt und handelt für sich (eigene Position, eigener Stop).<br>

@@ -12,7 +12,7 @@
 //   ANTHROPIC_API_KEY  (Secret)  für die Claude-Analyse in der App (console.anthropic.com)
 //   ALLOWED_ORIGIN     (Text)    https://w4cf2z7k76-ai.github.io
 
-const VERSION = '4.42';
+const VERSION = '4.43';
 const LTF = { '15m': '5m', '1h': '15m', '4h': '1h', '1D': '4h' }; // feiner Einstieg: kleinere Zeiteinheit
 const HOSTS = { demo: 'https://api-demo.bybit.com', live: 'https://api.bybit.com' };
 const RECV = '10000';
@@ -526,7 +526,7 @@ function makeEngine(ctx) {
  const ok=res.filter(m=>cfg.waves[m.wave]&&(cfg.dir==='both'||(cfg.dir==='long')===(m.side>0)));if(!ok.length)return null;
  ok.sort((a,b)=>b.len-a.len);return ok[0]}
   /* 🌊 Wellen-Reiter: Impuls 0→1, Einstieg in der Zone (61,8 %) oder beim Ausbruch über 1, Stop unter 0 (bzw. Welle-2-Tief), Stop nur an Wellenpunkten nachziehen. Short gespiegelt. */
-const WR_Z=.618,WR_X=.786,WR_B=.0015;
+const WR_Z=.618,WR_X=.786,WR_B=.0015,WR_F={S:.5,M:.75,L:1}; // Wellen-Größe: klein / mittel / groß (Anteil der automatischen Größe)
 function wrSetup(Z,B,i,cfg,dev,blk){let k=Z.length;while(k>0&&Z[k-1].c>i)k--;if(k<2)return null;const o=Z[k-2],a=Z[k-1];if(o.t===a.t)return null;const d=a.t===1?1:-1;
  const imp=Math.abs(a.p-o.p);if(imp<1.7*dev*a.p)return null;if(B[a.i].t<=(blk||0))return null;if(cfg.dir&&cfg.dir!=='both'&&(cfg.dir==='long')!==(d>0))return null;
  return{d,o:{p:o.p,t:B[o.i].t},a:{p:a.p,t:B[a.i].t},imp,ex:a.p,n:Math.max(3,a.i-o.i),k:0}}
@@ -541,7 +541,7 @@ function wrStop(w,Z,B,i){const d=w.d;let ai=-1;for(let j=i;j>=0;j--)if(B[j].t<=w
  for(const h of H){let ex=null;for(let j=h.i+1;j<=i;j++){const b=B[j];ex=ex==null?(d>0?b.l:b.h):(d>0?Math.min(ex,b.l):Math.max(ex,b.h));if(d*(b.c-h.p)>0){const s=ex*(1-d*WR_B);if(best==null||d*(s-best)>0)best=s;break}}}return best}
 function wrTick(bt,tf,st,kr,onClose){const live=S.src==='binance'&&!S.full&&tf!==curTf();if(!onClose&&!live)return false;
  const B=tfBars(tf);if(!B||B.length<30)return false;const i=B.length-1,lt=B[i].t;if(st.wrT===lt)return false;const first=st.wrT==null;st.wrT=lt;
- const dev=bt.dev||st.dev||(st.dev=devOf(B)),Z=zigzag(B,dev).filter(p=>!p.prov),mode=bt.wre||'both',my=AC.pos.filter(p=>p.bot===bt.id&&p.btf===tf);
+ const dev=(bt.dev||devOf(B))*(WR_F[bt.wrs]||WR_F.M),Z=zigzag(B,dev).filter(p=>!p.prov),mode=bt.wre||'both',my=AC.pos.filter(p=>p.bot===bt.id&&p.btf===tf);
  if((bt.tfOff||[]).includes(tf)){st.wr=null;st.last=tfName(tf)+': ⏸ Zeiteinheit aus';return true}
  if(my.length){st.wrBlk=lt;st.wr=null;my.forEach(p=>{if(!p.wr||p.sl==null)return;const ns=wrStop(p.wr,Z,B,i);if(ns!=null&&p.dir*(ns-p.sl)>0&&p.dir*(lastP()-ns)>0){p.sl=ns;st.last=`${tfName(tf)}: 🌊 Stop an Wellenpunkt nachgezogen → ${fmt(ns)}`;if(!isRp())toast(st.last)}});
   st.view={k:'wrp',txt:'🌊 Position läuft – der Stop wandert nur an Wellenpunkte (Tief von Welle 2, dann Welle 4 …)'};return true}
@@ -2134,7 +2134,7 @@ export default {
         const cfg = (await KV.get('bxcfg', 'json')) || { bots: {}, map: {} }; cfg.bots = cfg.bots || {}; cfg.map = cfg.map || {};
         const saveCfg = () => KV.put('bxcfg', JSON.stringify(cfg));
         if (op === 'cfg') { // App meldet ihre Bybit-Bots (ohne Rechenstand)
-          const nb = {}; (b.bots || []).forEach(x => { if (x && x.id != null && x.ex === 'bybit') { const o = cfg.bots[x.id] || {}; nb[x.id] = { id: x.id, type: x.type, key: x.key, label: x.label, ex: 'bybit', state: o.uStop ? 'stopped' : x.state, uStop: o.uStop || undefined, tfs: x.tfs, waves: x.waves, dir: x.dir, risk: x.risk, riskUsd: x.riskUsd || 0, kelly: !!x.kelly, sf: !!x.sf, kc: x.kelly && x.kc ? { auto: !!x.kc.auto, bt: x.kc.bt || null, budget: +x.kc.budget || 0, warm: +x.kc.warm || .5, min: +x.kc.min || .25, max: +x.kc.max || 2, stop: +x.kc.stop || 50, pnl0: +x.kc.pnl0 || 0, wd: +x.kc.wd || 0 } : null, lev: x.lev, tp: x.tp, ud: !!x.ud, tp1r: x.tp1r !== false, fine: !!x.fine, fsl: ['eng', 'mittel', 'weit'].includes(x.fsl) ? x.fsl : 'eng', wtf: x.wtf && typeof x.wtf === 'object' ? Object.fromEntries(Object.entries(x.wtf).filter(([t, w]) => (x.tfs || []).includes(t) && w && typeof w === 'object').map(([t, w]) => [t, Object.fromEntries(Object.entries(w).map(([k, v]) => [k, !!v]))])) : null, tfOff: Array.isArray(x.tfOff) ? x.tfOff.filter(t => (x.tfs || []).includes(t)) : [], htf: x.htf, tst: ['now', '1r', 'tp1'].includes(x.tst) ? x.tst : '1r', wr: !!x.wr, wre: ['both', 'zone', 'brk'].includes(x.wre) ? x.wre : 'both', wrx: x.wrx === 'half' ? 'half' : 'stop', dev: x.dev || 0, skipFirst: x.skipFirst, trades: 0, pnl: 0, inv: 0, cyc: 0, t0: x.t0, resumeT: o.resumeT || 0 }; } });
+          const nb = {}; (b.bots || []).forEach(x => { if (x && x.id != null && x.ex === 'bybit') { const o = cfg.bots[x.id] || {}; nb[x.id] = { id: x.id, type: x.type, key: x.key, label: x.label, ex: 'bybit', state: o.uStop ? 'stopped' : x.state, uStop: o.uStop || undefined, tfs: x.tfs, waves: x.waves, dir: x.dir, risk: x.risk, riskUsd: x.riskUsd || 0, kelly: !!x.kelly, sf: !!x.sf, kc: x.kelly && x.kc ? { auto: !!x.kc.auto, bt: x.kc.bt || null, budget: +x.kc.budget || 0, warm: +x.kc.warm || .5, min: +x.kc.min || .25, max: +x.kc.max || 2, stop: +x.kc.stop || 50, pnl0: +x.kc.pnl0 || 0, wd: +x.kc.wd || 0 } : null, lev: x.lev, tp: x.tp, ud: !!x.ud, tp1r: x.tp1r !== false, fine: !!x.fine, fsl: ['eng', 'mittel', 'weit'].includes(x.fsl) ? x.fsl : 'eng', wtf: x.wtf && typeof x.wtf === 'object' ? Object.fromEntries(Object.entries(x.wtf).filter(([t, w]) => (x.tfs || []).includes(t) && w && typeof w === 'object').map(([t, w]) => [t, Object.fromEntries(Object.entries(w).map(([k, v]) => [k, !!v]))])) : null, tfOff: Array.isArray(x.tfOff) ? x.tfOff.filter(t => (x.tfs || []).includes(t)) : [], htf: x.htf, tst: ['now', '1r', 'tp1'].includes(x.tst) ? x.tst : '1r', wr: !!x.wr, wre: ['both', 'zone', 'brk'].includes(x.wre) ? x.wre : 'both', wrx: x.wrx === 'half' ? 'half' : 'stop', wrs: ['S', 'M', 'L'].includes(x.wrs) ? x.wrs : 'M', dev: x.dev || 0, skipFirst: x.skipFirst, trades: 0, pnl: 0, inv: 0, cyc: 0, t0: x.t0, resumeT: o.resumeT || 0 }; } });
           Object.values(cfg.bots).forEach(o => { if (!nb[o.id]) nb[o.id] = { ...o, state: 'stopped' }; });
           cfg.bots = nb; Object.assign(cfg.map, b.map || {}); if (b.dlb != null) cfg.dlb = +b.dlb || 0; if (b.rmax != null) cfg.rmax = +b.rmax || 0; if (b.dmax != null) cfg.dmax = Math.max(0, Math.min(10, parseInt(b.dmax, 10) || 0)); if (b.cal !== undefined) cfg.cal = b.cal && (+b.cal.b > 0 || +b.cal.a > 0) ? { b: Math.max(0, Math.min(240, +b.cal.b || 0)), a: Math.max(0, Math.min(240, +b.cal.a || 0)) } : null; await saveCfg();
         } else if (op === 'stop') { const o = cfg.bots[b.id]; if (o) { o.state = 'stopped'; o.uStop = true; await saveCfg(); } } // von dir gestoppt → bleibt gestoppt, auch wenn ein alter App-Stand ihn noch als laufend meldet
