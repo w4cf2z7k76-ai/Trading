@@ -1,0 +1,27 @@
+name: Labor-Kursdaten (nur auf Knopfdruck)
+on:
+  workflow_dispatch:
+    inputs:
+      syms:
+        description: 'Paare (Komma)'
+        default: 'BTCUSDT,ETHUSDT,SOLUSDT,XRPUSDT,BNBUSDT,DOGEUSDT'
+      days:
+        description: 'Tage zurück'
+        default: '540'
+permissions:
+  contents: read
+jobs:
+  kurse:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 tools/kurse.py
+        env:
+          SYMS: ${{ github.event.inputs.syms }}
+          DAYS: ${{ github.event.inputs.days }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kurse
+          path: kurse/
+          retention-days: 7
