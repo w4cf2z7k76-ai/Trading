@@ -12,7 +12,7 @@
 //   ANTHROPIC_API_KEY  (Secret)  für die Claude-Analyse in der App (console.anthropic.com)
 //   ALLOWED_ORIGIN     (Text)    https://w4cf2z7k76-ai.github.io
 
-const VERSION = '4.41';
+const VERSION = '4.42';
 const LTF = { '15m': '5m', '1h': '15m', '4h': '1h', '1D': '4h' }; // feiner Einstieg: kleinere Zeiteinheit
 const HOSTS = { demo: 'https://api-demo.bybit.com', live: 'https://api.bybit.com' };
 const RECV = '10000';
@@ -472,7 +472,7 @@ function makeEngine(ctx) {
   function finishPos(p,why){AC.pos=AC.pos.filter(x=>x!==p);const qx=p.exits.reduce((s,e)=>s+e.q,0)||1,avg=p.exits.reduce((s,e)=>s+e.px*e.q,0)/qx,r=p.real/(p.risk$||1);
  AC.hist.push({key:p.key,label:p.label,mode:pmode(p),lev:p.lev||1,dir:p.dir,entry:p.entry,exit:avg,pnl:p.real,R:r,t0:p.t0,t1:nowT(),why,replay:!!p.replay,bot:p.bot||null,wave:p.wave||null,id:p.id,tf:p.btf||p.tf||null,strat:p.bot?'Elliott-Bot':(p.strat||null),copy:p.copy||undefined,note:''});shotLater(p,'b');
  toast(`${p.dir>0?'Long':'Short'} geschlossen (${why}): ${money(p.real)} · ${fR(r)}`);if(!p.replay)notify(p.bot?'bot':'trade',`${p.real>=0?'✅':'❌'} ${p.label} ${p.dir>0?'Long':'Short'} geschlossen`,`${why} · ${money(p.real)} · ${fR(r)}`,{tab:p.bot?'bots':pmode(p),pid:p.id})}
-  function whySL(p){if(p.sl===p.sl0)return'Stop';if(p.sl===p.entry)return'Break-even';return p.dir*(p.sl-p.entry)>0?'Trailing-Stop':'Stop'}
+  function whySL(p){if(p.wr&&p.sl!==p.sl0)return'Wellen-Stop';if(p.sl===p.sl0)return'Stop';if(p.sl===p.entry)return'Break-even';return p.dir*(p.sl-p.entry)>0?'Trailing-Stop':'Stop'}
   function onPrice(h,l,c,closed){if(SY.ro)return;let ch=false;const fresh=new Set();if(fin(c))AC.pos.forEach(p=>{if(mine(p))p.lpx=c});try{alCheck(h,l,c);if(closed&&!S.bg)setTimeout(divNotify,50)}catch(_){}
  AC.ord.filter(mine).forEach(o=>{const d=o.dir;let fp=null;
   if(o.type==='limit'){if(d>0?l<=o.price:h>=o.price)fp=o.price}
@@ -525,7 +525,36 @@ function makeEngine(ctx) {
    {const q=P(3);if(q[1]>q[0]&&q[2]<q[1]&&q[2]>q[0]){const r=(q[1]-q[2])/(q[1]-q[0]);if(r>=.382&&r<=.786)res.push({len:3,wave:'3',side:s,stop:s*q[2],tp:s*(q[2]+1.618*(q[1]-q[0])),names:['0','1','2']})}}}}
  const ok=res.filter(m=>cfg.waves[m.wave]&&(cfg.dir==='both'||(cfg.dir==='long')===(m.side>0)));if(!ok.length)return null;
  ok.sort((a,b)=>b.len-a.len);return ok[0]}
-  function htfTrend(B,f){const a=[];for(let i=B.length-1;i>=0;i-=f)a.unshift(B[i].c);if(a.length<5)return 0;const k=2/(Math.min(20,a.length)+1);let e=a[0];a.forEach(v=>e=v*k+e*(1-k));return a[a.length-1]>=e?1:-1}
+  /* 🌊 Wellen-Reiter: Impuls 0→1, Einstieg in der Zone (61,8 %) oder beim Ausbruch über 1, Stop unter 0 (bzw. Welle-2-Tief), Stop nur an Wellenpunkten nachziehen. Short gespiegelt. */
+const WR_Z=.618,WR_X=.786,WR_B=.0015;
+function wrSetup(Z,B,i,cfg,dev,blk){let k=Z.length;while(k>0&&Z[k-1].c>i)k--;if(k<2)return null;const o=Z[k-2],a=Z[k-1];if(o.t===a.t)return null;const d=a.t===1?1:-1;
+ const imp=Math.abs(a.p-o.p);if(imp<1.7*dev*a.p)return null;if(B[a.i].t<=(blk||0))return null;if(cfg.dir&&cfg.dir!=='both'&&(cfg.dir==='long')!==(d>0))return null;
+ return{d,o:{p:o.p,t:B[o.i].t},a:{p:a.p,t:B[a.i].t},imp,ex:a.p,n:Math.max(3,a.i-o.i),k:0}}
+function wrStep(s,x,mode){const d=s.d;s.k++;s.ex=d>0?Math.min(s.ex,x.l):Math.max(s.ex,x.h);
+ if(d>0?x.l<=s.o.p:x.h>=s.o.p)return{act:'drop',why:'Kurs hinter Punkt 0'};
+ const r=d*(s.a.p-s.ex)/s.imp;if(r>WR_X)return{act:'drop',why:'Rücksetzer tiefer als 78,6 %'};const tp=s.ex+d*1.618*s.imp;
+ if(mode!=='brk'&&r>=WR_Z&&d*(s.a.p-x.c)>0)return{act:'in',how:'Zone',sl:s.o.p*(1-d*WR_B),tp};
+ if(d*(x.c-s.a.p)>0){if(mode==='zone')return{act:'drop',why:'Zone verpasst – Welle 3 läuft ohne uns'};return{act:'in',how:'Ausbruch',sl:s.ex*(1-d*WR_B),tp}}
+ if(s.k>3*s.n+5)return{act:'drop',why:'zu lange keine Entscheidung'};return null}
+function wrStop(w,Z,B,i){const d=w.d;let ai=-1;for(let j=i;j>=0;j--)if(B[j].t<=w.at){ai=B[j].t===w.at?j:-1;break}if(ai<0)return null;
+ const H=[{i:ai,p:w.ap}];for(const q of Z)if(q.i>ai&&q.c<=i&&q.t===d)H.push(q);let best=null;
+ for(const h of H){let ex=null;for(let j=h.i+1;j<=i;j++){const b=B[j];ex=ex==null?(d>0?b.l:b.h):(d>0?Math.min(ex,b.l):Math.max(ex,b.h));if(d*(b.c-h.p)>0){const s=ex*(1-d*WR_B);if(best==null||d*(s-best)>0)best=s;break}}}return best}
+function wrTick(bt,tf,st,kr,onClose){const live=S.src==='binance'&&!S.full&&tf!==curTf();if(!onClose&&!live)return false;
+ const B=tfBars(tf);if(!B||B.length<30)return false;const i=B.length-1,lt=B[i].t;if(st.wrT===lt)return false;const first=st.wrT==null;st.wrT=lt;
+ const dev=bt.dev||st.dev||(st.dev=devOf(B)),Z=zigzag(B,dev).filter(p=>!p.prov),mode=bt.wre||'both',my=AC.pos.filter(p=>p.bot===bt.id&&p.btf===tf);
+ if((bt.tfOff||[]).includes(tf)){st.wr=null;st.last=tfName(tf)+': ⏸ Zeiteinheit aus';return true}
+ if(my.length){st.wrBlk=lt;st.wr=null;my.forEach(p=>{if(!p.wr||p.sl==null)return;const ns=wrStop(p.wr,Z,B,i);if(ns!=null&&p.dir*(ns-p.sl)>0&&p.dir*(lastP()-ns)>0){p.sl=ns;st.last=`${tfName(tf)}: 🌊 Stop an Wellenpunkt nachgezogen → ${fmt(ns)}`;if(!isRp())toast(st.last)}});
+  st.view={k:'wrp',txt:'🌊 Position läuft – der Stop wandert nur an Wellenpunkte (Tief von Welle 2, dann Welle 4 …)'};return true}
+ if(!st.wr){const s=wrSetup(Z,B,i,bt,dev,st.wrBlk);if(s){const tg=`${tfName(tf)}: 🌊 ${s.d>0?'Long':'Short'}`;
+   if(bt.htf&&htfTrend(B,tf==='5m'?12:4)!==s.d){st.wrBlk=s.a.t;st.last=tg+' – gefiltert (Trend höhere ZE)'}
+   else{st.wr=s;const j0=B.findIndex(b=>b.t===s.a.t)+1;for(let j=j0;j<i&&st.wr;j++){const r=wrStep(s,B[j],mode);if(r){st.wrBlk=s.a.t;st.wr=null;st.last=tg+' – '+(r.act==='drop'?'verworfen ('+r.why+')':'schon vorbei (vor dem Start)')}}}}}
+ const s=st.wr;if(!s){st.view={k:'wr0',txt:'🌊 wartet auf einen neuen Impuls (0 → 1)'};return true}
+ const tg=`${tfName(tf)}: 🌊 ${s.d>0?'Long':'Short'}`,r=wrStep(s,B[i],mode);
+ if(r&&r.act==='drop'){st.wrBlk=s.a.t;st.wr=null;st.last=tg+' – verworfen ('+r.why+')';return true}
+ if(r&&r.act==='in'){st.wrBlk=lt;st.wr=null;if(first&&bt.skipFirst){st.last=tg+' – beim Start schon vorbei';return true}
+  eOpenBot(bt,tf,st,{side:s.d,wave:'3',tp:r.tp,wr:{d:s.d,at:s.a.t,ap:s.a.p,how:r.how}},lastP(),r.sl,dev,kr,tg+' ('+r.how+')');return true}
+ const zp=s.a.p-s.d*WR_Z*s.imp;st.view={k:'wr'+s.a.t,txt:`🌊 ${s.d>0?'Long':'Short'} vorbereitet: ${mode!=='brk'?`Zone ${fmt(zp)} (61,8 %)`:''}${mode==='both'?' oder ':''}${mode!=='zone'?`Ausbruch ${s.d>0?'über':'unter'} ${fmt(s.a.p)}`:''} · Stop ${s.d>0?'unter':'über'} 0 (${fmt(s.o.p)})`};return true}
+function htfTrend(B,f){const a=[];for(let i=B.length-1;i>=0;i-=f)a.unshift(B[i].c);if(a.length<5)return 0;const k=2/(Math.min(20,a.length)+1);let e=a[0];a.forEach(v=>e=v*k+e*(1-k));return a[a.length-1]>=e?1:-1}
   function aggBars(B,src,dst){if(!B.length||dst<src||dst%src)return null;if(dst===src)return B;const out=[];let cur=null;
  for(const b of B){const k=Math.floor(b.t/dst)*dst;if(!cur||cur.t!==k){cur={t:k,o:b.o,h:b.h,l:b.l,c:b.c,v:b.v||0};out.push(cur)}else{cur.h=Math.max(cur.h,b.h);cur.l=Math.min(cur.l,b.l);cur.c=b.c;cur.v+=b.v||0}}
  if((B[B.length-1].t+src)%dst!==0)out.pop();return out}
@@ -533,19 +562,19 @@ function makeEngine(ctx) {
  if(S.src==='binance'&&!S.full&&tf!=='csv'){const c=S.tfData[tf];return c&&c.sym===S.sym?c.bars.slice(0,-1):null}
  return tf==='csv'?null:aggBars(S.bars,S.tfms,TFMS[tf])}
   const devOf=B=>{const n=Math.min(150,B.length);let s=0;for(let i=B.length-n;i<B.length;i++)s+=(B[i].h-B[i].l)/B[i].c;return nearestDev(s/n*4)};
-  function eMig(bt){if(!bt.tfs){bt.tfs=[bt.tf||curTf()];bt.st={}}bt.st=bt.st||{};if(bt.type==='elliott'&&bt.tp1r!==false){bt.tp1r=false}}
+  function eMig(bt){if(!bt.tfs){bt.tfs=[bt.tf||curTf()];bt.st={}}bt.st=bt.st||{};if(bt.type==='elliott'&&bt.tp1r!==false){bt.tp1r=false}if(bt.type==='elliott'){if(bt.fine)bt.fine=false;if(bt.ud)bt.ud=false;if(bt.wtf)bt.wtf=null;if(bt.kelly){const u=Math.round(((bt.kr&&bt.kr.pct)||bt.risk||1)/100*(AC.bal||0));bt.riskUsd=bt.riskUsd>0?bt.riskUsd:(u>=5?u:20);bt.kelly=false;bt.kr=null}}}
   const ELT={'15m':'5m','1h':'15m','4h':'1h','1D':'4h'};
   function eTfCfg(c,tf){return c&&c.wtf&&c.wtf[tf]?{...c,waves:c.wtf[tf]}:c}
   function eOpenBot(bt,tf,st,m,px,sl,dev,kr,tg){if(m.side*(px-sl)<=0){st.last=tg+' – verworfen (Kurs schon hinter Stop)';return}
  const dist=Math.abs(px-sl)/px,lev=Math.max(1,Math.min(bt.lev,Math.floor(.9/(dist+.006))));
- const tps=bt.tp&&m.side*(m.tp-px)>0?[{p:m.tp,pct:50},{p:px+m.side*Math.abs(m.tp-px)*6,pct:50}]:[];
+ const tps=m.wr?(bt.wrx==='half'&&m.side*(m.tp-px)>0?[{p:m.tp,pct:50}]:[]):bt.tp&&m.side*(m.tp-px)>0?[{p:m.tp,pct:50},{p:px+m.side*Math.abs(m.tp-px)*6,pct:50}]:[];
  if(tps.length&&bt.tp1r!==false){const r1=Math.abs(px-sl);if(Math.abs(tps[0].p-px)<r1){tps[0].p=px+m.side*r1;if(Math.abs(tps[1].p-px)<2*r1)tps[1].p=px+m.side*2*r1}}
  if(kr&&kr.paused){st.last=tg+' – ⏸ Pause nach 5 Verlusten';return}
  {const dh=bt.dlb?{pc:bt.dlb}:botDayHit();if(dh){st.last=tg+' – ⏸ Tageslimit Bots erreicht';if(!bt.dlb&&AC.gdbN!==dh.d){AC.gdbN=dh.d;notify('bot','🛑 Bots: Tagesverlust '+ff(dh.pc.toFixed(1))+' %',`Grenze ${ff(dh.mx)} % erreicht – keine neuen Bot-Trades bis Mitternacht. Laufende Positionen behalten Stop und Ziele.`)}return}}
  {const mx=bt.dmx!=null?+bt.dmx:(+AC.gdd||0);if(mx>0&&!isRp()){const n=AC.pos.filter(q=>q.bot!=null&&!q.replay&&q.dir===m.side).length;if(n>=mx){st.last=`${tg} – übersprungen (schon ${n} Bot-Trades ${m.side>0?'Long':'Short'}, Grenze ${mx})`;return}}}
  {const cp=isRp()?null:calPauseNow();if(cp){st.last=`${tg} – ⏸ Termin-Pause bis ${calHM(cp.u)} (${cp.n})`;if(AC.gcalN!==cp.t){AC.gcalN=cp.t;notify('bot','⏸ Bots: Termin-Pause',`${cp.n} um ${calHM(cp.t)} – keine neuen Bot-Trades bis ${calHM(cp.u)}. Laufende Positionen behalten Stop und Ziele.`)}return}}
- const p=openPos({key:pkey(),label:(S.custom||S.sym)+' 🤖'+tfName(tf),mode:'fut',dir:m.side,sl,tps,be:true,trail:dev*100,tst:bt.tst||'1r',ttp:0,csl:false,riskPct:kr?kr.pct:bt.riskUsd>0&&AC.bal>0?bt.riskUsd/AC.bal*100:bt.risk,base:kr?kr.base:undefined,lev,replay:isRp()},px);
- if(p){p.bot=bt.id;p.btf=tf;p.wave=m.wave;bt.trades++;st.last=`${tg} eröffnet @ ${fmt(px)}`;toast('🤖 '+st.last);notify('bot','🤖 '+(S.custom||S.sym)+' Elliott-Bot',st.last)}else st.last=tg+' – abgelehnt (Margin)'}
+ const p=openPos({key:pkey(),label:(S.custom||S.sym)+' 🤖'+tfName(tf),mode:'fut',dir:m.side,sl,tps,be:true,trail:m.wr?0:dev*100,tst:bt.tst||'1r',ttp:0,csl:false,riskPct:kr?kr.pct:bt.riskUsd>0&&AC.bal>0?bt.riskUsd/AC.bal*100:bt.risk,base:kr?kr.base:undefined,lev,replay:isRp()},px);
+ if(p){p.bot=bt.id;p.btf=tf;p.wave=m.wave;if(m.wr)p.wr=m.wr;bt.trades++;st.last=`${tg} eröffnet @ ${fmt(px)}`;toast('🤖 '+st.last);notify('bot','🤖 '+(S.custom||S.sym)+(m.wr?' 🌊 Wellen-Reiter':' Elliott-Bot'),st.last)}else st.last=tg+' – abgelehnt (Margin)'}
   function eFineLive(bt,tf,st,kr){const pd=st.pend,L0=ELT[tf];if(!pd||!L0)return false;const now=nowT(),px=lastP(),d=pd.side,drop=w=>{st.pend=null;st.last=pd.tg+' – verworfen ('+w+')';return true};
  if(d>0?px<=pd.stop:px>=pd.stop)return drop('Setup ungültig vor Bestätigung');
  const LB=tfBars(L0);if(!LB||!LB.length){if(now>pd.end)return drop('keine Bestätigung auf '+tfName(L0));return false}
@@ -573,7 +602,7 @@ function makeEngine(ctx) {
   if(kr&&kr.stop){bt.state='stopped';bt.kStop=kr.why;ch=true;notify('bot','🛑 '+bt.label+' Elliott-Bot gestoppt',bt.kStop);return}
   if(kr&&kr.paused&&bt.kPs!==kr.pauseUntil){bt.kPs=kr.pauseUntil;ch=true;notify('bot','⏸ '+bt.label+': 5 Verluste in Folge',`Der Bot macht 24 Std. Pause – bis ${new Date(kr.pauseUntil).toLocaleString('de-DE',{weekday:'short',hour:'2-digit',minute:'2-digit'})}`)}
   if(kr){if(kr.neg&&!bt.kNeg){bt.kNeg=1;ch=true;notify('bot','🎲 '+bt.label+': Kelly ≤ 0',`Der Bot bringt im Schnitt Verlust – er handelt jetzt nur noch mit dem Minimum ${ff(kr.mn)} %. Einstellungen prüfen.`)}else if(!kr.neg&&bt.kNeg){bt.kNeg=0;ch=true}}
-  bt.tfs.forEach(tf=>{const st=bt.st[tf]||(bt.st[tf]={});if(st.pend&&(!bt.fine||!ELT[tf]||(bt.tfOff||[]).includes(tf)))st.pend=null;if(st.pend&&eFineLive(bt,tf,st,kr))ch=true;
+  bt.tfs.forEach(tf=>{const st=bt.st[tf]||(bt.st[tf]={});if(bt.wr){if(wrTick(bt,tf,st,kr,onClose))ch=true;return}if(st.pend&&(!bt.fine||!ELT[tf]||(bt.tfOff||[]).includes(tf)))st.pend=null;if(st.pend&&eFineLive(bt,tf,st,kr))ch=true;
    const live=S.src==='binance'&&!S.full&&tf!==curTf();if(!onClose&&!live)return;
    const B=tfBars(tf);if(!B||B.length<30)return;if(st.sh){const k0=(st.shs||[]).length;shTick(st,B);if((st.shs||[]).length!==k0)ch=true}const dev=bt.dev||st.dev||(st.dev=devOf(B));
    const zA=zigzag(B,dev),z=zA.filter(p=>!p.prov);{const v=eView(zA,eTfCfg(bt,tf),dev);if(v){if(!st.view||st.view.k!==v.k)ch=true;st.view=v}else if(st.view){st.view=null;ch=true}}
@@ -1062,6 +1091,7 @@ async function bxManage(env, p, x, now, pref) {
   if (p.manual) return null; // von Hand übernommen: Stop/Ziele nicht mehr automatisch verschieben
   const cur = bxNum(x.stopLoss, 0); let want = cur > 0 ? cur : p.sl, why = null;
   if (p.hits >= 1 && p.be && d * (p.entry - want) > 0) { want = p.entry; why = 'be'; }
+  if (p.wr && p.sl > 0 && (cur <= 0 || d * (p.sl - want) > 0)) { want = p.sl; why = 'wr'; } // 🌊 Wellen-Reiter: Stop vom Bot an Wellenpunkte gezogen
   let last = null;
   if (p.trail > 0) {
     const age = now - p.t0, tf = age < 950 * 60e3 ? '1m' : '15m', ms = tf === '1m' ? 60e3 : 9e5;
@@ -1075,10 +1105,10 @@ async function bxManage(env, p, x, now, pref) {
   }
   want = bxRnd(want, p.tick, -d);
   if (why && (cur <= 0 || d * (want - cur) >= p.tick * .999)) {
-    if (last != null && d * (last - want) <= 0) { await bxClose(env, p, x, why === 'be' ? 'Einstand' : 'Nachzieh-Stop'); return 'closed'; }
+    if (last != null && d * (last - want) <= 0) { await bxClose(env, p, x, why === 'be' ? 'Einstand' : why === 'wr' ? 'Wellen-Stop' : 'Nachzieh-Stop'); return 'closed'; }
     try { await bxCall(env, 'POST', '/v5/position/trading-stop', { category: 'linear', symbol: p.code, stopLoss: bxS(want, p.tick), slTriggerBy: p.trig || 'LastPrice', tpslMode: 'Full', positionIdx: 0 }); }
     catch (e) { // Kurs schon (fast) am neuen Stop → wie in der App sofort schließen, sonst nächste Minute erneut
-      if (last != null && d * (last - want) <= Math.abs(want) * .002) { await bxClose(env, p, x, why === 'be' ? 'Einstand' : 'Nachzieh-Stop'); return 'closed'; } throw e; }
+      if (last != null && d * (last - want) <= Math.abs(want) * .002) { await bxClose(env, p, x, why === 'be' ? 'Einstand' : why === 'wr' ? 'Wellen-Stop' : 'Nachzieh-Stop'); return 'closed'; } throw e; }
     p.sl = want; if (why === 'trail') p.slMoved = true; return why;
   }
   return null;
@@ -2104,7 +2134,7 @@ export default {
         const cfg = (await KV.get('bxcfg', 'json')) || { bots: {}, map: {} }; cfg.bots = cfg.bots || {}; cfg.map = cfg.map || {};
         const saveCfg = () => KV.put('bxcfg', JSON.stringify(cfg));
         if (op === 'cfg') { // App meldet ihre Bybit-Bots (ohne Rechenstand)
-          const nb = {}; (b.bots || []).forEach(x => { if (x && x.id != null && x.ex === 'bybit') { const o = cfg.bots[x.id] || {}; nb[x.id] = { id: x.id, type: x.type, key: x.key, label: x.label, ex: 'bybit', state: o.uStop ? 'stopped' : x.state, uStop: o.uStop || undefined, tfs: x.tfs, waves: x.waves, dir: x.dir, risk: x.risk, riskUsd: x.riskUsd || 0, kelly: !!x.kelly, sf: !!x.sf, kc: x.kelly && x.kc ? { auto: !!x.kc.auto, bt: x.kc.bt || null, budget: +x.kc.budget || 0, warm: +x.kc.warm || .5, min: +x.kc.min || .25, max: +x.kc.max || 2, stop: +x.kc.stop || 50, pnl0: +x.kc.pnl0 || 0, wd: +x.kc.wd || 0 } : null, lev: x.lev, tp: x.tp, ud: !!x.ud, tp1r: x.tp1r !== false, fine: !!x.fine, fsl: ['eng', 'mittel', 'weit'].includes(x.fsl) ? x.fsl : 'eng', wtf: x.wtf && typeof x.wtf === 'object' ? Object.fromEntries(Object.entries(x.wtf).filter(([t, w]) => (x.tfs || []).includes(t) && w && typeof w === 'object').map(([t, w]) => [t, Object.fromEntries(Object.entries(w).map(([k, v]) => [k, !!v]))])) : null, tfOff: Array.isArray(x.tfOff) ? x.tfOff.filter(t => (x.tfs || []).includes(t)) : [], htf: x.htf, dev: x.dev || 0, skipFirst: x.skipFirst, trades: 0, pnl: 0, inv: 0, cyc: 0, t0: x.t0, resumeT: o.resumeT || 0 }; } });
+          const nb = {}; (b.bots || []).forEach(x => { if (x && x.id != null && x.ex === 'bybit') { const o = cfg.bots[x.id] || {}; nb[x.id] = { id: x.id, type: x.type, key: x.key, label: x.label, ex: 'bybit', state: o.uStop ? 'stopped' : x.state, uStop: o.uStop || undefined, tfs: x.tfs, waves: x.waves, dir: x.dir, risk: x.risk, riskUsd: x.riskUsd || 0, kelly: !!x.kelly, sf: !!x.sf, kc: x.kelly && x.kc ? { auto: !!x.kc.auto, bt: x.kc.bt || null, budget: +x.kc.budget || 0, warm: +x.kc.warm || .5, min: +x.kc.min || .25, max: +x.kc.max || 2, stop: +x.kc.stop || 50, pnl0: +x.kc.pnl0 || 0, wd: +x.kc.wd || 0 } : null, lev: x.lev, tp: x.tp, ud: !!x.ud, tp1r: x.tp1r !== false, fine: !!x.fine, fsl: ['eng', 'mittel', 'weit'].includes(x.fsl) ? x.fsl : 'eng', wtf: x.wtf && typeof x.wtf === 'object' ? Object.fromEntries(Object.entries(x.wtf).filter(([t, w]) => (x.tfs || []).includes(t) && w && typeof w === 'object').map(([t, w]) => [t, Object.fromEntries(Object.entries(w).map(([k, v]) => [k, !!v]))])) : null, tfOff: Array.isArray(x.tfOff) ? x.tfOff.filter(t => (x.tfs || []).includes(t)) : [], htf: x.htf, tst: ['now', '1r', 'tp1'].includes(x.tst) ? x.tst : '1r', wr: !!x.wr, wre: ['both', 'zone', 'brk'].includes(x.wre) ? x.wre : 'both', wrx: x.wrx === 'half' ? 'half' : 'stop', dev: x.dev || 0, skipFirst: x.skipFirst, trades: 0, pnl: 0, inv: 0, cyc: 0, t0: x.t0, resumeT: o.resumeT || 0 }; } });
           Object.values(cfg.bots).forEach(o => { if (!nb[o.id]) nb[o.id] = { ...o, state: 'stopped' }; });
           cfg.bots = nb; Object.assign(cfg.map, b.map || {}); if (b.dlb != null) cfg.dlb = +b.dlb || 0; if (b.rmax != null) cfg.rmax = +b.rmax || 0; if (b.dmax != null) cfg.dmax = Math.max(0, Math.min(10, parseInt(b.dmax, 10) || 0)); if (b.cal !== undefined) cfg.cal = b.cal && (+b.cal.b > 0 || +b.cal.a > 0) ? { b: Math.max(0, Math.min(240, +b.cal.b || 0)), a: Math.max(0, Math.min(240, +b.cal.a || 0)) } : null; await saveCfg();
         } else if (op === 'stop') { const o = cfg.bots[b.id]; if (o) { o.state = 'stopped'; o.uStop = true; await saveCfg(); } } // von dir gestoppt → bleibt gestoppt, auch wenn ein alter App-Stand ihn noch als laufend meldet
