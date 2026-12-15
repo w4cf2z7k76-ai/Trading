@@ -1,8 +1,9 @@
 # Holt öffentliche Kerzen (Binance-Marktdaten-Spiegel, ohne Schlüssel) für Tests in Claudes Simulations-Labor.
-# Ergebnis: kurse/<SYMBOL>_<TF>.json = [[t,o,h,l,c,v], ...] – wird als Artefakt hochgeladen, nicht ins Repo geschrieben.
+# Ergebnis: kurse/<SYMBOL>_<TF>.json = [[t,o,h,l,c,v,taker_kauf_v], ...] – wird als Artefakt hochgeladen, nicht ins Repo geschrieben.
 import json, os, time, urllib.request
 SYMS = (os.environ.get('SYMS') or 'BTCUSDT,ETHUSDT,SOLUSDT,XRPUSDT,BNBUSDT,DOGEUSDT').split(',')
-TFS = {'15m': 15*60e3, '1h': 36e5, '4h': 4*36e5, '1d': 864e5}
+ALL = {'15m': 15*60e3, '1h': 36e5, '4h': 4*36e5, '1d': 864e5}
+TFS = {k: v for k, v in ALL.items() if k in (os.environ.get('TFS') or '15m,1h,4h,1d').split(',')}
 DAYS = int(os.environ.get('DAYS') or '540')
 os.makedirs('kurse', exist_ok=True)
 def get(url):
@@ -21,7 +22,7 @@ for s in SYMS:
         while start < now:
             d = get(f'https://data-api.binance.vision/api/v3/klines?symbol={s}&interval={tf}&startTime={int(start)}&limit=1000')
             if not d: break
-            out += [[k[0], float(k[1]), float(k[2]), float(k[3]), float(k[4]), float(k[5])] for k in d]
+            out += [[k[0], float(k[1]), float(k[2]), float(k[3]), float(k[4]), float(k[5]), float(k[9])] for k in d]  # + Taker-Kaufvolumen
             start = d[-1][0] + ms
             time.sleep(0.15)
         out = [k for k in out if k[0] + ms <= now]  # nur fertige Kerzen

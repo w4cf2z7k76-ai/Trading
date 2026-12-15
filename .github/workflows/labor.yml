@@ -8,6 +8,9 @@ on:
       days:
         description: 'Tage zurück'
         default: '540'
+      tfs:
+        description: 'Zeiteinheiten (Komma)'
+        default: '15m,1h,4h,1d'
 permissions:
   contents: write
 jobs:
@@ -20,6 +23,7 @@ jobs:
         env:
           SYMS: ${{ github.event.inputs.syms }}
           DAYS: ${{ github.event.inputs.days }}
+          TFS: ${{ github.event.inputs.tfs }}
       - name: Kurse in eigenen Zweig „labor-daten“ legen (überschreibt den alten Stand, App und main bleiben unberührt)
         run: |
           cd kurse
