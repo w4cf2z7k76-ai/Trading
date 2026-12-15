@@ -285,7 +285,7 @@ html.compact h4{margin:4px 0}
         <div class="mut" id="eTfNote" style="font-size:11px"></div>
         <div class="row" style="flex-wrap:wrap">Wellen-Größe <span class="chips" id="eDev" style="margin:0"></span></div>
         <div class="row">Handeln <span class="chips" id="eWaves" style="margin:0"></span></div>
-         <div class="row" style="margin:4px 0"><button id="eRec" style="font-size:12px;white-space:normal;text-align:left;max-width:100%">✨ Empfohlen (Test 6 Monate): 1h + 4h · alle Wellen · feiner Einstieg · USDT.D</button></div>
+         <div class="row" style="margin:4px 0"><button id="eRec" style="font-size:12px;white-space:normal;text-align:left;max-width:100%">✨ Empfohlen: 1h + 4h · Wellen 1·3·5 · Trend-Filter · Nachzieh ab +1 R · ohne feinen Einstieg</button></div>
          <label class="row" style="margin:2px 0"><input type="checkbox" id="eWtfOn"> Wellen je Zeiteinheit getrennt</label><div id="eWtf"></div>
          <label class="row" style="margin:2px 0"><input type="checkbox" id="eFine"> 🎯 Feiner Einstieg: erst bei Bestätigung auf der kleineren Zeiteinheit (1h→15m, 4h→1h)</label>
          <div class="row" id="eFslR" style="margin:2px 0 6px 28px;flex-wrap:wrap"><span class="mut" style="font-size:12px">Stop dabei</span><div class="seg" id="eFsl"><button data-fs="eng">eng</button><button data-fs="mittel">mittel</button><button data-fs="weit">weit</button></div></div>
@@ -1877,7 +1877,7 @@ const curTf=()=>S.custom?'csv':S.tf;
 const TFL=['5m','15m','1h','4h','1D'];
 
 const tfName=tf=>tf==='csv'?'CSV':tf;
-const EB={dev:0,tfs:null,waves:{'1':true,'3':true,'5':true,A:true,C:true},dir:'both',risk:1,riskUsd:0,lev:10,tp:true,htf:false,tst:'1r',ex:'app',kelly:false,kmode:'fix',sf:true,kc:{budget:1000,warm:.5,min:.25,max:2,stop:50}};
+const EB={dev:0,tfs:null,waves:{'1':true,'3':true,'5':true,A:false,C:false},dir:'both',risk:1,riskUsd:0,lev:10,tp:true,htf:true,fine:false,tst:'1r',ex:'app',kelly:false,kmode:'fix',sf:true,kc:{budget:1000,warm:.5,min:.25,max:2,stop:50}};
 const WNAME={'1':'Welle 1','3':'Welle 3','5':'Welle 5',A:'Welle A',C:'Welle C'};
 S.tfData={};
 function impOK(q){const w1=q[1]-q[0],w3=q[3]-q[2],w5=q[5]-q[4];return q[1]>q[0]&&q[2]<q[1]&&q[2]>q[0]&&q[3]>q[1]&&q[4]<q[3]&&q[4]>q[1]&&q[5]>q[4]&&q[5]>q[3]&&!(w3<w1&&w3<w5)}
@@ -3833,7 +3833,7 @@ function eForm(){const chip=(id,vals,cur,lab,set)=>{$(id).innerHTML=vals.map(v=>
    el.querySelectorAll('[data-wt]').forEach(b=>b.onclick=()=>{const[t,k]=b.dataset.wt.split('|');EB.wtf[t][k]=!EB.wtf[t][k];eForm()});
 }
   else el.innerHTML='';
-  $('#eWtfOn').onchange=e=>{EB.wtfOn=e.target.checked;eForm()};$('#eRec').onclick=()=>{EB.tfs=['1h','4h'];EB.wtfOn=false;Object.keys(WNAME).forEach(k=>EB.waves[k]=true);EB.fine=true;EB.ud=true;EB.htf=false;eForm();toast('Empfehlung eingestellt: 1h + 4h · alle Wellen · feiner Einstieg · USDT.D')};$('#eFine').onchange=e=>{EB.fine=e.target.checked;eForm()};$('#eFslR').style.display=EB.fine?'flex':'none';$('#eFsl').querySelectorAll('[data-fs]').forEach(b=>{b.classList.toggle('on',(EB.fsl||'eng')===b.dataset.fs);b.onclick=()=>{EB.fsl=b.dataset.fs;eForm()}})}
+  $('#eWtfOn').onchange=e=>{EB.wtfOn=e.target.checked;eForm()};$('#eRec').onclick=()=>{EB.tfs=['1h','4h'];EB.wtfOn=false;Object.keys(WNAME).forEach(k=>EB.waves[k]=['1','3','5'].includes(k));EB.fine=false;EB.ud=false;EB.htf=true;EB.tst='1r';EB.kelly=false;EB.kmode='fix';eForm();toast('Empfehlung eingestellt: 1h + 4h · Wellen 1·3·5 · Trend-Filter · Nachzieh ab +1 R · ohne feinen Einstieg')};$('#eFine').onchange=e=>{EB.fine=e.target.checked;eForm()};$('#eFslR').style.display=EB.fine?'flex':'none';$('#eFsl').querySelectorAll('[data-fs]').forEach(b=>{b.classList.toggle('on',(EB.fsl||'eng')===b.dataset.fs);b.onclick=()=>{EB.fsl=b.dataset.fs;eForm()}})}
  chip('#eDir',['both','long','short'],EB.dir,v=>({both:'Beide',long:'Nur Long',short:'Nur Short'})[v],v=>EB.dir=v);
  EB.kmode=EB.kmode||(EB.kelly?'kelly':'fix');chip('#eRMode',['fix','kelly','auto'],EB.kmode,v=>({fix:'Fest',kelly:'🎲 Kelly',auto:'🤖 Auto'})[v],v=>{EB.kmode=v;EB.kelly=v!=='fix'});
  {const sf=$('#eSF');sf.checked=EB.sf!==false;sf.onchange=()=>EB.sf=sf.checked}
