@@ -12,7 +12,7 @@ on:
         description: 'Zeiteinheiten (Komma)'
         default: '15m,1h,4h,1d'
       quelle:
-        description: 'binance, aktien, funding oder oi'
+        description: 'binance, aktien, funding, oi oder fng'
         default: 'binance'
       zweig:
         description: 'Ziel-Zweig'
@@ -25,7 +25,7 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
-      - run: python3 tools/${{ github.event.inputs.quelle == 'aktien' && 'aktien' || (github.event.inputs.quelle == 'funding' && 'funding' || (github.event.inputs.quelle == 'oi' && 'oi' || 'kurse')) }}.py
+      - run: python3 tools/${{ github.event.inputs.quelle == 'aktien' && 'aktien' || (github.event.inputs.quelle == 'funding' && 'funding' || (github.event.inputs.quelle == 'oi' && 'oi' || (github.event.inputs.quelle == 'fng' && 'fng' || 'kurse'))) }}.py
         env:
           SYMS: ${{ github.event.inputs.syms }}
           DAYS: ${{ github.event.inputs.days }}
