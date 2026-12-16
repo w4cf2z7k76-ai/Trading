@@ -12,17 +12,17 @@ on:
         description: 'Zeiteinheiten (Komma)'
         default: '15m,1h,4h,1d'
       quelle:
-        description: 'binance, aktien oder funding'
+        description: 'binance, aktien, funding oder oi'
         default: 'binance'
 permissions:
   contents: write
 jobs:
   kurse:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
-      - run: python3 tools/${{ github.event.inputs.quelle == 'aktien' && 'aktien' || (github.event.inputs.quelle == 'funding' && 'funding' || 'kurse') }}.py
+      - run: python3 tools/${{ github.event.inputs.quelle == 'aktien' && 'aktien' || (github.event.inputs.quelle == 'funding' && 'funding' || (github.event.inputs.quelle == 'oi' && 'oi' || 'kurse')) }}.py
         env:
           SYMS: ${{ github.event.inputs.syms }}
           DAYS: ${{ github.event.inputs.days }}
