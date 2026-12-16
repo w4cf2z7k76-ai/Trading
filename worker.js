@@ -12,7 +12,7 @@
 //   ANTHROPIC_API_KEY  (Secret)  für die Claude-Analyse in der App (console.anthropic.com)
 //   ALLOWED_ORIGIN     (Text)    https://w4cf2z7k76-ai.github.io
 
-const VERSION = '4.43';
+const VERSION = '4.44';
 const LTF = { '15m': '5m', '1h': '15m', '4h': '1h', '1D': '4h' }; // feiner Einstieg: kleinere Zeiteinheit
 const HOSTS = { demo: 'https://api-demo.bybit.com', live: 'https://api.bybit.com' };
 const RECV = '10000';
@@ -113,13 +113,25 @@ async function sendPush(env, sub, msg) {
 }
 // 💾 KV nicht beschreibbar (Limit/Störung): vor neuen Trades prüfen, ob der Server noch speichern kann – sonst würde er neue Positionen vergessen
 let KVW = 0, KVFULL_PUSH = 0;
-function kvWrap(env) { const K = env && env.WDESK; if (!K || K.__g) return; try { const put = K.put.bind(K); K.put = async (...a) => { KVW++; try { return await put(...a); } catch (e) { if (/limit exceeded/i.test(e && e.message)) kvFullNote(env); throw e; } }; K.__g = true; } catch (_) {} }
+// 🧠 App-Stand (snap) ist groß → nur einmal laden und an alle Leser verteilen (20 s), beim Schreiben verwerfen
+let SNAPC = null, SNAPON = false; // geteilt nur innerhalb der minütlichen Server-Läufe
+function snapGet(env) { const K = env.__KV0 || env.WDESK, now = Date.now(); if (!SNAPON) return K.get('snap', 'json').catch(() => null); if (SNAPC && SNAPC.K === K && now - SNAPC.t < 20e3) return SNAPC.p; const p = K.get('snap', 'json').catch(() => null); SNAPC = { K, t: now, p }; return p; }
+function kvWrap(env) { const K = env && env.WDESK; if (!K || K.__g) return; try { const put = K.put.bind(K); K.put = async (...a) => { KVW++; if (a[0] === 'snap') SNAPC = null; try { return await put(...a); } catch (e) { if (/limit exceeded/i.test(e && e.message)) kvFullNote(env); throw e; } }; K.__g = true; } catch (_) {} }
 function kvFullNote(env) { elogPush('server', 'Server-Speicher voll / nicht beschreibbar (Cloudflare KV) – keine neuen Trades, bis wieder gespeichert werden kann', false); if (Date.now() - KVFULL_PUSH > 3 * 36e5) { KVFULL_PUSH = Date.now(); pushAll(env, { title: '⚠️ Server-Speicher voll', body: 'Cloudflare KV nimmt nichts an – vorerst keine neuen Trades. Offene Positionen: Stop/Ziele liegen bei Bybit.' }).catch(() => null); } }
 async function kvOK(env, cache) { if (cache && cache.v != null) return cache.v; const K = env.__KV0 || env.WDESK; let ok = true; try { await K.put('kvt', String(Date.now())); } catch (e) { ok = !/limit exceeded/i.test(e && e.message); } if (cache) cache.v = ok; return ok; }
 // 🩺 Fehler-Protokoll: Fehler aus allen Server-Läufen sammeln (gleiche zusammengefasst), 7 Tage / max. 300 Einträge
 let ELOG = [];
 const ELOG_KNOWN = /Deribit.*(403|gesperrt)|^(BTC|ETH) Bybit: HTTP 403|Binance.*(403|451|gesperrt)|Positionierung: keine Daten|HTTP 429/i;
 function elogPush(a, m, imp) { ELOG.push({ a, m: String(m || '').replace(/(token|secret|key|sign|password)=?[^\s&,]*/gi, '$1=…').slice(0, 300), imp: !!imp, t: Date.now() }); }
+// 📦 Größe der wichtigsten Server-Speicher (stündlich, nacheinander) → Fehler-Protokoll
+const SZK = ['snap', 'bx', 'bxcfg', 'eng', 'osnap:BTC', 'osnap:ETH', 'eqh', 'elog', 'whinb', 'L:bx'];
+async function szRun(env) {
+  const KV = env.WDESK; if (!KV) return; const now = Date.now(), o = (await KV.get('kvsz', 'json')) || { t: 0 };
+  if (now - o.t < 3600e3) return; const s = {};
+  for (const k of SZK) { try { const v = await KV.get(k); if (v != null) s[k] = v.length; } catch (_) {} }
+  await KV.put('kvsz', JSON.stringify({ t: now, s }));
+  if ((s.snap || 0) > 8e6) elogPush('server', `App-Stand auf dem Server sehr groß (${(s.snap / 1e6).toFixed(1).replace('.', ',')} MB) – Speichergrenze des Servers in Gefahr`, true);
+}
 async function elogFlush(env) {
   const items = ELOG; ELOG = []; if (!env.WDESK) return;
   const KV = env.WDESK, now = Date.now(), day = new Date(now).toISOString().slice(0, 10), wc = KVW; KVW = 0;
@@ -137,7 +149,7 @@ async function elogFlush(env) {
 // Schalter aus der App (Mitteilungen): msg.kind = live | trade | bot | alarm | report | etf … – ausgeschaltet → Server schickt nichts
 async function ntOff(env, kind) {
   if (!kind) return false;
-  try { const KV = env.__KV0 || env.WDESK, snap = await KV.get('snap', 'json'), raw = snap && snap.data && snap.data.wdesk_notif; const nt = raw ? (typeof raw === 'string' ? JSON.parse(raw) : raw) : null;
+  try { const snap = await snapGet(env), raw = snap && snap.data && snap.data.wdesk_notif; const nt = raw ? (typeof raw === 'string' ? JSON.parse(raw) : raw) : null;
     return !!(nt && nt[kind] === false); } catch (_) { return false; }
 }
 async function pushAll(env, msg, skipAlive) {
@@ -197,7 +209,7 @@ async function etfRun(env, now = Date.now()) {
   if (!st.init) { st.init = 1; st.p = big.map(x => x.d).slice(-20); await KV.put('etfst', JSON.stringify(st)); return; } // erster Lauf: Altes nicht melden
   const neu = big.filter(x => !seen.has(x.d) && D.indexOf(x) >= D.length - 3);
   if (neu.length) {
-    let on = true; try { const snap = await KV.get('snap', 'json'), nt = snap && snap.data && jp(snap.data.wdesk_notif); if (nt && nt.etf === false) on = false; } catch (_) {}
+    let on = true; try { const snap = await snapGet(env), nt = snap && snap.data && jp(snap.data.wdesk_notif); if (nt && nt.etf === false) on = false; } catch (_) {}
     for (const x of neu) { seen.add(x.d); if (!on) continue; const v = +x.v, a = Math.abs(v), f = (v >= 0 ? '+' : '−') + (a >= 1000 ? (a / 1000).toFixed(2).replace('.', ',') + ' Mrd. $' : Math.round(a) + ' Mio. $'), dd = x.d.split('-').reverse().join('.');
       await pushAll(env, { title: v > 0 ? '🏦 Großer ETF-Zufluss' : '🏦 Großer ETF-Abfluss', body: `US-Bitcoin-ETFs am ${dd}: ${f}`, sym: '' }).catch(() => null); }
     st.p = [...seen].sort().slice(-20);
@@ -1262,7 +1274,8 @@ async function bxHistQ(env, b) {
   out.sort((a, c) => c.t - a.t); return { ok: true, list: out.slice(0, 500), days, part: calls >= 36 };
 }
 
-async function bxHand(env, b, opt = {}) {
+async function bxHand(env, b, opt = {}) { const x = await withLock(env, { wait: 25 }, () => bxHand0(env, b, opt)); if (!x) throw new Error('Server gerade beschäftigt – bitte gleich noch einmal'); return x.r; }
+async function bxHand0(env, b, opt = {}) {
   const KV = env.WDESK; if (!KV) throw new Error('Speicher (KV) fehlt');
   if (!(env.BYBIT_DEMO_KEY && env.BYBIT_DEMO_SECRET)) throw new Error('Kein Bybit-Demo-Schlüssel auf dem Server');
   const { bx } = await bxLoad(KV), now = opt.now || Date.now(), ev = [], res = { ok: true };
@@ -1406,7 +1419,23 @@ async function bxHand(env, b, opt = {}) {
 const bxDay = t => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Berlin' }).format(new Date(t));
 const bxLim = cfg => cfg.dayLim == null ? 3 : cfg.dayLim;
 const bxLocked = (cfg, now) => !!(cfg.lock && cfg.lock.d === bxDay(now));
-async function bxRun(env, opt = {}) {
+// 🔒 Lauf-Sperre: nie zwei Bot-Läufe/Handaktionen gleichzeitig auf demselben Konto (sonst doppelte Orders oder überschriebener Stand)
+const LOCKS = {};
+async function runLock(env, k, own, op, ttl) {
+  if (env.BYEU) { try { const stub = env.BYEU.get(env.BYEU.idFromName('eu1'), { locationHint: 'weur' }); const r = await stub.fetch('https://eu/lock', { method: 'POST', body: JSON.stringify({ k, own, op, ttl }) }); const j = await r.json(); if (j && typeof j.ok === 'boolean') return j.ok; } catch (_) {} }
+  const now = Date.now(), L = LOCKS[k];
+  if (op === 'get') { if (L && L.own !== own && L.exp > now) return false; LOCKS[k] = { own, exp: now + ttl }; return true; }
+  if (L && L.own === own) delete LOCKS[k]; return true;
+}
+async function withLock(env, opt, fn) {
+  const own = Math.random().toString(36).slice(2) + Date.now().toString(36), k = (env.__live ? 'L:' : '') + 'bxrun';
+  let got = await runLock(env, k, own, 'get', 55e3);
+  for (let i = 0; !got && i < (opt.wait || 0); i++) { await new Promise(r => setTimeout(r, 1000)); got = await runLock(env, k, own, 'get', 55e3); }
+  if (!got) return null;
+  try { return { r: await fn() }; } finally { try { await runLock(env, k, own, 'del', 0); } catch (_) {} }
+}
+async function bxRun(env, opt = {}) { const x = await withLock(env, opt, () => bxRun0(env, opt)); return x ? x.r : { skip: 'busy' }; }
+async function bxRun0(env, opt = {}) {
   const KV = env.WDESK; if (!KV) return { skip: 'nokv' };
   if (!(env.BYBIT_DEMO_KEY && env.BYBIT_DEMO_SECRET)) return { skip: 'nokey' };
   const now = opt.now || Date.now(), t0run = Date.now();
@@ -1644,7 +1673,7 @@ async function fltEval(env, sym, code, dir, px) {
 async function whRun(env) {
   const KV = env.WDESK; if (!KV) return; const now = Date.now(), st = (await KV.get('whst', 'json')) || { t: 0, snap: {} };
   if (now - st.t < 115e3) return;
-  let sm = null; try { const sn = await KV.get('snap', 'json'), raw = sn && sn.data && sn.data.wdesk_sm; sm = raw ? (typeof raw === 'string' ? JSON.parse(raw) : raw) : null; } catch (_) {}
+  let sm = null; try { const sn = await snapGet(env), raw = sn && sn.data && sn.data.wdesk_sm; sm = raw ? (typeof raw === 'string' ? JSON.parse(raw) : raw) : null; } catch (_) {}
   const W = ((sm && sm.watch) || []).filter(w => w && /^0x[0-9a-fA-F]{40}$/.test(w.a)).slice(0, 10);
   st.t = now;
   if (!W.length) { st.snap = {}; await KV.put('whst', JSON.stringify(st)); return; }
@@ -1862,6 +1891,11 @@ export class BybitEU {
   constructor(state, env) { this.state = state; this.colo = null; }
   async fetch(req) {
     try {
+      if (new URL(req.url).pathname === '/lock') { // kein await dazwischen → atomar
+        const { k, own, op, ttl } = await req.json(), now = Date.now(), L = (this.locks = this.locks || {}), c = L[k];
+        if (op === 'get') { if (c && c.own !== own && c.exp > now) return Response.json({ ok: false }); L[k] = { own, exp: now + Math.min(120e3, +ttl || 55e3) }; return Response.json({ ok: true }); }
+        if (c && c.own === own) delete L[k]; return Response.json({ ok: true });
+      }
       const { url, init } = await req.json();
       if (!/^https:\/\/(api(-demo)?\.bybit\.com|api\.bytick\.com|data-api\.binance\.vision|api\.binance\.com|fapi\.binance\.com|www\.okx\.com|www\.deribit\.com)\//.test(url)) return Response.json({ ok: false, error: 'url' });
       const r = await fetch(url, init); const txt = await r.text();
@@ -1912,7 +1946,7 @@ async function mrRun(env, opt = {}) {
   const R = v => (v >= 0 ? '+' : '') + v.toFixed(1).replace('.', ',') + ' R', part = (A, nm) => { if (!A.length) return null; const w = A.filter(t => (t.pnl || 0) > 0).length, pnl = A.reduce((a, t) => a + (+t.pnl || 0), 0), sr = A.reduce((a, t) => a + (isFinite(t.R) ? +t.R : 0), 0);
     return `${nm}: ${bxMoney(pnl)} (${R(sr)}) · ${A.length} Trade${A.length > 1 ? 's' : ''} · ${Math.round(w / A.length * 100)} % Treffer`; };
   const bx = (await KV.get('bx', 'json')) || { pos: [], hist: [] }, Hb = (bx.hist || []).filter(t => t.t1 >= y0 && t.t1 < y1);
-  const snap = await KV.get('snap', 'json'), acct = snap && snap.data ? jp(snap.data.wdesk_acct) : null, Hs = (acct && Array.isArray(acct.hist) ? acct.hist : []).filter(t => !t.replay && t.ex !== 'bybit' && t.t1 >= y0 && t.t1 < y1);
+  const snap = await snapGet(env), acct = snap && snap.data ? jp(snap.data.wdesk_acct) : null, Hs = (acct && Array.isArray(acct.hist) ? acct.hist : []).filter(t => !t.replay && t.ex !== 'bybit' && t.t1 >= y0 && t.t1 < y1);
   const lines = [part(Hb, '🟠 Bybit Demo'), part(Hs, 'Spielgeld')].filter(Boolean); if (!lines.length) lines.push('Gestern keine abgeschlossenen Trades.');
   const all = [...Hb, ...Hs].filter(t => isFinite(t.pnl)).sort((a, b) => b.pnl - a.pnl);
   if (all.length > 1) lines.push(`Bester: ${String(all[0].label || '').replace(/ 🤖.*| 🟠/g, '')} ${bxMoney(all[0].pnl)} · Schwächster: ${String(all[all.length - 1].label || '').replace(/ 🤖.*| 🟠/g, '')} ${bxMoney(all[all.length - 1].pnl)}`);
@@ -1933,7 +1967,7 @@ async function repRun(env, opt = {}) {
   if (p.weekday !== 'Sun' || +p.hour < 18) return null;
   const wk = bxDay(now); const last = await KV.get('repn'); if (last === wk) return null;
   await KV.put('repn', wk);
-  const snap = await KV.get('snap', 'json'); const acct = snap && snap.data ? jp(snap.data.wdesk_acct) : null;
+  const snap = await snapGet(env); const acct = snap && snap.data ? jp(snap.data.wdesk_acct) : null;
   const L = (acct && Array.isArray(acct.hist) ? acct.hist : []).filter(t => !t.replay && t.t1 >= now - 7 * 864e5);
   if (!L.length) return { n: 0 };
   const part = (A, nm) => { if (!A.length) return null; const w = A.filter(t => t.R > 0).length, pnl = A.reduce((a, t) => a + (t.pnl || 0), 0), sR = A.reduce((a, t) => a + (t.R || 0), 0);
@@ -1947,8 +1981,8 @@ async function repRun(env, opt = {}) {
 }
 
 export default {
-  async scheduled(event, env, ctx) { KENV = env; kvWrap(env); const c = n => e => { elogPush('server', `${n}: ${e && e.message || e}`, true); return null; }; ctx.waitUntil(Promise.all([hbRun(env).catch(c('Wächter')), etfRun(env).catch(c('ETF-Zuflüsse')), ghRun(env).catch(c('GitHub-Anstoß')), watchRun(env).catch(c('Alarme')), engRun(env).catch(c('Automatik')), bxRun(env).catch(c('Bybit-Demo-Lauf')), optRun(env).catch(c('Options-Schnappschuss')), whRun(env).catch(c('Gefolgte Trader')), repRun(env).catch(c('Bericht')), mrRun(env).catch(c('Morgen-Bericht')), eqRun(env).catch(c('Kontostand')), ...(env.BYBIT_KEY && env.BYBIT_SECRET && env.WDESK ? [bxRun(liveEnv(env)).catch(c('Bybit-LIVE-Lauf')), eqRun(liveEnv(env)).catch(c('Kontostand LIVE'))] : [])]).then(() => elogFlush(env)).catch(() => null)); },
-  async fetch(req, env) {
+  async scheduled(event, env, ctx) { KENV = env; kvWrap(env); SNAPC = null; SNAPON = true; const c = n => e => { elogPush('server', `${n}: ${e && e.message || e}`, true); return null; }; ctx.waitUntil(Promise.all([hbRun(env).catch(c('Wächter')), etfRun(env).catch(c('ETF-Zuflüsse')), ghRun(env).catch(c('GitHub-Anstoß')), watchRun(env).catch(c('Alarme')), engRun(env).catch(c('Automatik')), bxRun(env).catch(c('Bybit-Demo-Lauf')), optRun(env).catch(c('Options-Schnappschuss')), whRun(env).catch(c('Gefolgte Trader')), repRun(env).catch(c('Bericht')), mrRun(env).catch(c('Morgen-Bericht')), eqRun(env).catch(c('Kontostand')), ...(env.BYBIT_KEY && env.BYBIT_SECRET && env.WDESK ? [bxRun(liveEnv(env)).catch(c('Bybit-LIVE-Lauf')), eqRun(liveEnv(env)).catch(c('Kontostand LIVE'))] : [])]).then(() => szRun(env).catch(() => null)).then(() => elogFlush(env)).catch(() => null)); },
+  async fetch(req, env, ctx) {
     KENV = env; kvWrap(env);
     const h = cors(env, req);
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: h });
@@ -2025,7 +2059,7 @@ export default {
       if (url.pathname === '/elog') {
         const KV = env.WDESK; if (!KV) return json(h, { ok: true, l: [] });
         if (req.method === 'POST') { const b = await req.json().catch(() => ({})); if (b.clear) await KV.put('elog', JSON.stringify({ w: Date.now(), l: [] })); }
-        const L = (await KV.get('elog', 'json')) || { l: [] }, day = new Date().toISOString().slice(0, 10); return json(h, { ok: true, l: L.l || [], kvw: L.c && L.c.d === day ? L.c.n + KVW : KVW });
+        const L = (await KV.get('elog', 'json')) || { l: [] }, day = new Date().toISOString().slice(0, 10); return json(h, { ok: true, l: L.l || [], kvw: L.c && L.c.d === day ? L.c.n + KVW : KVW, sz: (await KV.get('kvsz', 'json')) || null });
       }
       if (url.pathname === '/cp/cfg') {
         const KV = env.WDESK; if (!KV) return json(h, { error: 'nokv', msg: 'Speicher (KV) fehlt' }, 400);
@@ -2156,7 +2190,8 @@ export default {
         else if (op === 'eqh') { const L = (await KV.get('eqh', 'json')) || [], from = Date.now() - Math.max(1, Math.min(3650, +b.days || 30)) * 864e5, A = L.filter(x => x[0] >= from), st = Math.max(1, Math.ceil(A.length / 400)); return json(h, { ok: true, list: A.filter((_, i) => i % st === 0 || i === A.length - 1) }); }
         else if (op === 'hist') { try { return json(h, await bxHistQ(env, b)); } catch (e) { return json(h, { error: 'bybit', msg: e.message }, 400); } }
         else if (op !== 'state') return json(h, { error: 'notfound' }, 404);
-        let ran = null; if (op !== 'state' && op !== 'resume' && op !== 'hand' && op !== 'lim' && op !== 'mmode') ran = await bxRun(env).catch(e => ({ err: String(e.message || e) }));
+        let ran = null; if (op === 'kill') ran = await bxRun(env, { wait: 25 }).catch(e => ({ err: String(e.message || e) })); // Not-Aus: sofort schließen, notfalls kurz auf den laufenden Lauf warten
+        else if (op !== 'state' && op !== 'resume' && op !== 'hand' && op !== 'lim' && op !== 'mmode') { const p = bxRun(env, { wait: 20 }).catch(e => elogPush('server', 'Bot-Lauf nach Änderung: ' + (e && e.message || e), true)); if (ctx && ctx.waitUntil) ctx.waitUntil(p.then(() => elogFlush(env)).catch(() => null)); else ran = await p; } // Einstellung ist gespeichert → Antwort sofort, Lauf im Hintergrund
         const cfgN = ran ? ((await KV.get('bxcfg', 'json')) || cfg) : cfg;
         const { bx } = await bxLoad(KV); { const d = await bxDead(KV); bx.pos = bx.pos.filter(q => !(q.id != null && d[q.id])); } const out = { ok: true, inb: (bx.inb || []).slice(0, 100), botDay: bx.botDay != null ? bx.botDay : null, botDayHit: bx.botDay != null, acc: env.__live ? 'live' : 'demo', lim: env.__live ? liveLim(cfgN) : null, liveOn: env.__live ? liveOn(env) : null, key: !!(env.BYBIT_DEMO_KEY && env.BYBIT_DEMO_SECRET), ran, kill: cfgN.kill || 0, bots: {}, pos: [], hist: bx.hist.slice(0, 100), err: bx.err.filter(e => !/HTTP 403/.test(e.m)).slice(0, 10), w: bx.w || null, via: BXVIA.eu, day: { eq0: bx.day && bx.day.d === bxDay(Date.now()) ? bx.day.eq0 : null, lim: bxLim(cfgN), lock: bxLocked(cfgN, Date.now()) ? cfgN.lock : null },
           conn: { okT: bx.okT || null, failT: bx.failT || null, failMsg: bx.failMsg || null, down: !!bx.failPushed, hb: ((await (env.__KV0 || env.WDESK).get('hb', 'json')) || {}).t || null }, calp: bx.calp || null, cal: calCfg(cfgN.cal),
