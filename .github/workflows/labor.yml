@@ -14,6 +14,9 @@ on:
       quelle:
         description: 'binance, aktien, funding oder oi'
         default: 'binance'
+      zweig:
+        description: 'Ziel-Zweig'
+        default: 'labor-daten'
 permissions:
   contents: write
 jobs:
@@ -31,7 +34,7 @@ jobs:
       - name: Kurse in eigenen Zweig „labor-daten“ legen (überschreibt den alten Stand, App und main bleiben unberührt)
         run: |
           cd kurse
-          git init -q -b labor-daten
+          git init -q -b ${{ github.event.inputs.zweig }}
           git -c user.name=labor -c user.email=labor@users.noreply.github.com add .
           git -c user.name=labor -c user.email=labor@users.noreply.github.com commit -qm "Kursdaten $(date -u +%F)"
-          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" labor-daten
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" ${{ github.event.inputs.zweig }}
