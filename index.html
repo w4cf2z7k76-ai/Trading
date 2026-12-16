@@ -4195,13 +4195,13 @@ function chOpen(){chTick();chRender(true);$('#mCh').classList.add('open')}
 document.addEventListener('click',e=>{const b=e.target&&e.target.closest&&e.target.closest('[data-chopen]');if(b){e.preventDefault();document.querySelectorAll('.modal.open').forEach(m=>m.classList.remove('open'));chOpen()}});
 setInterval(()=>{try{chTick();if($('#mCh').classList.contains('open'))chRender()}catch(_){}},10000);
 
-/* 🎲 Monte-Carlo: 1.000 mögliche Verläufe der nächsten Trades, zufällig aus den bisherigen Ergebnissen (in R) gezogen */
+/* 🎲 Monte-Carlo: 10.000 mögliche Verläufe der nächsten Trades, zufällig aus den bisherigen Ergebnissen (in R) gezogen */
 const MC=Object.assign({src:'own',r:1,n:100},store('wdesk_mc')||{});let MCC={k:'',m:null};
 function mcRng(a){return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
 function mcSrc(){const H=AC.hist.filter(t=>!t.replay&&fin(t.R)),bots=[...new Set(H.filter(t=>t.bot!=null).map(t=>t.bot))];
  const L=[['own','Eigene',H.filter(t=>t.bot==null)],['bots','Alle Bots',H.filter(t=>t.bot!=null)],['all','Alle',H]];
  bots.forEach(id=>{const bt=AC.bots.find(b=>b.id==id);L.push(['b:'+id,'🤖 '+((bt&&bt.label)||('Bot '+id)),H.filter(t=>t.bot==id)])});return L}
-function mcRun(R,risk,n,runs=1000){const rnd=mcRng(R.length*7919+Math.round(risk*100)+n),end=[],dd=[],ls=[];
+function mcRun(R,risk,n,runs=10000){const rnd=mcRng(R.length*7919+Math.round(risk*100)+n),end=[],dd=[],ls=[];
  for(let k=0;k<runs;k++){let eq=1,pk=1,md=0,cur=0,mx=0;for(let i=0;i<n;i++){const r=R[Math.floor(rnd()*R.length)];eq*=Math.max(0,1+r*risk/100);if(eq>pk)pk=eq;const d=pk>0?1-eq/pk:1;if(d>md)md=d;if(r<0){cur++;if(cur>mx)mx=cur}else cur=0}end.push(eq-1);dd.push(md);ls.push(mx)}
  const q=(a,p)=>{const s=[...a].sort((x,y)=>x-y);return s[Math.min(s.length-1,Math.floor(p*s.length))]};
  return{med:q(end,.5),p5:q(end,.05),p95:q(end,.95),dd95:q(dd,.95),p20:dd.filter(x=>x>=.2).length/runs,loss:end.filter(x=>x<0).length/runs,ls95:q(ls,.95)}}
@@ -4219,7 +4219,7 @@ function mcHTML(){const L=mcSrc(),cur=L.find(x=>x[0]===MC.src)||L[0],R=cur[2].ma
  <tr><td>Chance auf −20 % Rückgang</td><td style="text-align:right" class="${m.p20>=.1?'bad':m.p20>0?'warn':'ok'}">${pct(m.p20)}</td></tr>
  <tr><td>Chance, am Ende im Minus zu sein</td><td style="text-align:right">${pct(m.loss)}</td></tr>
  <tr><td>Längste Verlustserie <small class="mut">(95 %)</small></td><td style="text-align:right">${m.ls95} in Folge</td></tr></table>
- <div class="mut" style="font-size:11px;margin-top:4px">1.000 mögliche Verläufe der nächsten ${MC.n} Trades, zufällig aus deinen bisherigen ${R.length} Ergebnissen (in R) gezogen, mit Zinseszins. ${R.length<20?'<span class="warn">Unter 20 Trades nur grobe Schätzung.</span> ':''}Vergangene Ergebnisse sind keine Garantie.</div></div>`}
+ <div class="mut" style="font-size:11px;margin-top:4px">10.000 mögliche Verläufe der nächsten ${MC.n} Trades, zufällig aus deinen bisherigen ${R.length} Ergebnissen (in R) gezogen, mit Zinseszins. ${R.length<20?'<span class="warn">Unter 20 Trades nur grobe Schätzung.</span> ':''}Vergangene Ergebnisse sind keine Garantie.</div></div>`}
 function mcBind(el){const set=(k,v)=>{MC[k]=v;store('wdesk_mc',MC);renderAcct(true)};el.querySelectorAll('[data-mcs]').forEach(b=>b.onclick=()=>set('src',b.dataset.mcs));el.querySelectorAll('[data-mcr]').forEach(b=>b.onclick=()=>set('r',+b.dataset.mcr));el.querySelectorAll('[data-mcn]').forEach(b=>b.onclick=()=>set('n',+b.dataset.mcn))}
 
 /* ---------- Backtest der Noten ---------- */
