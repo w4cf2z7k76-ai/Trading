@@ -27,6 +27,7 @@ jobs:
           SYMS: ${{ github.event.inputs.syms }}
           DAYS: ${{ github.event.inputs.days }}
           TFS: ${{ github.event.inputs.tfs }}
+          VOLL: '1'
       - name: Kurse in eigenen Zweig „labor-daten“ legen (überschreibt den alten Stand, App und main bleiben unberührt)
         run: |
           cd kurse
