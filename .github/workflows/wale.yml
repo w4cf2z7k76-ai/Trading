@@ -1,0 +1,56 @@
+name: Hyperliquid-Wale
+
+# Holt einmal am Tag die öffentliche Hyperliquid-Rangliste (ca. 40 MB) und legt die
+# 100 größten aktiven Konten als kleine wale.json ins Repo. Der Server fragt dann
+# stündlich nur deren Positionen ab (Netto Long/Short BTC und ETH, Anzeige im Tab „Smart“).
+on:
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rangliste laden
+        run: |
+          python3 - <<'PY'
+          import json, os, urllib.request, datetime as dt
+          try:
+              raw = urllib.request.urlopen(urllib.request.Request('https://stats-data.hyperliquid.xyz/Mainnet/leaderboard', headers={'User-Agent': 'wellen-desk'}), timeout=120).read()
+              rows = json.loads(raw).get('leaderboardRows') or []
+          except Exception as e:
+              print('Hyperliquid nicht erreichbar:', e); raise SystemExit(0)
+          # HLP und andere Hyperliquid-Tresore sind Marktmacher (abgesicherte Positionen) – nicht mitzählen
+          SKIP = {'0xdfc24b077bc1425ad1dea75bcb6f8158e10df303', '0x010461c14e146ac35fe42271bdc1134ee31c703a'}
+          L = []
+          for r in rows:
+              a = (r.get('ethAddress') or '').lower(); n = r.get('displayName') or ''
+              try: av = float(r.get('accountValue') or 0)
+              except ValueError: continue
+              w = {k: v for k, v in (r.get('windowPerformances') or [])}
+              try: vm = float((w.get('month') or {}).get('vlm') or 0)
+              except ValueError: vm = 0
+              if not a or a in SKIP or 'hlp' in n.lower() or 'vault' in n.lower() or vm <= 0: continue
+              L.append({'a': a, 'n': n[:24], 'av': round(av)})
+          L.sort(key=lambda x: -x['av']); L = L[:100]
+          if len(L) < 50:
+              print('Zu wenige Konten erkannt (', len(L), ') – alte Datei bleibt'); raise SystemExit(0)
+          old = None
+          if os.path.exists('wale.json'):
+              try: old = [x['a'] for x in json.load(open('wale.json')).get('list', [])]
+              except Exception: pass
+          if old == [x['a'] for x in L]:
+              print('Unverändert'); raise SystemExit(0)
+          json.dump({'updated': dt.datetime.now(dt.timezone.utc).isoformat(), 'source': 'Hyperliquid-Rangliste', 'n': len(rows), 'list': L}, open('wale.json', 'w'))
+          print(len(rows), 'Konten geprüft, Top', len(L), 'gespeichert, größtes', L[0])
+          PY
+      - name: Speichern
+        run: |
+          git config user.name "wale-bot"
+          git config user.email "wale-bot@users.noreply.github.com"
+          git add wale.json 2>/dev/null || exit 0
+          git diff --cached --quiet || (git commit -m "Hyperliquid-Wale aktualisiert" && (git push || (git pull --rebase && git push)))

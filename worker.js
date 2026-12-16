@@ -12,7 +12,7 @@
 //   ANTHROPIC_API_KEY  (Secret)  für die Claude-Analyse in der App (console.anthropic.com)
 //   ALLOWED_ORIGIN     (Text)    https://w4cf2z7k76-ai.github.io
 
-const VERSION = '4.46';
+const VERSION = '4.47';
 const LTF = { '15m': '5m', '1h': '15m', '4h': '1h', '1D': '4h' }; // feiner Einstieg: kleinere Zeiteinheit
 const HOSTS = { demo: 'https://api-demo.bybit.com', live: 'https://api.bybit.com' };
 const RECV = '10000';
@@ -124,7 +124,7 @@ let ELOG = [];
 const ELOG_KNOWN = /Deribit.*(403|gesperrt)|^(BTC|ETH) Bybit: HTTP 403|Binance.*(403|451|gesperrt)|Positionierung: keine Daten|HTTP 429/i;
 function elogPush(a, m, imp) { ELOG.push({ a, m: String(m || '').replace(/(token|secret|key|sign|password)=?[^\s&,]*/gi, '$1=…').slice(0, 300), imp: !!imp, t: Date.now() }); }
 // 📦 Größe der wichtigsten Server-Speicher (stündlich, nacheinander) → Fehler-Protokoll
-const SZK = ['snap', 'bx', 'bxcfg', 'eng', 'osnap:BTC', 'osnap:ETH', 'eqh', 'elog', 'whinb', 'L:bx'];
+const SZK = ['snap', 'bx', 'bxcfg', 'eng', 'osnap:BTC', 'osnap:ETH', 'eqh', 'elog', 'whinb', 'L:bx', 'hlw'];
 async function szRun(env) {
   const KV = env.WDESK; if (!KV) return; const now = Date.now(), o = (await KV.get('kvsz', 'json')) || { t: 0 };
   if (now - o.t < 3600e3) return; const s = {};
@@ -199,6 +199,28 @@ async function calEv() {
 function calPauseAt(ev, now, b, a) { b = +b || 0; a = +a || 0; if (!(b > 0 || a > 0) || !Array.isArray(ev)) return null; let r = null; for (const e of ev) { if (e.s !== 3 || e.cc !== 'USD' || !isFinite(e.t)) continue; if (now >= e.t - b * 6e4 && now < e.t + a * 6e4) { const u = e.t + a * 6e4; if (!r || u > r.u) r = { u, n: e.title, t: e.t }; } } return r; }
 const calCfg = c => c === undefined ? { b: 30, a: 15 } : c; // Standard: an (30 Min. vorher, 15 Min. nachher)
 const calHM = t => new Date(t).toLocaleTimeString('de-DE', { timeZone: 'Europe/Berlin', hour: '2-digit', minute: '2-digit' });
+// 🐋 Hyperliquid-Wale: stündlich Netto-Position (Long minus Short) der 100 größten aktiven Konten in BTC und ETH. Nur Anzeige (Tab „Smart“).
+// Die Kontoliste legt ein GitHub-Ablauf täglich als wale.json ins Repo (die Rangliste selbst ist ~40 MB – zu groß für den Server).
+const HLW_URL = 'https://raw.githubusercontent.com/w4cf2z7k76-ai/Trading/main/wale.json', HLW_COINS = ['BTC', 'ETH'];
+async function hlwRun(env, now = Date.now(), opt = {}) {
+  const KV = env.WDESK; if (!KV) return; const o = (await KV.get('hlw', 'json')) || { h: [] };
+  if (now - (o.t || 0) < 55 * 60e3 && !opt.force) return;
+  o.t = now; let L = null;
+  try { const r = await fetch(HLW_URL, { cf: { cacheTtl: 1800 } }); if (r.ok) { const j = await r.json(); L = (j.list || []).filter(x => /^0x[0-9a-f]{40}$/i.test(x.a)).slice(0, 100); o.src = j.updated || null; } } catch (_) {}
+  if (!L || !L.length) { o.err = 'Kontoliste (wale.json) fehlt noch – kommt mit dem täglichen GitHub-Ablauf'; await KV.put('hlw', JSON.stringify(o)); return; }
+  const hl = async b => { for (let k = 0; k < 2; k++) { try { if (k) await new Promise(r => setTimeout(r, 1500)); const r = await fetch('https://api.hyperliquid.xyz/info', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b), signal: AbortSignal.timeout(8000) }); if (r.ok) return await r.json(); if (r.status !== 429) throw new Error('HTTP ' + r.status); } catch (e) { if (k) throw e; } } throw new Error('HTTP 429'); };
+  let mids = {}; try { mids = await hl({ type: 'allMids' }); } catch (_) {}
+  const S = {}; HLW_COINS.forEach(c => S[c] = { l: 0, s: 0, nl: 0, ns: 0 }); let ok = 0, bad = 0, em = '';
+  for (let i = 0; i < L.length; i += 10) {
+    await Promise.all(L.slice(i, i + 10).map(async w => { try { const st = await hl({ type: 'clearinghouseState', user: w.a }); ok++;
+      (st.assetPositions || []).forEach(x => { const p = x.position || {}, z = +p.szi; if (!S[p.coin] || !isFinite(z) || !z) return; if (z > 0) { S[p.coin].l += z; S[p.coin].nl++; } else { S[p.coin].s += -z; S[p.coin].ns++; } }); } catch (e) { bad++; em = e.message; } }));
+  }
+  if (ok < L.length / 2) { o.err = `Hyperliquid antwortet nicht (${ok} von ${L.length} Konten, ${em})`; elogPush('daten', `Hyperliquid-Wale: nur ${ok} von ${L.length} Konten abrufbar (${em})`); await KV.put('hlw', JSON.stringify(o)); return; }
+  o.err = null; o.n = L.length; o.ok = ok;
+  const row = { t: now, ok }; HLW_COINS.forEach(c => { const s = S[c]; row[c] = { net: +(s.l - s.s).toFixed(2), l: +s.l.toFixed(2), s: +s.s.toFixed(2), nl: s.nl, ns: s.ns, px: +mids[c] || null }; });
+  o.h = [...(o.h || []), row].filter(r => now - r.t < 60 * 864e5).slice(-1500);
+  await KV.put('hlw', JSON.stringify(o));
+}
 // 🏦 BTC-ETF: große Zu-/Abflüsse (ab 500 Mio. $) als Push – Daten legt ein GitHub-Ablauf täglich als etf.json ins Repo.
 // Höchstens einmal pro Stunde nachsehen; jeder große Tag wird nur einmal gemeldet. Abschaltbar in der App (Mitteilungen › BTC-ETF).
 const ETF_URL = 'https://raw.githubusercontent.com/w4cf2z7k76-ai/Trading/main/etf.json', ETF_MIN = 500;
@@ -2078,7 +2100,7 @@ async function repRun(env, opt = {}) {
 }
 
 export default {
-  async scheduled(event, env, ctx) { KENV = env; kvWrap(env); SNAPC = null; SNAPON = true; const c = n => e => { elogPush('server', `${n}: ${e && e.message || e}`, true); return null; }; ctx.waitUntil(Promise.all([hbRun(env).catch(c('Wächter')), etfRun(env).catch(c('ETF-Zuflüsse')), ghRun(env).catch(c('GitHub-Anstoß')), watchRun(env).catch(c('Alarme')), engRun(env).catch(c('Automatik')), bxRun(env).catch(c('Bybit-Demo-Lauf')), optRun(env).catch(c('Options-Schnappschuss')), whRun(env).catch(c('Gefolgte Trader')), repRun(env).catch(c('Bericht')), mrRun(env).catch(c('Morgen-Bericht')), eqRun(env).catch(c('Kontostand')), ...(env.BYBIT_KEY && env.BYBIT_SECRET && env.WDESK ? [bxRun(liveEnv(env)).catch(c('Bybit-LIVE-Lauf')), eqRun(liveEnv(env)).catch(c('Kontostand LIVE'))] : [])]).then(() => szRun(env).catch(() => null)).then(() => elogFlush(env)).catch(() => null)); },
+  async scheduled(event, env, ctx) { KENV = env; kvWrap(env); SNAPC = null; SNAPON = true; const c = n => e => { elogPush('server', `${n}: ${e && e.message || e}`, true); return null; }; ctx.waitUntil(Promise.all([hbRun(env).catch(c('Wächter')), etfRun(env).catch(c('ETF-Zuflüsse')), ghRun(env).catch(c('GitHub-Anstoß')), watchRun(env).catch(c('Alarme')), engRun(env).catch(c('Automatik')), bxRun(env).catch(c('Bybit-Demo-Lauf')), optRun(env).catch(c('Options-Schnappschuss')), whRun(env).catch(c('Gefolgte Trader')), hlwRun(env).catch(c('Hyperliquid-Wale')), repRun(env).catch(c('Bericht')), mrRun(env).catch(c('Morgen-Bericht')), eqRun(env).catch(c('Kontostand')), ...(env.BYBIT_KEY && env.BYBIT_SECRET && env.WDESK ? [bxRun(liveEnv(env)).catch(c('Bybit-LIVE-Lauf')), eqRun(liveEnv(env)).catch(c('Kontostand LIVE'))] : [])]).then(() => szRun(env).catch(() => null)).then(() => elogFlush(env)).catch(() => null)); },
   async fetch(req, env, ctx) {
     KENV = env; kvWrap(env);
     const h = cors(env, req);
@@ -2179,6 +2201,10 @@ export default {
         return json(h, { ok: true, bot: mpc[cur] });
       }
 
+      if (url.pathname === '/hlw' && req.method === 'GET') { // 🐋 Hyperliquid-Wale (Netto-Positionen, stündlich vom Server)
+        const KV = env.WDESK; if (!KV) return json(h, { error: 'nokv', msg: 'Speicher (KV) fehlt' }, 400);
+        const o = (await KV.get('hlw', 'json')) || {}; return json(h, { ok: true, t: o.t || 0, err: o.err || null, n: o.n || 0, ok_n: o.ok || 0, src: o.src || null, h: o.h || [] });
+      }
       // ---- 📈 Trendfolger (nur Bybit Demo) ----
       if (url.pathname === '/tf/state' && req.method === 'GET') {
         const KV = env.WDESK; if (!KV) return json(h, { error: 'nokv', msg: 'Speicher (KV) fehlt' }, 400);
