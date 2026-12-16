@@ -12,7 +12,7 @@
 //   ANTHROPIC_API_KEY  (Secret)  für die Claude-Analyse in der App (console.anthropic.com)
 //   ALLOWED_ORIGIN     (Text)    https://w4cf2z7k76-ai.github.io
 
-const VERSION = '4.47';
+const VERSION = '4.48';
 const LTF = { '15m': '5m', '1h': '15m', '4h': '1h', '1D': '4h' }; // feiner Einstieg: kleinere Zeiteinheit
 const HOSTS = { demo: 'https://api-demo.bybit.com', live: 'https://api.bybit.com' };
 const RECV = '10000';
@@ -1775,7 +1775,7 @@ async function tfRun(env, bx, cfg, tfc, equity, now, ev, log, bpos, dlb, calp, o
     await Promise.all(TF_SYMS.slice(i, i + 8).map(async y => { try { const b = opt.bars ? opt.bars(y) : await tfBars(y, now); const c = b && tfCalc(b); if (c && c.t === cand) D[y] = c; else bad.push(y); } catch (e) { bad.push(y); } }));
   }
   if (Object.keys(D).length < TF_SYMS.length / 2) { setL(`⚠️ Kerzen ${tfDt(cand + TF_H)}: nur ${Object.keys(D).length} von ${TF_SYMS.length} Münzen geladen – nächste Minute neu`); if (now - (cand + TF_H) > 3 * 36e5) s.done = cand; return; }
-  s.done = cand; if (bad.length) log(`Trendfolger: keine aktuelle 4h-Kerze für ${bad.join(', ')}`);
+  s.done = cand; { const bs = bad.join(', '); if (bs && bs !== s.bad) log(`Trendfolger: keine aktuelle 4h-Kerze für ${bs} – wird übersprungen (Meldung nur bei Änderung)`); s.bad = bs || undefined; }
   // c) Ausstieg laufender Positionen: Schluss unter 20-Tage-Tief → schließen (Stop liegt ohnehin bei Bybit)
   for (const p of mine()) { const y = p.sym.split('/')[0], d = D[y]; if (d && d.out) { p.close = 'Ausstieg: Schluss unter 20-Tage-Tief'; ev.push({ title: `📈 Trendfolger: ${y} Ausstieg`, body: `4h-Schluss ${deNum(d.c)} unter 20-Tage-Tief ${deNum(d.lo)} – Position wird geschlossen`, sym: p.sym }); } }
   // d) Schatten-Trades mit denselben Regeln weiterführen
