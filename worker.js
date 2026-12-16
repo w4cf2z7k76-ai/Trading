@@ -12,7 +12,7 @@
 //   ANTHROPIC_API_KEY  (Secret)  für die Claude-Analyse in der App (console.anthropic.com)
 //   ALLOWED_ORIGIN     (Text)    https://w4cf2z7k76-ai.github.io
 
-const VERSION = '4.48';
+const VERSION = '4.49';
 const LTF = { '15m': '5m', '1h': '15m', '4h': '1h', '1D': '4h' }; // feiner Einstieg: kleinere Zeiteinheit
 const HOSTS = { demo: 'https://api-demo.bybit.com', live: 'https://api.bybit.com' };
 const RECV = '10000';
@@ -1273,6 +1273,12 @@ async function eqRun(env) {
 }
 
 // 📜 Verlauf direkt von Bybit (nur lesen): Orders, Ausführungen, Funding, geschlossene Positionen – in 7-Tage-Stücken
+// ⏱ Langsame /bx-Antworten (> 3 s) mit Aufteilung ins Fehler-Protokoll, damit die Ursache sichtbar wird
+function bxSlow(env, ctx, op, T0, TM, info) {
+  const ms = Date.now() - T0; if (ms < 3000) return; const f = v => (v / 1e3).toFixed(1).replace('.', ',') + ' s';
+  elogPush('server', `/bx/${op} langsam: ${f(ms)} – ` + Object.entries(TM).filter(([k, v]) => k !== '_' && v >= 100).map(([k, v]) => `${k} ${f(v)}`).join(' · ') + (info ? ` (${info})` : ''));
+  const p = elogFlush(env).catch(() => null); if (ctx && ctx.waitUntil) ctx.waitUntil(p);
+}
 async function bxHistQ(env, b) {
   if (!(env.BYBIT_DEMO_KEY && env.BYBIT_DEMO_SECRET)) throw new Error('Kein Bybit-Demo-Schlüssel auf dem Server');
   const kind = ['ord', 'exe', 'fund', 'pnl'].includes(b.kind) ? b.kind : 'ord', cat = b.cat === 'spot' ? 'spot' : 'linear';
@@ -2303,8 +2309,9 @@ export default {
       if (url.pathname.startsWith('/bx/') && req.method === 'POST') {
         { const b0 = await req.clone().json().catch(() => ({})); if (b0.acc === 'live') { const op0 = url.pathname.slice(4); if (!['state', 'hand', 'hist', 'eqh', 'daylim', 'lim', 'mmode'].includes(op0)) return json(h, { error: 'bybit', msg: 'Im Live-Konto nicht möglich (Bots laufen nur im Demo)' }, 400); if (!(env.BYBIT_KEY && env.BYBIT_SECRET)) return json(h, { error: 'bybit', msg: 'Kein Live-Schlüssel auf dem Server (BYBIT_KEY / BYBIT_SECRET)' }, 400); env = liveEnv(env); } }
         const KV = env.WDESK; if (!KV) return json(h, { error: 'nokv', msg: 'Speicher (KV) fehlt' }, 400);
+        const T0 = Date.now(), TM = {}, tmk = k => { TM[k] = (TM[k] || 0) + Date.now() - (TM._ || T0); TM._ = Date.now(); };
         const b = await req.json().catch(() => ({})), op = url.pathname.slice(4);
-        const cfg = (await KV.get('bxcfg', 'json')) || { bots: {}, map: {} }; cfg.bots = cfg.bots || {}; cfg.map = cfg.map || {};
+        const cfg = (await KV.get('bxcfg', 'json')) || { bots: {}, map: {} }; tmk('Speicher'); cfg.bots = cfg.bots || {}; cfg.map = cfg.map || {};
         const saveCfg = () => KV.put('bxcfg', JSON.stringify(cfg));
         if (op === 'cfg') { // App meldet ihre Bybit-Bots (ohne Rechenstand)
           const nb = {}; (b.bots || []).forEach(x => { if (x && x.id != null && x.ex === 'bybit') { const o = cfg.bots[x.id] || {}; nb[x.id] = { id: x.id, type: x.type, key: x.key, label: x.label, ex: 'bybit', state: o.uStop ? 'stopped' : x.state, uStop: o.uStop || undefined, tfs: x.tfs, waves: x.waves, dir: x.dir, risk: x.risk, riskUsd: x.riskUsd || 0, kelly: !!x.kelly, sf: !!x.sf, kc: x.kelly && x.kc ? { auto: !!x.kc.auto, bt: x.kc.bt || null, budget: +x.kc.budget || 0, warm: +x.kc.warm || .5, min: +x.kc.min || .25, max: +x.kc.max || 2, stop: +x.kc.stop || 50, pnl0: +x.kc.pnl0 || 0, wd: +x.kc.wd || 0 } : null, lev: x.lev, tp: x.tp, ud: !!x.ud, tp1r: x.tp1r !== false, fine: !!x.fine, fsl: ['eng', 'mittel', 'weit'].includes(x.fsl) ? x.fsl : 'eng', wtf: x.wtf && typeof x.wtf === 'object' ? Object.fromEntries(Object.entries(x.wtf).filter(([t, w]) => (x.tfs || []).includes(t) && w && typeof w === 'object').map(([t, w]) => [t, Object.fromEntries(Object.entries(w).map(([k, v]) => [k, !!v]))])) : null, tfOff: Array.isArray(x.tfOff) ? x.tfOff.filter(t => (x.tfs || []).includes(t)) : [], htf: x.htf, tst: ['now', '1r', 'tp1'].includes(x.tst) ? x.tst : '1r', wr: !!x.wr, wre: ['both', 'zone', 'brk'].includes(x.wre) ? x.wre : 'both', wrx: x.wrx === 'half' ? 'half' : 'stop', wrs: ['S', 'M', 'L'].includes(x.wrs) ? x.wrs : 'M', dev: x.dev || 0, skipFirst: x.skipFirst, trades: 0, pnl: 0, inv: 0, cyc: 0, t0: x.t0, resumeT: o.resumeT || 0 }; } });
@@ -2327,22 +2334,26 @@ export default {
           } catch (e) { return json(h, { error: 'bybit', msg: e.message }, 400); }
         }
         else if (op === 'eqh') { const L = (await KV.get('eqh', 'json')) || [], from = Date.now() - Math.max(1, Math.min(3650, +b.days || 30)) * 864e5, A = L.filter(x => x[0] >= from), st = Math.max(1, Math.ceil(A.length / 400)); return json(h, { ok: true, list: A.filter((_, i) => i % st === 0 || i === A.length - 1) }); }
-        else if (op === 'hist') { try { return json(h, await bxHistQ(env, b)); } catch (e) { return json(h, { error: 'bybit', msg: e.message }, 400); } }
+        else if (op === 'hist') { try { const r = await bxHistQ(env, b); tmk('Bybit'); bxSlow(env, ctx, op, T0, TM, `${b.kind || 'ord'}, ${b.days || 7} Tage`); return json(h, r); } catch (e) { return json(h, { error: 'bybit', msg: e.message }, 400); } }
         else if (op !== 'state') return json(h, { error: 'notfound' }, 404);
         let ran = null; if (op === 'kill') ran = await bxRun(env, { wait: 25 }).catch(e => ({ err: String(e.message || e) })); // Not-Aus: sofort schließen, notfalls kurz auf den laufenden Lauf warten
         else if (op !== 'state' && op !== 'resume' && op !== 'hand' && op !== 'lim' && op !== 'mmode') { const p = bxRun(env, { wait: 20 }).catch(e => elogPush('server', 'Bot-Lauf nach Änderung: ' + (e && e.message || e), true)); if (ctx && ctx.waitUntil) ctx.waitUntil(p.then(() => elogFlush(env)).catch(() => null)); else ran = await p; } // Einstellung ist gespeichert → Antwort sofort, Lauf im Hintergrund
+        tmk(op === 'kill' ? 'Bot-Lauf' : 'Speichern');
         const cfgN = ran ? ((await KV.get('bxcfg', 'json')) || cfg) : cfg;
         const { bx } = await bxLoad(KV); { const d = await bxDead(KV); bx.pos = bx.pos.filter(q => !(q.id != null && d[q.id])); } const out = { ok: true, inb: (bx.inb || []).slice(0, 100), botDay: bx.botDay != null ? bx.botDay : null, botDayHit: bx.botDay != null, acc: env.__live ? 'live' : 'demo', lim: env.__live ? liveLim(cfgN) : null, liveOn: env.__live ? liveOn(env) : null, key: !!(env.BYBIT_DEMO_KEY && env.BYBIT_DEMO_SECRET), ran, kill: cfgN.kill || 0, bots: {}, pos: [], hist: bx.hist.slice(0, 100), err: bx.err.filter(e => !/HTTP 403/.test(e.m)).slice(0, 10), w: bx.w || null, via: BXVIA.eu, day: { eq0: bx.day && bx.day.d === bxDay(Date.now()) ? bx.day.eq0 : null, lim: bxLim(cfgN), lock: bxLocked(cfgN, Date.now()) ? cfgN.lock : null },
           conn: { okT: bx.okT || null, failT: bx.failT || null, failMsg: bx.failMsg || null, down: !!bx.failPushed, hb: ((await (env.__KV0 || env.WDESK).get('hb', 'json')) || {}).t || null }, calp: bx.calp || null, cal: calCfg(cfgN.cal),
           hand: bx.pos.filter(p => p.kind === 'hand').map(p => ({ id: p.id, mode: p.mode, sym: p.sym, code: p.code, label: p.label, base: p.base, dir: p.dir, type: p.type, filled: !!p.filled, entry: p.entry, sl: p.sl, tps: p.tps.map(t => ({ p: t.pb || t.p, pct: t.pct, hit: !!t.hit })), hits: p.hits || 0, qty: p.qtyNet || p.qty0b || p.qtyAsk, lev: p.levB || null, be: p.be, trail: p.trail, lastPx: p.lastPx || null, t0: p.t0, lcs: p.lcs || [] })) };
         Object.keys(bx.bots).forEach(id => { out.bots[id] = { ...bx.bots[id], rs: (bx.bots[id].rs || []).slice(-300), paused: bxPaused(bx, cfg, id) ? bx.bots[id].paused : null }; }); out.uStop = Object.values(cfg.bots || {}).filter(o => o.uStop).map(o => o.id);
+        tmk('Speicher');
         if (out.key) {
           try {
             const wal = await bxCall(env, 'GET', '/v5/account/wallet-balance', { accountType: 'UNIFIED' }); const a = (wal.list || [])[0] || {}; out.equity = bxNum(a.totalEquity, null); out.avail = bxNum(a.totalAvailableBalance, null);
             const pl = await bxCall(env, 'GET', '/v5/position/list', { category: 'linear', settleCoin: 'USDT', limit: '200' }); const L = (pl.list || []).filter(x => bxNum(x.size, 0) > 0);
             out.pos = L.map(x => { const p = bx.pos.find(q => q.code === x.symbol && q.mode !== 'spot'); return { code: x.symbol, sym: p ? p.sym : x.symbol, bot: p ? p.bot : null, label: p ? p.label : x.symbol + ' (nicht aus der App)', hand: !!(p && p.kind === 'hand'), manual: !!(p && p.manual), id: p ? p.id : null, dir: x.side === 'Buy' ? 1 : -1, size: bxNum(x.size, 0), entry: bxNum(x.avgPrice, 0), mark: bxNum(x.markPrice, 0), sl: bxNum(x.stopLoss, 0) || null, upnl: bxNum(x.unrealisedPnl, 0), lev: bxNum(x.leverage, 0), tps: p ? p.tps.filter(t => !t.skip).map(t => t.pb || t.p) : [], hits: p ? p.hits || 0 : 0, wave: p ? p.wave : null, tf: p ? p.btf : null, lcs: p ? p.lcs || [] : [], strat: p ? p.strat || null : null }; });
           } catch (e) { out.bybitErr = e.message; }
+          tmk('Bybit');
         }
+        bxSlow(env, ctx, op, T0, TM);
         return json(h, out);
       }
 
