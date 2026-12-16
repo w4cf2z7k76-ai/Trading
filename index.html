@@ -443,6 +443,7 @@ html.compact h4{margin:4px 0}
   <div class="row"><button data-close>Schließen</button></div>
 </div></div>
 
+<div class="modal" id="mTF"><div class="box" style="width:min(96%,520px)"><h3>📈 Trendfolger <small class="mut">(Bybit Demo)</small></h3><div id="tfOut"></div><div class="row"><button data-close class="on">Schließen</button></div></div></div>
 <div class="modal" id="mElog"><div class="box" style="width:min(96%,520px)"><h3>🩺 Fehler-Protokoll</h3><div id="erOut"></div><div class="row"><button data-close class="on">Schließen</button></div></div></div>
 <div class="modal" id="mMenu"><div class="box" style="width:min(96%,460px)">
   <h3>☰ Menü</h3>
@@ -3354,6 +3355,41 @@ function erRender(){const el=$('#erOut');if(!el)return;const L=erAll().filter(x=
  $('#erClr').onclick=async()=>{if(!confirm('Fehler-Protokoll leeren (App und Server)?'))return;ER.l=[];ER.srv=[];store('wdesk_elog',{l:[],seen:Date.now(),f:ER.f});if(lvTokOK()){try{await lvApi0('/elog',{clear:true})}catch(_){}}erBadge();erRender()}}
 async function erOpen(){$('#mElog').classList.add('open');erRender();await erLoad(true);ER.seen=Date.now();store('wdesk_elog',{l:ER.l,seen:ER.seen,f:ER.f});erBadge();erRender()}
 setInterval(()=>erLoad(),5*60e3);setTimeout(()=>erLoad(true),4000);
+/* 📈 Trendfolger (Server, nur Bybit Demo): Ausbruch über 40-Tage-Hoch, Stop 3 ATR, Ausstieg unter 20-Tage-Tief, Zyklus-Pause nach Halving */
+const TFB={r:null,busy:false,iv:null};
+async function tfbOpen(){$('#mTF').classList.add('open');tfbRender();await tfbLoad();if(TFB.iv)clearInterval(TFB.iv);TFB.iv=setInterval(()=>{if(!$('#mTF').classList.contains('open')){clearInterval(TFB.iv);TFB.iv=null;return}tfbLoad()},60e3)}
+async function tfbLoad(){if(!lvTokOK()){tfbRender();return}try{TFB.r=await lvApi('/tf/state')}catch(e){TFB.r={error:'net',msg:e.message}}tfbRender()}
+async function tfbSet(o){if(TFB.busy)return;TFB.busy=true;try{const r=await lvApi('/tf/cfg',o);if(r&&r.cfg){TFB.r=Object.assign(TFB.r||{},{cfg:r.cfg});if(o.on!=null)toast(r.cfg.on?'📈 Trendfolger gestartet (Bybit Demo) – er prüft nach jeder 4h-Kerze':'📈 Trendfolger gestoppt – seine Positionen werden geschlossen')}}catch(e){toast('Trendfolger: '+e.message)}finally{TFB.busy=false}tfbRender();tfbLoad()}
+function tfbRender(){const el=$('#tfOut');if(!el)return;el.innerHTML=tfbHtml(TFB.r)}
+function tfbHtml(R){if(!lvTokOK())return`<div class="card mut" style="font-size:12px">Der Trendfolger läuft auf deinem Server mit Bybit Demo – bitte erst im Menü unter „Börse & Live-Konto“ mit dem Server verbinden.</div>`;
+ if(!R)return`<div class="card mut" style="font-size:12px">Lade Server-Daten …</div>`;
+ if(R.error)return`<div class="card warn" style="font-size:12px">Server: ${R.msg||R.error}${/not ?found|404/i.test(R.msg||R.error)?' – Server noch alt, kommt mit dem nächsten Update':''}</div>`;
+ const c=R.cfg||{},s=R.st||{},on=!!c.on,P=R.pos||[],H=R.hist||[],dt=t=>new Date(t).toLocaleString('de-DE',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}),cyc=R.cyc!=null?R.cyc:s.cyc,pz=R.pause;
+ const win=H.filter(h=>h.pnl>0).length,sum=(s.pnl!=null?s.pnl:H.reduce((a,h)=>a+(h.pnl||0),0)),open=P.reduce((a,p)=>a+(p.u||0),0),shh=s.shh||[],shR=shh.reduce((a,x)=>a+(x.R||0),0);
+ const B=(a,t,cls)=>`<button data-tf="${a}" class="${cls||''}">${t}</button>`;
+ let h=`<div class="card"><div class="mut" style="font-size:12px;margin-bottom:6px">Kauft, wenn eine 4h-Kerze über dem Hoch der letzten 40 Tage schließt (Einstieg zur nächsten Kerze). Stop 3 × ATR liegt fest bei Bybit, Ausstieg wenn eine 4h-Kerze unter dem Tief der letzten 20 Tage schließt. Nur Long, 40 Münzen, nur <b>Bybit Demo</b>. Etwa 7 von 10 Trades verlieren wenig, wenige Trends bringen den Gewinn.</div>
+  <div class="row" style="flex-wrap:wrap;align-items:center">${B('on',on?'■ Stoppen':'▶ Starten',on?'on':'')}<span style="font-size:13px">Status: <b class="${on?'ok':'mut'}">${on?'läuft':'aus'}</b></span></div>
+  <div style="font-size:12px;margin-top:6px" class="${pz&&!c.cycOff?'warn':'mut'}">₿ Monat ${cyc!=null?Math.floor(cyc):'–'} nach dem Halving · ${pz?(c.cycOff?'eigentlich Zyklus-Pause (18–36 Mon.) – von dir überstimmt, er handelt':'Zyklus-Pause (18–36 Mon., bis ca. April 2027): keine neuen Trades, Signale laufen als Schatten mit'):'kein Pausen-Abschnitt – er handelt'}</div>
+  ${s.last?`<div class="mut" style="font-size:12px;margin-top:4px">${s.last}</div>`:''}
+  ${R.keys===false?'<div class="warn" style="font-size:12px">Bybit-Demo-Schlüssel fehlt im Server.</div>':''}</div>
+ <div class="card"><h4><span>⚙️ Einstellungen</span></h4>
+  <div class="row" style="flex-wrap:wrap;align-items:center;gap:6px"><span class="mut" style="font-size:12px">Risiko je Trade</span>${B('r-',' − ')}<b style="min-width:56px;text-align:center">$${c.risk||50}</b>${B('r+',' + ')}</div>
+  <div class="row" style="flex-wrap:wrap;align-items:center;gap:6px;margin-top:4px"><span class="mut" style="font-size:12px">Max. Positionen</span>${B('m-',' − ')}<b style="min-width:24px;text-align:center">${c.max||4}</b>${B('m+',' + ')}</div>
+  <div class="row" style="flex-wrap:wrap;gap:6px;margin-top:6px">${B('cyc',(c.cycOff?'☑':'☐')+' Zyklus-Pause überstimmen',c.cycOff?'on':'')}${B('vol',(c.vol?'☑':'☐')+' Volumen ≥ 2×',c.vol?'on':'')}${B('pro',(c.pro?'☑':'☐')+' Profi-Daten (Binance)',c.pro?'on':'')}</div>
+  <div class="mut" style="font-size:11px;margin-top:4px">Volumen- und Profi-Filter brachten im Labor kaum Vorteil (standardmäßig aus). Ein Verlust-Trade kostet etwa das eingestellte Risiko.</div></div>
+ <div class="card"><h4><span>📊 Ergebnis (Bybit Demo)</span></h4><div style="font-size:13px">${H.length?`${s.trades||H.length} Trades · Treffer ${Math.round(win/Math.max(1,H.length)*100)} % · gebucht <b class="${sum>=0?'ok':'bad'}">${money(sum)}</b>`:'noch keine abgeschlossenen Trades'}${P.length?` · offen <b class="${open>=0?'ok':'bad'}">${money(open)}</b>`:''}</div>
+  <div style="font-size:12px;margin-top:2px" class="mut">Größter Rückgang inkl. offener Positionen: <b class="${(s.dd||0)<0?'bad':''}">${money(s.dd||0)}</b>${s.eq!=null?` · Stand ${money(s.eq)}`:''}</div></div>`;
+ h+=`<div class="card"><h4><span>📂 Offene Positionen (${P.length}/${c.max||4})</span></h4>${P.length?P.map(p=>`<div style="font-size:13px">${p.sym.replace('/USDT','')} Long @ ${fmt(p.entry)} · Stop ${fmt(p.sl)}${p.m?' · jetzt '+fmt(p.m):''}${p.u!=null?` · <b class="${p.u>=0?'ok':'bad'}">${money(p.u)}</b>`:''}${p.close?` · <span class="warn">${p.close}</span>`:''} <span class="mut">seit ${dt(p.t0)}</span></div>`).join(''):'<div class="mut" style="font-size:12px">keine</div>'}</div>`;
+ const sig=s.sig||[];h+=`<div class="card"><h4><span>🔔 Letzte Ausbrüche</span></h4>${sig.length?sig.slice(0,10).map(x=>`<div style="font-size:12px">${dt(x.t)} · <b>${x.sym}</b> ${fmt(x.px)} · <span class="${x.ok?'ok':'mut'}">${x.why}</span></div>`).join(''):'<div class="mut" style="font-size:12px">noch keine – Ausbrüche sind selten (im Schnitt 2–3 pro Monat)</div>'}</div>`;
+ h+=`<div class="card"><h4><span>👻 Schatten-Trades</span></h4><div class="mut" style="font-size:12px;margin-bottom:4px">Signale, die er nicht gehandelt hat (Zyklus-Pause, Filter, volle Plätze), laufen mit denselben Regeln weiter – so siehst du, ob Pause und Filter wirklich helfen.</div><div style="font-size:13px">${(s.sh||[]).length} offen · ${shh.length} beendet${shh.length?` · Summe <b class="${shR>=0?'ok':'bad'}">${ff(shR.toFixed(1))} R</b> (≈ ${money(shR*(c.risk||50))})`:''}</div>${shh.slice(0,8).map(x=>`<div style="font-size:12px">${dt(x.t1)} · ${x.sym} · ${x.ex} · <span class="${x.R>=0?'ok':'bad'}">${ff(x.R.toFixed(2))} R</span> <span class="mut">(${x.why})</span></div>`).join('')}</div>`;
+ if(H.length)h+=`<div class="card"><h4><span>🧾 Abgeschlossen</span></h4>${H.slice(0,12).map(e=>`<div style="font-size:12px">${dt(e.t1)} · ${e.sym.replace('/USDT','')} · ${fmt(e.entry)} → ${fmt(e.exit)} · <b class="${e.pnl>=0?'ok':'bad'}">${money(e.pnl)}</b>${e.R!=null?` (${ff(e.R.toFixed(2))} R)`:''} <span class="mut">${e.why||''}</span></div>`).join('')}</div>`;
+ return h}
+document.addEventListener('click',ev=>{const b=ev.target.closest&&ev.target.closest('#tfOut [data-tf]');if(!b)return;const a=b.dataset.tf,c=(TFB.r&&TFB.r.cfg)||{};
+ if(a==='on'){if(!c.on&&!confirm('Trendfolger auf Bybit Demo starten?\n\nRisiko $'+(c.risk||50)+' je Trade, max. '+(c.max||4)+' Positionen. Stop liegt bei Bybit.'))return;tfbSet({on:!c.on})}
+ else if(a==='r-'||a==='r+'){const v=c.risk||50,st=v<50?5:v<200?10:25;tfbSet({risk:Math.max(5,Math.min(500,v+(a==='r+'?st:-st)))})}
+ else if(a==='m-'||a==='m+')tfbSet({max:Math.max(1,Math.min(6,(c.max||4)+(a==='m+'?1:-1)))});
+ else if(a==='cyc'){if(!c.cycOff&&TFB.r&&TFB.r.pause&&!confirm('Zyklus-Pause überstimmen?\n\nIm Labor brachten die Monate 18–36 nach dem Halving kaum Gewinn. Er würde trotzdem handeln.'))return;tfbSet({cycOff:!c.cycOff})}
+ else if(a==='vol')tfbSet({vol:!c.vol});else if(a==='pro')tfbSet({pro:!c.pro})});
 function renderMenu(){const ok=ntOK()&&NT.on,lb=store('wdesk_lastbk'),days=lb?Math.floor((Date.now()-lb)/864e5):null,th=(THEMES[document.documentElement.dataset.theme]||{}).name||'';
  const hid=[!VIS.pos&&'Positionen',!VIS.bots&&'Bots',!VIS.draw&&'Zeichnungen'].filter(Boolean);
  const R=(id,ic,t,sub)=>`<button class="mrow" data-m="${id}"><span style="width:24px;text-align:center">${ic}</span>${t}<small>${sub||''} ›</small></button>`;
@@ -3365,6 +3401,7 @@ function renderMenu(){const ok=ntOK()&&NT.on,lb=store('wdesk_lastbk'),days=lb?Ma
   ${R('ud','💵','USDT-Dominanz',UD.last?ff(UD.last.d.toFixed(3))+' %':'')}
   ${R('ind','ƒx','Indikatoren',INDL.filter(([k])=>IND[k].on).map(x=>x[1].split(' ')[0]).join(', ')||'keine')}
   ${R('cal','📅','Wirtschaftskalender',calNext())}
+  ${R('tf','📈','Trendfolger (Demo)',TFB.r&&TFB.r.cfg?(TFB.r.cfg.on?((TFB.r.st&&TFB.r.st.pause&&!TFB.r.cfg.cycOff)?'läuft · Zyklus-Pause':'läuft'):'aus'):'Server-Bot')}
   ${FEAT.alarm?R('al','🔔','Preis-Alarme',AL.length+' aktiv'):''}
   ${FEAT.report?R('rep','📈','Wochen-Bericht',''):''}
   ${FEAT.train?R('train','🎯','Replay-Training',TR.rounds?TR.pts+' Punkte':''):''}
@@ -3393,6 +3430,7 @@ function renderMenu(){const ok=ntOK()&&NT.on,lb=store('wdesk_lastbk'),days=lb?Ma
   close();
   if(m==='sbk'){bkOpen();return}
   if(m==='elog'){erOpen();return}
+  if(m==='tf'){tfbOpen();return}
   if(m==='ai')aiOpen();
   else if(m==='jr')acOpen();
   else if(m==='stat'){acOpen();setTimeout(()=>{const c=$('#sgC');if(c)c.scrollIntoView({block:'start'})},60)}

@@ -12,7 +12,7 @@
 //   ANTHROPIC_API_KEY  (Secret)  für die Claude-Analyse in der App (console.anthropic.com)
 //   ALLOWED_ORIGIN     (Text)    https://w4cf2z7k76-ai.github.io
 
-const VERSION = '4.45';
+const VERSION = '4.46';
 const LTF = { '15m': '5m', '1h': '15m', '4h': '1h', '1D': '4h' }; // feiner Einstieg: kleinere Zeiteinheit
 const HOSTS = { demo: 'https://api-demo.bybit.com', live: 'https://api.bybit.com' };
 const RECV = '10000';
@@ -1443,7 +1443,8 @@ async function bxRun0(env, opt = {}) {
   const run = Object.values(cfg.bots).filter(b => b.state === 'run' && b.type === 'elliott');
   const mpc = env.__live ? {} : ((await KV.get('mpcfg', 'json')) || {}), mpOn = Object.values(mpc).some(c => c && c.on);
   const cpc = env.__live ? {} : ((await KV.get('cpcfg', 'json')) || {}), cpOn = !!(cpc.on && (cpc.wallets || []).length);
-  if (!run.length && !mpOn && !cpOn && !bx.pos.length && !bx.hist.some(e => e.mode === 'spot' && !e.fix && e.entry > 0 && e.qty > 0 && e.pnl < -0.5 * e.entry * e.qty)) return { skip: 'nobots' };
+  const tfc = env.__live ? tfCfg() : tfCfg(await KV.get('tfcfg', 'json')), tfOn = tfc.on;
+  if (!run.length && !mpOn && !cpOn && !tfOn && !bx.pos.length && !bx.hist.some(e => e.mode === 'spot' && !e.fix && e.entry > 0 && e.qty > 0 && e.pnl < -0.5 * e.entry * e.qty)) return { skip: 'nobots' };
   // flüchtige Werte (letzter Kurs, nachgezogener Stop – den kennt Bybit selbst) lösen kein Speichern aus
   const sig = () => JSON.stringify(bx, (k, v) => (k === 'lastPx' || k === 'sl' || k === 'w' || k === 'extT' || k === 'hl') ? undefined : v);
   const before = sig(), beforeNL = JSON.stringify(bx, (k, v) => (k === 'lastPx' || k === 'sl' || k === 'w' || k === 'extT' || k === 'hl' || k === 'last') ? undefined : v), ev = [], res = { pos: [], ent: [] }, kvc = {};
@@ -1498,9 +1499,9 @@ async function bxRun0(env, opt = {}) {
         else { if (now - p.t0 > 3 * 60e3) { bx.pos = bx.pos.filter(q => q !== p); log(`${p.label}: Einstieg wurde bei Bybit nicht ausgeführt`); } continue; }
       }
       if (sz <= 0) { p.gone = p.gone || now; if (await bxBook(env, bx, p, now, ev)) { try { await bxCall(env, 'POST', '/v5/order/cancel-all', { category: 'linear', symbol: p.code }); } catch (_) {} } continue; }
-      const kill = !hand && cfg.kill && cfg.kill > p.t0, mpP = p.strat === 'mp', cpP = p.strat === 'cp';
+      const kill = !hand && cfg.kill && cfg.kill > p.t0, mpP = p.strat === 'mp', cpP = p.strat === 'cp', tfP = p.strat === 'tf';
       if (mpP && !p.close && p.texp && now >= p.texp - 15 * 60e3) p.close = 'Verfall';
-      if ((!hand && (cpP ? !cpOn : mpP ? !(mpc[p.mpCur] && mpc[p.mpCur].on) : (!c || c.state !== 'run'))) || kill || p.close) { await bxClose(env, p, x, p.close || (kill ? 'Not-Aus' : cpP ? 'Kopieren ausgeschaltet' : 'Bot gestoppt')); continue; }
+      if ((!hand && (cpP ? !cpOn : mpP ? !(mpc[p.mpCur] && mpc[p.mpCur].on) : tfP ? !tfOn : (!c || c.state !== 'run'))) || kill || p.close) { await bxClose(env, p, x, p.close || (kill ? 'Not-Aus' : cpP ? 'Kopieren ausgeschaltet' : tfP ? 'Trendfolger ausgeschaltet' : 'Bot gestoppt')); continue; }
       const m = await bxManage(env, p, x, now, pref);
       if (m === 'be') { p.hitsSeen = p.hits; ev.push({ title: `🟠 Bybit Demo: ${p.label}`, body: `Ziel 1 erreicht · Stop auf Einstand ${deNum(p.sl)}`, sym: p.sym }); }
       else if (hand && (p.hits || 0) > (p.hitsSeen || 0)) { p.hitsSeen = p.hits; ev.push({ title: `🟠 Bybit Demo: ${p.label} Ziel ${p.hits} erreicht`, body: `Rest ${deNum(sz)} Stk. läuft weiter`, sym: p.sym }); }
@@ -1523,7 +1524,7 @@ async function bxRun0(env, opt = {}) {
     if (pc <= -cfg.dlb) { dlb = +pc.toFixed(1); if (bx.dlbN !== bx.day.d) { bx.dlbN = bx.day.d; ev.push({ title: `🛑 Bybit-Bots: Tagesverlust ${String(dlb).replace('.', ',')} %`, body: `Grenze ${String(cfg.dlb).replace('.', ',')} % erreicht – keine neuen Bot-Trades bis Mitternacht. Laufende Positionen behalten Stop und Ziele.`, sym: null }); } } }
   bx.botDay = dlb;
   // 📅 Termin-Pause (★★★ USD): Bots eröffnen in diesem Fenster nichts Neues
-  let calp = null; { const cc = calCfg(cfg.cal); if (cc && (cc.b > 0 || cc.a > 0) && run.length + (mpOn ? 1 : 0) + (cpOn ? 1 : 0)) { try { calp = calPauseAt(await calEv(), now, cc.b, cc.a); } catch (_) {} } }
+  let calp = null; { const cc = calCfg(cfg.cal); if (cc && (cc.b > 0 || cc.a > 0) && run.length + (mpOn ? 1 : 0) + (cpOn ? 1 : 0) + (tfOn ? 1 : 0)) { try { calp = calPauseAt(await calEv(), now, cc.b, cc.a); } catch (_) {} } }
   bx.calp = calp;
   const syms = [...new Set(run.map(b => b.key.slice(8)))];
   for (const y of syms) {
@@ -1580,6 +1581,7 @@ async function bxRun0(env, opt = {}) {
   }
   if (mpOn && calp) { ['BTC', 'ETH'].forEach(cur => { const c = mpc[cur], s = bx.bots['mp-' + cur]; if (c && c.on && s && !bx.pos.some(p => p.strat === 'mp' && p.mpCur === cur)) s.last = `⏸ Termin-Pause bis ${calHM(calp.u)} (${calp.n})`; }); }
   if (mpOn && !cfg.lock && !dlb && !calp) { try { await mpRun(env, bx, cfg, mpc, equity, now, ev, log, bpos); } catch (e) { log('Max-Pain-Bot: ' + e.message); } }
+  if (tfOn && !env.__live) { try { await tfRun(env, bx, cfg, tfc, equity, now, ev, log, bpos, dlb, calp, opt.tf || {}); } catch (e) { log('Trendfolger: ' + e.message); } }
   if (now - (bx.extT || 0) > 10 * 60e3) { try { await bxExtBook(env, bx, now, (bx.extT || now - 3 * 864e5) - 10 * 60e3); bx.extT = now; } catch (e) { log('Verlauf nachbuchen: ' + e.message); } }
   if (cpOn && !env.__live && !cfg.lock) { try { await cpRun(env, bx, cpc, equity, now, ev, log, bpos, dlb, calp); } catch (e) { log('Wallet-Kopie: ' + e.message); } }
   // Positionen, die gerade geschlossen werden sollen (Signalwechsel), sofort schließen
@@ -1699,6 +1701,101 @@ async function whRun(env) {
   if (inb.length) { const L = (await KV.get('whinb', 'json')) || []; L.unshift(...inb.reverse()); if (L.length > 60) L.length = 60; await KV.put('whinb', JSON.stringify(L)); }
   for (const m of msgs.slice(0, 8)) { try { await pushAll(env, { kind: 'whale', ...m }); } catch (_) {} }
   if (msgs.length > 8) { try { await pushAll(env, { kind: 'whale', title: `🐋 ${msgs.length - 8} weitere Änderungen`, body: 'Details im Smart-Reiter', sym: '' }); } catch (_) {} }
+}
+// 📈 Trendfolger (nur Bybit Demo): 4h-Ausbruch über das Hoch der letzten 240 Kerzen (40 Tage) → Long zur nächsten Kerze,
+// Stop 3 × ATR(14) fest bei Bybit, Ausstieg wenn eine 4h-Kerze unter dem Tief der letzten 120 Kerzen (20 Tage) schließt.
+// Zyklus-Pause 18–36 Monate nach dem Bitcoin-Halving (per Schalter überstimmbar). Volumen- und Profi-Filter nur auf Wunsch.
+// Was nicht gehandelt wird, läuft als Schatten-Trade mit denselben Regeln mit (zum Vergleich).
+const TF_SYMS = ['AAVE', 'ADA', 'ALGO', 'APT', 'ARB', 'ATOM', 'AVAX', 'AXS', 'BCH', 'BNB', 'BTC', 'CRV', 'DOGE', 'DOT', 'ETC', 'ETH', 'FET', 'FIL', 'GRT', 'HBAR', 'ICP', 'IMX', 'INJ', 'LDO', 'LINK', 'LTC', 'MANA', 'NEAR', 'OP', 'SAND', 'SOL', 'STX', 'SUI', 'THETA', 'TRX', 'UNI', 'VET', 'XLM', 'XRP', 'ZEC'];
+const TF_H = 4 * 36e5, TF_N = 240, TF_X = 120, TF_K = 3, TF_LEV = 5;
+const TF_HALV = [Date.UTC(2020, 4, 11), Date.UTC(2024, 3, 20)]; // nächstes Halving (ca. 2028) hier nachtragen
+const tfCyc = now => { const h = Math.max(...TF_HALV.filter(x => x <= now)); return (now - h) / (30.4 * 864e5); };
+const tfInPause = m => m >= 18 && m < 36;
+function tfCfg(c) { c = c || {}; const r = +c.risk; return { on: !!c.on, risk: Math.min(500, Math.max(5, isFinite(r) && r > 0 ? Math.round(r) : 50)), cycOff: !!c.cycOff, vol: !!c.vol, pro: !!c.pro, max: Math.min(6, Math.max(1, Math.round(+c.max || 4))), t: c.t || 0 }; }
+// Kennzahlen der letzten fertigen Kerze (bars aufsteigend, nur fertige Kerzen)
+function tfCalc(bars) {
+  const n = bars.length; if (n < TF_N + 2) return null;
+  let a = bars[0].h - bars[0].l; for (let i = 1; i < n; i++) { const b = bars[i], pc = bars[i - 1].c, tr = Math.max(b.h - b.l, Math.abs(b.h - pc), Math.abs(b.l - pc)); a = (a * 13 + tr) / 14; }
+  const L = bars[n - 1]; let hi = -Infinity, lo = Infinity, vs = 0;
+  for (let i = n - 1 - TF_N; i < n - 1; i++) hi = Math.max(hi, bars[i].h);
+  for (let i = n - 1 - TF_X; i < n - 1; i++) lo = Math.min(lo, bars[i].l);
+  for (let i = n - 51; i < n - 1; i++) vs += bars[i].v;
+  return { t: L.t, c: L.c, h: L.h, l: L.l, v: L.v, atr: a, hi, lo, v50: vs / 50, brk: L.c > hi, out: L.c < lo };
+}
+async function tfBars(sym, now) {
+  const r = await kFetch(`https://api.bybit.com/v5/market/kline?category=linear&symbol=${sym}USDT&interval=240&limit=300`); if (!r.ok) throw new Error('HTTP ' + r.status);
+  const j = await r.json(), l = j && j.result && j.result.list; if (!Array.isArray(l) || !l.length) throw new Error('keine Kerzen');
+  return l.map(k => ({ t: +k[0], o: +k[1], h: +k[2], l: +k[3], c: +k[4], v: +k[5] })).filter(b => isFinite(b.c) && b.t + TF_H <= now).sort((x, y) => x.t - y.t);
+}
+// Profi-Filter (Binance Futures): Top-Trader nicht schon stark Long (< 1,9) und Käufer nicht schwach (> 0,8). Nicht erreichbar → zählt als bestanden (steht im Protokoll).
+async function tfPro(sym) {
+  const B = 'https://fapi.binance.com/futures/data/', q = `?symbol=${sym}USDT&period=5m&limit=1`;
+  const g = async u => { const r = await fetch(B + u + q); if (!r.ok) throw new Error('Binance HTTP ' + r.status); const j = await r.json(); if (!Array.isArray(j) || !j.length) throw new Error('Binance leer'); return j[0]; };
+  const [tp, tk] = await Promise.all([g('topLongShortPositionRatio'), g('takerlongshortRatio')]);
+  const ls = +tp.longShortRatio, bs = +tk.buySellRatio; if (!isFinite(ls) || !isFinite(bs)) throw new Error('Binance-Daten unvollständig');
+  return { ok: ls < 1.9 && bs > 0.8, ls, bs };
+}
+const tfDt = t => new Date(t).toLocaleString('de-DE', { timeZone: 'Europe/Berlin', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+async function tfRun(env, bx, cfg, tfc, equity, now, ev, log, bpos, dlb, calp, opt = {}) {
+  const s = bx.bots.tf || (bx.bots.tf = {}), setL = t => { if (s.last !== t) s.last = t; };
+  const cand = Math.floor(now / TF_H) * TF_H - TF_H, m = tfCyc(now), pause = tfInPause(m) && !tfc.cycOff;
+  s.cyc = +m.toFixed(1); s.pause = tfInPause(m);
+  const mine = () => bx.pos.filter(p => p.strat === 'tf' && !p.close && !p.closing);
+  const block = () => cfg.lock ? 'Tagesverlust-Grenze' : dlb ? 'Bot-Tageslimit' : null;
+  // a) zurückgestellte Einstiege (Termin-Pause) nachholen – nur bis Ende der nächsten Kerze
+  s.pend = (s.pend || []).filter(q => now < q.exp);
+  if (s.pend.length && !calp && !block()) { for (const q of [...s.pend]) { s.pend = s.pend.filter(x => x !== q); await tfOpen(env, bx, s, tfc, q, now, ev, log, bpos, 'nach Termin-Pause'); } }
+  if (s.done === cand) return; // diese 4h-Kerze ist schon verarbeitet
+  if (now - (cand + TF_H) < 60e3 && !opt.force) return; // Bybit 1 Min. Zeit geben, die Kerze abzuschließen
+  // b) Kerzen aller Münzen holen (je 8 gleichzeitig)
+  const D = {}, bad = [];
+  for (let i = 0; i < TF_SYMS.length; i += 8) {
+    await Promise.all(TF_SYMS.slice(i, i + 8).map(async y => { try { const b = opt.bars ? opt.bars(y) : await tfBars(y, now); const c = b && tfCalc(b); if (c && c.t === cand) D[y] = c; else bad.push(y); } catch (e) { bad.push(y); } }));
+  }
+  if (Object.keys(D).length < TF_SYMS.length / 2) { setL(`⚠️ Kerzen ${tfDt(cand + TF_H)}: nur ${Object.keys(D).length} von ${TF_SYMS.length} Münzen geladen – nächste Minute neu`); if (now - (cand + TF_H) > 3 * 36e5) s.done = cand; return; }
+  s.done = cand; if (bad.length) log(`Trendfolger: keine aktuelle 4h-Kerze für ${bad.join(', ')}`);
+  // c) Ausstieg laufender Positionen: Schluss unter 20-Tage-Tief → schließen (Stop liegt ohnehin bei Bybit)
+  for (const p of mine()) { const y = p.sym.split('/')[0], d = D[y]; if (d && d.out) { p.close = 'Ausstieg: Schluss unter 20-Tage-Tief'; ev.push({ title: `📈 Trendfolger: ${y} Ausstieg`, body: `4h-Schluss ${deNum(d.c)} unter 20-Tage-Tief ${deNum(d.lo)} – Position wird geschlossen`, sym: p.sym }); } }
+  // d) Schatten-Trades mit denselben Regeln weiterführen
+  const sh = s.sh || [], shh = s.shh || [];
+  for (const q of [...sh]) { const d = D[q.sym]; if (!d || d.t <= q.t) continue; let R = null, why = '';
+    if (d.l <= q.sl) { R = (Math.min(q.sl, d.h) - q.e) / (q.e - q.sl); why = 'Stop'; } else if (d.out) { R = (d.c - q.e) / (q.e - q.sl); why = 'Ausstieg'; }
+    if (R != null) { sh.splice(sh.indexOf(q), 1); shh.unshift({ sym: q.sym, e: q.e, x: why === 'Stop' ? q.sl : d.c, R: +(R - 0.0021 * q.e / (q.e - q.sl)).toFixed(2), t0: q.t, t1: d.t + TF_H, why: q.why, ex: why }); } }
+  // e) neue Ausbrüche (alphabetisch, wie im Labor)
+  const sig = [];
+  for (const y of Object.keys(D).sort()) { const d = D[y]; if (!d.brk) continue;
+    if (tfc.vol && !(d.v >= 2 * d.v50)) { sig.push({ y, d, why: 'Volumen unter 2×' }); continue; }
+    let pr = null; if (tfc.pro) { try { pr = await tfPro(y); } catch (e) { log(`Trendfolger: Profi-Daten ${y} nicht erreichbar (${e.message}) – Filter übersprungen`); } if (pr && !pr.ok) { sig.push({ y, d, why: `Profi-Filter (Top-Trader ${pr.ls.toFixed(2)}, Käufer ${pr.bs.toFixed(2)})` }); continue; } }
+    if (pause) { sig.push({ y, d, why: `Zyklus-Pause (Monat ${Math.floor(m)} nach Halving)` }); continue; }
+    if (bx.pos.some(p => p.code === y + 'USDT' && !p.close && p.mode !== 'spot') || bpos[y + 'USDT']) { sig.push({ y, d, why: 'schon eine Position auf ' + y }); continue; }
+    sig.push({ y, d, go: true }); }
+  const S = s.sig || [];
+  for (const g of sig) {
+    const q = { sym: g.y, atr: g.d.atr, c: g.d.c, sigT: g.d.t, exp: cand + 2 * TF_H };
+    let why = g.why;
+    if (g.go) { const b = block(); if (b) why = b; else if (mine().length >= tfc.max) why = `schon ${tfc.max} Positionen`; else if (calp) { s.pend = [...(s.pend || []), q]; why = `zurückgestellt: Termin-Pause bis ${calHM(calp.u)}`; } else { const r = await tfOpen(env, bx, s, tfc, q, now, ev, log, bpos, ''); if (r !== true) why = r; } }
+    S.unshift({ t: g.d.t + TF_H, sym: g.y, px: g.d.c, ok: !why, why: why || 'eröffnet' });
+    if (why && !/zurückgestellt|schon eine Position/.test(why) && sh.length < 40 && !sh.some(z => z.sym === g.y)) sh.push({ sym: g.y, e: g.d.c, sl: g.d.c - TF_K * g.d.atr, t: g.d.t, why });
+  }
+  s.sig = S.slice(0, 40); s.sh = sh; s.shh = shh.slice(0, 60);
+  // f) Verlauf inkl. offener Positionen (für den Rückgang), einmal je 4h-Kerze
+  const booked = (s.pnl || 0), open = mine().reduce((a, p) => { const x = bpos[p.code]; return a + (x ? bxNum(x.unrealisedPnl, 0) : 0); }, 0), eq = booked + open;
+  s.peak = Math.max(s.peak || 0, eq); s.dd = Math.min(s.dd || 0, eq - s.peak); s.eq = +eq.toFixed(2);
+  s.eqh = [...(s.eqh || []), [cand + TF_H, +eq.toFixed(2)]].slice(-540);
+  setL(`${pause ? `⏸ Zyklus-Pause (Monat ${Math.floor(m)} nach Halving) – Schatten-Trades laufen` : `aktiv · Monat ${Math.floor(m)} nach Halving`} · ${mine().length}/${tfc.max} Positionen · geprüft ${tfDt(cand + TF_H)}${sig.length ? ' · ' + sig.length + (sig.length > 1 ? ' Ausbrüche' : ' Ausbruch') : ''}`);
+}
+async function tfOpen(env, bx, s, tfc, q, now, ev, log, bpos, note) {
+  const code = q.sym + 'USDT';
+  if (bx.pos.some(p => p.code === code && !p.close && p.mode !== 'spot') || bpos[code]) return 'schon eine Position auf ' + q.sym;
+  if (bx.pos.filter(p => !p.close && !p.gone && p.mode !== 'spot').length >= BX_POS_MAX) return `max. ${BX_POS_MAX} Bybit-Positionen`;
+  if (!(await kvOK(env, {}))) return 'Server-Speicher voll oder gestört';
+  let px = q.c; try { const k = await klines(code, '1m', 2, 'bybit'); if (!k.err) px = k.bars[k.bars.length - 1].c; } catch (_) {}
+  const dist = TF_K * q.atr; if (!(dist > 0 && dist < px * 0.5)) return 'Stop-Abstand ungültig';
+  const sl = px - dist, qty = tfc.risk / dist;
+  const np = { id: Math.max(Date.now(), ...bx.pos.map(p => +p.id || 0)) + 1, key: 'binance:' + q.sym + '/USDT', sym: q.sym + '/USDT', label: q.sym + '/USDT 📈Trendfolger', mode: 'fut', lev: TF_LEV, dir: 1, entry: px, qty, qty0: qty, sl, sl0: sl, tps: [], be: false, trail: 0, t0: now, risk$: tfc.risk, bot: 'tf', btf: '4h', strat: 'tf' };
+  try { const errs = await bxOpen(env, np, code, now); bx.pos.push(np); errs.forEach(e => log(`${np.label}: ${e}`));
+    ev.push({ title: `🟠 Bybit Demo: ${np.label} Long eröffnet`, body: `Ausbruch über 40-Tage-Hoch${note ? ' (' + note + ')' : ''} · @ ${deNum(np.entry)} · Stop ${deNum(np.sl)} (3 ATR) · Risiko $${tfc.risk}`, sym: np.sym }); return true; }
+  catch (e) { log(`${np.label}: Order fehlgeschlagen – ${e.message}`); return 'Order fehlgeschlagen: ' + e.message; }
 }
 // 🧲 Max-Pain-Bot (nur Bybit Demo): in den letzten 3 Tagen vor dem größten Verfall Richtung Max Pain, Ausstieg spätestens 15 Min. vor Verfall
 // 🐋 Wallet-Kopie auf Bybit Demo: gefolgte Hyperliquid-Wallets prüfen (jede Minute, auch bei geschlossener App) – eröffnen, drehen, schließen nachmachen
@@ -2080,6 +2177,22 @@ export default {
         const b = await req.json().catch(() => ({})), cur = b.cur === 'ETH' ? 'ETH' : 'BTC', mpc = (await KV.get('mpcfg', 'json')) || {};
         mpc[cur] = { on: !!b.on, risk: Math.min(1, Math.max(.1, +b.risk || .5)), lev: Math.min(10, Math.max(1, Math.round(+b.lev || 5))), t: Date.now() }; await KV.put('mpcfg', JSON.stringify(mpc));
         return json(h, { ok: true, bot: mpc[cur] });
+      }
+
+      // ---- 📈 Trendfolger (nur Bybit Demo) ----
+      if (url.pathname === '/tf/state' && req.method === 'GET') {
+        const KV = env.WDESK; if (!KV) return json(h, { error: 'nokv', msg: 'Speicher (KV) fehlt' }, 400);
+        const c = tfCfg(await KV.get('tfcfg', 'json')), bx = (await KV.get('bx', 'json')) || {}, st = (bx.bots || {}).tf || null, P = (bx.pos || []).filter(p => p.strat === 'tf'), now = Date.now();
+        let up = {}; if (P.length && env.BYBIT_DEMO_KEY) { try { const pl = await bxCall(env, 'GET', '/v5/position/list', { category: 'linear', settleCoin: 'USDT', limit: '200' }); (pl.list || []).forEach(x => { if (bxNum(x.size, 0) > 0) up[x.symbol] = { u: bxNum(x.unrealisedPnl, 0), m: bxNum(x.markPrice, 0), sl: bxNum(x.stopLoss, 0) }; }); } catch (_) { up = null; } }
+        return json(h, { ok: true, cfg: c, st, cyc: +tfCyc(now).toFixed(1), pause: tfInPause(tfCyc(now)), keys: !!(env.BYBIT_DEMO_KEY && env.BYBIT_DEMO_SECRET),
+          pos: P.map(p => ({ sym: p.sym, entry: p.entry, sl: (up && up[p.code] && up[p.code].sl) || p.sl, qty: p.qty0b, t0: p.t0, r$: p.risk$, u: up && up[p.code] ? up[p.code].u : null, m: up && up[p.code] ? up[p.code].m : null, close: p.close || p.closing || null })),
+          hist: (bx.hist || []).filter(e => e.strat === 'tf').slice(0, 30).map(e => ({ sym: e.sym, entry: e.entry, exit: e.exit, pnl: e.pnl, R: e.R, why: e.why, t0: e.t0, t1: e.t1 })) });
+      }
+      if (url.pathname === '/tf/cfg' && req.method === 'POST') {
+        const KV = env.WDESK; if (!KV) return json(h, { error: 'nokv', msg: 'Speicher (KV) fehlt' }, 400);
+        if (!(env.BYBIT_DEMO_KEY && env.BYBIT_DEMO_SECRET)) return json(h, { error: 'nokey', msg: 'Bybit-Demo-Schlüssel fehlt im Server' }, 400);
+        const b = await req.json().catch(() => ({})), o = tfCfg(await KV.get('tfcfg', 'json')), n = tfCfg({ ...o, ...['on', 'risk', 'cycOff', 'vol', 'pro', 'max'].reduce((a, k) => (b[k] != null ? (a[k] = b[k], a) : a), {}), t: Date.now() });
+        await KV.put('tfcfg', JSON.stringify(n)); return json(h, { ok: true, cfg: n });
       }
 
       // ---- Geräte-Abgleich (Cloudflare KV, Binding-Name WDESK) ----
