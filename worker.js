@@ -12,7 +12,7 @@
 //   ANTHROPIC_API_KEY  (Secret)  für die Claude-Analyse in der App (console.anthropic.com)
 //   ALLOWED_ORIGIN     (Text)    https://w4cf2z7k76-ai.github.io
 
-const VERSION = '4.49';
+const VERSION = '4.50';
 const LTF = { '15m': '5m', '1h': '15m', '4h': '1h', '1D': '4h' }; // feiner Einstieg: kleinere Zeiteinheit
 const HOSTS = { demo: 'https://api-demo.bybit.com', live: 'https://api.bybit.com' };
 const RECV = '10000';
@@ -211,8 +211,9 @@ async function hlwRun(env, now = Date.now(), opt = {}) {
   const hl = async b => { for (let k = 0; k < 2; k++) { try { if (k) await new Promise(r => setTimeout(r, 1500)); const r = await fetch('https://api.hyperliquid.xyz/info', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b), signal: AbortSignal.timeout(8000) }); if (r.ok) return await r.json(); if (r.status !== 429) throw new Error('HTTP ' + r.status); } catch (e) { if (k) throw e; } } throw new Error('HTTP 429'); };
   let mids = {}; try { mids = await hl({ type: 'allMids' }); } catch (_) {}
   const S = {}; HLW_COINS.forEach(c => S[c] = { l: 0, s: 0, nl: 0, ns: 0 }); let ok = 0, bad = 0, em = '';
-  for (let i = 0; i < L.length; i += 10) {
-    await Promise.all(L.slice(i, i + 10).map(async w => { try { const st = await hl({ type: 'clearinghouseState', user: w.a }); ok++;
+  for (let i = 0; i < L.length; i += 5) { // je 5 Konten, kurze Pause – Hyperliquid bremst sonst (429)
+    if (i && !opt.fast) await new Promise(r => setTimeout(r, 400));
+    await Promise.all(L.slice(i, i + 5).map(async w => { try { const st = await hl({ type: 'clearinghouseState', user: w.a }); ok++;
       (st.assetPositions || []).forEach(x => { const p = x.position || {}, z = +p.szi; if (!S[p.coin] || !isFinite(z) || !z) return; if (z > 0) { S[p.coin].l += z; S[p.coin].nl++; } else { S[p.coin].s += -z; S[p.coin].ns++; } }); } catch (e) { bad++; em = e.message; } }));
   }
   if (ok < L.length / 2) { o.err = `Hyperliquid antwortet nicht (${ok} von ${L.length} Konten, ${em})`; elogPush('daten', `Hyperliquid-Wale: nur ${ok} von ${L.length} Konten abrufbar (${em})`); await KV.put('hlw', JSON.stringify(o)); return; }
@@ -1780,6 +1781,8 @@ async function tfRun(env, bx, cfg, tfc, equity, now, ev, log, bpos, dlb, calp, o
   for (let i = 0; i < TF_SYMS.length; i += 8) {
     await Promise.all(TF_SYMS.slice(i, i + 8).map(async y => { try { const b = opt.bars ? opt.bars(y) : await tfBars(y, now); const c = b && tfCalc(b); if (c && c.t === cand) D[y] = c; else bad.push(y); } catch (e) { bad.push(y); } }));
   }
+  // Aussetzer (Bybit bremst kurz) einzeln noch einmal versuchen – sonst würde ein Ausbruch verpasst
+  if (bad.length && bad.length <= 12) { const again = bad.splice(0); for (const y of again) { await new Promise(r => setTimeout(r, opt.bars ? 0 : 700)); try { const b = opt.bars ? opt.bars(y) : await tfBars(y, now); const c = b && tfCalc(b); if (c && c.t === cand) D[y] = c; else bad.push(y); } catch (e) { bad.push(y); } } }
   if (Object.keys(D).length < TF_SYMS.length / 2) { setL(`⚠️ Kerzen ${tfDt(cand + TF_H)}: nur ${Object.keys(D).length} von ${TF_SYMS.length} Münzen geladen – nächste Minute neu`); if (now - (cand + TF_H) > 3 * 36e5) s.done = cand; return; }
   s.done = cand; { const bs = bad.join(', '); if (bs && bs !== s.bad) log(`Trendfolger: keine aktuelle 4h-Kerze für ${bs} – wird übersprungen (Meldung nur bei Änderung)`); s.bad = bs || undefined; }
   // c) Ausstieg laufender Positionen: Schluss unter 20-Tage-Tief → schließen (Stop liegt ohnehin bei Bybit)
