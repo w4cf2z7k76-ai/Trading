@@ -713,7 +713,7 @@ function calcScale(){
  const B=S.bars;const a=Math.max(0,Math.floor(iOf(0))),b=Math.min(B.length-1,Math.ceil(S.end));
  let lo=Infinity,hi=-Infinity;for(let i=a;i<=b;i++){lo=Math.min(lo,B[i].l);hi=Math.max(hi,B[i].h)}
  if(!isFinite(lo)){const l=B[B.length-1];lo=l.l;hi=l.h}
- try{const lv=[];AC.pos.filter(mine).forEach(p=>lv.push(p.entry,p.sl,...p.tps.filter(t=>!t.hit).map(t=>t.p)));AC.ord.filter(mine).forEach(o=>lv.push(o.price,o.sl,...o.tps.map(t=>t.p)));if(PFOC&&PFOC.sym===S.sym&&!S.custom)lv.push(...PFOC.lv);try{if(IND.pc.on&&pcIsBTC()&&PC.diff&&S.tab!=='heat'){const t=B[B.length-1].t,e=pcElec(t);if(isFinite(e))lv.push(e*.97,e*IND.pc.tot*1.03)}}catch(_){}if((S.tab==='spot'||S.tab==='fut'||$('#mTrade').classList.contains('open'))&&TK.oc!=='close'&&(TKV||fin(num(($('#tkSL')||{}).value))||fin(num(($('#tkTP1')||{}).value)))){const o=tkRead();lv.push(o.type==='market'?B[B.length-1].c:o.price,o.sl);if(o.tps[0])lv.push(o.tps[0].p)}
+ try{const lv=[];AC.pos.filter(mine).forEach(p=>lv.push(p.entry,p.sl,...p.tps.filter(t=>!t.hit).map(t=>t.p)));AC.ord.filter(mine).forEach(o=>lv.push(o.price,o.sl,...o.tps.map(t=>t.p)));if(PFOC&&PFOC.sym===S.sym&&!S.custom)lv.push(...PFOC.lv);if(FOC&&FOC.sym===S.sym){const rf=B[B.length-1].c;[FOC.e,FOC.sl,FOC.tp].forEach(x=>{const v=focNum(x,rf);if(v>0)lv.push(v)})}try{if(IND.pc.on&&pcIsBTC()&&PC.diff&&S.tab!=='heat'){const t=B[B.length-1].t,e=pcElec(t);if(isFinite(e))lv.push(e*.97,e*IND.pc.tot*1.03)}}catch(_){}if((S.tab==='spot'||S.tab==='fut'||$('#mTrade').classList.contains('open'))&&TK.oc!=='close'&&(TKV||fin(num(($('#tkSL')||{}).value))||fin(num(($('#tkTP1')||{}).value)))){const o=tkRead();lv.push(o.type==='market'?B[B.length-1].c:o.price,o.sl);if(o.tps[0])lv.push(o.tps[0].p)}
   const ref=B[B.length-1].c;lv.forEach(v=>{if(Math.abs(v-ref)/ref<.35){lo=Math.min(lo,v);hi=Math.max(hi,v)}})}catch(_){}
  const mid=(lo+hi)/2+S.yShift;let half=(hi-lo)/2*(heatOn()?1.3:PFOC&&PFOC.sym===S.sym&&!S.custom?1.3:1.12)/S.yZoom;if(!(half>0))half=Math.abs(mid)*0.01||1;
  yMin=mid-half;yMax=mid+half;
@@ -1126,7 +1126,7 @@ function draw(){LB=[];if(S.selD&&!S.drawings.includes(S.selD))selBar();
  if(S.tab==='heat'){if(VIS.liq!==false)drawLQ(a,b,{mn:HM.lqMin||100,heat:true});else LQH=[]}
  if(!clean){if(VIS.draw)S.drawings.forEach(d=>{if(!d.hidden)renderDrawing(d,false)});if(S.cur)renderDrawing(S.cur,true);
  if(S.btShow)drawTrades(a,b);stratDraw(a,b);aiDraw(a,b);
- if(OV2.ses&&S.tab!=='heat')drawSes(a,b);if(OV2.lqr&&S.tab!=='heat')drawLQ(a,b);else if(S.tab!=='heat')LQH=[];if(OV2.fvg&&S.tab!=='heat')drawFVG(a,b);if(OV2.cp!==false&&S.tab!=='heat'&&VIS.draw)try{drawCP(a,b)}catch(_){}if(OV2.liq&&S.tab!=='heat')drawLiqZ();if(OV2.vp&&S.tab!=='heat')drawVP(a,b);if(OV2.cal)drawCalM(a,b);drawDiv(a,b);if(OV2.htf)drawHTF(a,b);if(OV2.trd)drawMyTrades(a,b);drawPos();drawAlerts()}
+ if(OV2.ses&&S.tab!=='heat')drawSes(a,b);if(OV2.lqr&&S.tab!=='heat')drawLQ(a,b);else if(S.tab!=='heat')LQH=[];if(OV2.fvg&&S.tab!=='heat')drawFVG(a,b);if(OV2.cp!==false&&S.tab!=='heat'&&VIS.draw)try{drawCP(a,b)}catch(_){}if(OV2.liq&&S.tab!=='heat')drawLiqZ();if(OV2.vp&&S.tab!=='heat')drawVP(a,b);if(OV2.cal)drawCalM(a,b);drawDiv(a,b);if(OV2.htf)drawHTF(a,b);if(OV2.trd)drawMyTrades(a,b);drawPos();drawAlerts();try{drawFocus()}catch(_){}}
  // last price
  const last=B[B.length-1];const ly=yOf(last.c);const lc=last.c>=last.o?TH.up:TH.dn;
  ctx.setLineDash([2,3]);ctx.strokeStyle=lc;ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(0,ly);ctx.lineTo(PW,ly);ctx.stroke();ctx.setLineDash([]);
@@ -2173,18 +2173,36 @@ function inbRender(){const el=$('#inbOut');const L=INB.filter(x=>INBF==='all'||(
  el.innerHTML=h;$('#inbRead').style.display=n?'':'none';$('#inbClr').style.display=INB.length?'':'none';
  el.querySelectorAll('[data-f]').forEach(b=>b.onclick=()=>{INBF=b.dataset.f;inbRender()});
  el.querySelectorAll('.inb').forEach(d=>d.onclick=()=>{const x=INB.find(y=>y.id===d.dataset.id);if(!x)return;x.read=true;store('wdesk_inbox',INB);inbBadge();inbGo(x)})}
+/* 🎯 Mitteilung angetippt → Einstieg / Stop / Ziel aus dem Meldungstext im Chart einzeichnen (bis ✕ oder Münzwechsel) */
+let FOC=null;
+function focParse(title,body){const t=String(body||''),g=re=>{const m=t.match(re);return m?m[1]:null};
+ const r={e:g(/(?:Kurs|Einstieg|@)\s*\$?\s*([\d][\d.,]*)/),sl:g(/Stop\s*\$?\s*([\d][\d.,]*)/),tp:g(/Ziel\s*\$?\s*([\d][\d.,]*)/)};
+ if(!r.sl&&!r.tp)return null;const ti=String(title||'');r.side=/Short/i.test(ti)?-1:/Long/i.test(ti)?1:0;r.lab=ti.replace(/^[^\p{L}\p{N}]+/u,'').slice(0,60);return r}
+function focNum(s,ref){if(!s)return null;s=s.replace(/[.,]$/,'');const a=+s.replace(/\./g,'').replace(',','.'),b=+s.replace(/,/g,''),c=[a,b].filter(x=>isFinite(x)&&x>0);if(!c.length)return null;if(!(ref>0))return c[0];return c.sort((x,y)=>Math.abs(Math.log(x/ref))-Math.abs(Math.log(y/ref)))[0]}
+function focSet(sym,title,body,t){const p=sym&&focParse(title,body);FOC=p?{sym,...p,t:t||Date.now()}:null;focBar()}
+function focBar(){let el=$('#focBar');if(!FOC||FOC.sym!==S.sym){if(el)el.style.display='none';return}
+ if(!el){el=document.createElement('div');el.id='focBar';el.style.cssText='position:absolute;left:50%;transform:translateX(-50%);top:6px;z-index:5;display:flex;gap:8px;align-items:center;max-width:92%;padding:4px 6px 4px 10px;border-radius:14px;background:rgba(24,27,58,.9);border:1px solid var(--acc);font-size:12px;white-space:nowrap';
+  el.innerHTML='<span id="focTx" style="overflow:hidden;text-overflow:ellipsis"></span><button id="focX" aria-label="Linien ausblenden" style="padding:2px 9px;min-height:0">✕</button>';$('#wrap').appendChild(el);
+  el.addEventListener('click',e=>{if(e.target.closest('#focX')){FOC=null;focBar();req()}})}
+ const tm=new Date(FOC.t).toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'});$('#focTx').textContent=`🎯 ${FOC.lab} · aus Mitteilung ${tm}`;el.style.display='flex'}
+function drawFocus(){if(!FOC)return;if(FOC.sym!==S.sym){FOC=null;focBar();return}const B=S.bars;if(!B||!B.length)return;const ref=B[B.length-1].c;
+ const L=[['e',focNum(FOC.e,ref),'#e5e7eb',[6,4],'Einstieg'],['sl',focNum(FOC.sl,ref),'#ef5350',[3,3],'Stop'],['tp',focNum(FOC.tp,ref),'#26a69a',[3,3],'Ziel']];
+ L.forEach(([,p,col,dash,nm])=>{if(!(p>0))return;const y=Math.round(yOf(p))+.5;if(y<-10||y>PH+10)return;ctx.strokeStyle=col;ctx.lineWidth=1.6;ctx.setLineDash(dash);ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(PW,y);ctx.stroke();ctx.setLineDash([]);AXM.push({p,c:col});tag(PW-6,y-8,`🎯 ${nm} ${fmt(p)}`,col,nm==='Einstieg'?'#0d1117':'#fff','right')});
+ focBar()}
 function inbGo(x){const n=x.nav||{};$('#mInbox').classList.remove('open');
+ try{focSet(n.sym||null,x.title,x.body,x.t)}catch(_){}
  if(n.act==='live'){lvOpen();return}if(n.act==='cal'){calOpen();return}if(n.act==='rep'){repOpen();return}
  try{if(n.sym&&(n.sym!==S.sym||S.custom||(n.tf&&n.tf!==S.tf)))openSymTf(n.sym,n.tf||S.tf)}catch(_){}
- setTab(n.tab||'chart')}
+ setTab(FOC?'chart':(n.tab||'chart'))}
 // Mitteilung angetippt: direkt den Chart dieses Symbols öffnen
 function pnTake(m){if(!m||!m.nav||!(m.nav.sym||m.nav.act==='rep'))return;const n=m.nav.act==='rep'?{act:'rep'}:{sym:m.nav.sym,tf:m.nav.tf||null,tab:'chart'};
- try{sessionStorage.setItem('wdesk_pnav',JSON.stringify({nav:n,title:m.title||'',t:m.t||Date.now()}))}catch(_){}}
+ try{sessionStorage.setItem('wdesk_pnav',JSON.stringify({nav:n,title:m.title||'',body:m.body||'',t:m.t||Date.now()}))}catch(_){}}
 function pnApply(){let p=null;try{p=JSON.parse(sessionStorage.getItem('wdesk_pnav')||'null')}catch(_){}
  if(!p)return;if(Date.now()-p.t>30000){try{sessionStorage.removeItem('wdesk_pnav')}catch(_){}return}
  if(p.title&&!p.read){const x=INB.find(y=>!y.read&&y.title===p.title&&Math.abs(y.t-p.t)<36e5);if(x){x.read=true;store('wdesk_inbox',INB);inbBadge();p.read=1;try{sessionStorage.setItem('wdesk_pnav',JSON.stringify(p))}catch(_){}}}
  document.querySelectorAll('.modal.open').forEach(m=>m.classList.remove('open'));
- try{inbGo({nav:p.nav})}catch(_){}}
+ const it=p.title?INB.find(y=>y.title===p.title&&Math.abs(y.t-p.t)<36e5):null;
+ try{inbGo({nav:p.nav,title:p.title,body:p.body||(it&&it.body)||'',t:(it&&it.t)||p.t})}catch(_){}}
 async function pnCheck(){try{const h=location.hash.match(/^#nav=(.+)$/);if(h){history.replaceState(null,'',location.pathname+location.search);pnTake({nav:JSON.parse(decodeURIComponent(h[1])),t:Date.now()})}}catch(_){}
  try{if(window.caches){const c=await caches.open('wd-diag'),r=await c.match('./__nav');if(r){const m=await r.json();await c.delete('./__nav');if(Date.now()-m.t<60000)pnTake(m)}}}catch(_){}
  pnApply()}
