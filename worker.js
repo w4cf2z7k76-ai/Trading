@@ -12,7 +12,7 @@
 //   ANTHROPIC_API_KEY  (Secret)  für die Claude-Analyse in der App (console.anthropic.com)
 //   ALLOWED_ORIGIN     (Text)    https://w4cf2z7k76-ai.github.io
 
-const VERSION = '4.50';
+const VERSION = '4.51';
 const LTF = { '15m': '5m', '1h': '15m', '4h': '1h', '1D': '4h' }; // feiner Einstieg: kleinere Zeiteinheit
 const HOSTS = { demo: 'https://api-demo.bybit.com', live: 'https://api.bybit.com' };
 const RECV = '10000';
@@ -981,8 +981,10 @@ const bxRnd = (x, s, dir) => +((dir > 0 ? Math.ceil(x / s - 1e-9) : dir < 0 ? Ma
 const bxS = (x, s) => x.toFixed(bxDec(s));
 const kbM = v => '$' + new Intl.NumberFormat('de-DE', { maximumFractionDigits: 2 }).format(v);
 const bxMoney = v => (v < 0 ? '-' : '+') + '$' + new Intl.NumberFormat('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Math.abs(v));
+const bxPriceErr = e => e && (e.code === 10001 || e.code === 110003 || e.code === 30208 || e.code === 30209) && /price/i.test(e.message || '');
 async function bxCall(env, method, path, params) {
   const r = await bybit(env, env.__live ? 'live' : 'demo', method, path, params); const b = r.body || {};
+  if (b.retCode === 34040 && /trading-stop/.test(path)) return { notModified: true }; // Stop/Ziel war schon so gesetzt
   if (r.status !== 200 || b.retCode !== 0) { const e = new Error((b.retMsg || b.msg || b.error || 'Fehler') + (b.retCode != null ? ` (${b.retCode})` : '')); e.code = b.retCode; throw e; }
   return b.result || {};
 }
@@ -1114,7 +1116,7 @@ async function bxOpen(env, p, code, now) {
     if (!(q >= ins.min)) { t.skip = true; continue; }
     left -= q; t.q = q; t.pb = bxRnd(t.p, ins.tick, 0);
     try { await bxCall(env, 'POST', '/v5/order/create', { category: 'linear', symbol: code, side: p.dir > 0 ? 'Sell' : 'Buy', orderType: 'Limit', qty: bxS(q, ins.step), price: bxS(t.pb, ins.tick), reduceOnly: true, timeInForce: 'GTC', positionIdx: 0, orderLinkId: 'wd' + p.id + 't' + k }); }
-    catch (e) { errs.push(`Ziel ${k + 1}: ${e.message}`); }
+    catch (e) { if (bxPriceErr(e)) { t.miss = now; errs.push(`Ziel ${k + 1}: zu weit vom Kurs (${e.message}) – wird nachgeholt, sobald der Kurs näher ist`); } else errs.push(`Ziel ${k + 1}: ${e.message}`); }
   }
   return errs;
 }
@@ -1123,6 +1125,11 @@ async function bxManage(env, p, x, now, pref) {
   const sz = bxNum(x.size, 0), d = p.dir, done = 1 - sz / p.qty0b;
   let cum = 0, hits = 0; for (const t of p.tps) { if (t.skip || !(t.q > 0)) continue; cum += t.q; if (p.qty0b - sz - (p.partQ || 0) >= cum - p.step / 2) hits++; }
   if (hits > (p.hits || 0)) p.hits = hits;
+  // abgelehnte Ziele (Preis lag außerhalb der Bybit-Spanne) alle 10 Min. erneut legen
+  const ms = p.tps.filter(t => t.miss && !t.hit && !t.skip && t.q > 0 && now - t.miss >= 10 * 60e3);
+  if (ms.length && sz > 0 && p.mode !== 'spot') { const k0 = p.tps.indexOf(ms[0]), t = ms[0], q = Math.min(t.q, sz);
+    try { await bxCall(env, 'POST', '/v5/order/create', { category: 'linear', symbol: p.code, side: d > 0 ? 'Sell' : 'Buy', orderType: 'Limit', qty: bxS(q, p.step), price: bxS(t.pb || bxRnd(t.p, p.tick, 0), p.tick), reduceOnly: true, timeInForce: 'GTC', positionIdx: 0, orderLinkId: 'wd' + p.id + 't' + k0 + 'r' + Math.floor(now / 6e4) }); t.miss = 0; t.late = now; }
+    catch (e) { if (bxPriceErr(e)) t.miss = now; else { t.miss = 0; t.skip = true; } } }
   if (p.manual) return null; // von Hand übernommen: Stop/Ziele nicht mehr automatisch verschieben
   const cur = bxNum(x.stopLoss, 0); let want = cur > 0 ? cur : p.sl, why = null;
   if (p.hits >= 1 && p.be && d * (p.entry - want) > 0) { want = p.entry; why = 'be'; }
@@ -1171,7 +1178,7 @@ async function bxPlaceTPs(env, p, size) {
     left -= q;
     const body = { category: p.mode === 'spot' ? 'spot' : 'linear', symbol: p.code, side: p.dir > 0 ? 'Sell' : 'Buy', orderType: 'Limit', qty: bxS(q, p.step), price: bxS(t.pb, p.tick), timeInForce: 'GTC', orderLinkId: 'wh' + p.id + 'v' + p.tpv + 't' + p.tps.indexOf(t) };
     if (p.mode !== 'spot') { body.reduceOnly = true; body.positionIdx = 0; }
-    try { const r = await bxCall(env, 'POST', '/v5/order/create', body); t.oid = r.orderId; } catch (e) { errs.push(`Ziel ${p.tps.indexOf(t) + 1}: ${e.message}`); }
+    try { const r = await bxCall(env, 'POST', '/v5/order/create', body); t.oid = r.orderId; t.miss = 0; } catch (e) { if (bxPriceErr(e)) { t.miss = Date.now(); errs.push(`Ziel ${p.tps.indexOf(t) + 1}: zu weit vom Kurs – wird nachgeholt`); } else errs.push(`Ziel ${p.tps.indexOf(t) + 1}: ${e.message}`); }
   }
   return errs;
 }
@@ -1303,7 +1310,7 @@ async function bxHistQ(env, b) {
   out.sort((a, c) => c.t - a.t); return { ok: true, list: out.slice(0, 500), days, part: calls >= 36 };
 }
 
-async function bxHand(env, b, opt = {}) { const x = await withLock(env, { wait: 25 }, () => bxHand0(env, b, opt)); if (!x) throw new Error('Server gerade beschäftigt – bitte gleich noch einmal'); return x.r; }
+async function bxHand(env, b, opt = {}) { const x = await withLock(env, { wait: 25, tm: opt.tm }, () => bxHand0(env, b, opt)); if (!x) throw new Error('Server gerade beschäftigt – bitte gleich noch einmal'); return x.r; }
 async function bxHand0(env, b, opt = {}) {
   const KV = env.WDESK; if (!KV) throw new Error('Speicher (KV) fehlt');
   if (!(env.BYBIT_DEMO_KEY && env.BYBIT_DEMO_SECRET)) throw new Error('Kein Bybit-Demo-Schlüssel auf dem Server');
@@ -1461,6 +1468,7 @@ async function withLock(env, opt, fn) {
   let got = await runLock(env, k, own, 'get', 55e3);
   for (let i = 0; !got && i < (opt.wait || 0); i++) { await new Promise(r => setTimeout(r, 1000)); got = await runLock(env, k, own, 'get', 55e3); }
   if (!got) return null;
+  if (opt.tm) opt.tm.wait = Date.now() - opt.tm.t0;
   try { return { r: await fn() }; } finally { try { await runLock(env, k, own, 'del', 0); } catch (_) {} }
 }
 async function bxRun(env, opt = {}) { const x = await withLock(env, opt, () => bxRun0(env, opt)); return x ? x.r : { skip: 'busy' }; }
@@ -2326,7 +2334,7 @@ export default {
         else if (op === 'unkill') { const t = Date.now(); Object.values(cfg.bots).forEach(o => { o.resumeT = t; }); if (cfg.lock) { cfg.lockSkip = cfg.lock.d; cfg.lock = null; } await saveCfg(); }
         else if (op === 'daylim') { const v = +b.pct; cfg.dayLim = isFinite(v) ? (env.__live ? Math.max(0.5, Math.min(LIVE_CAP.day, v)) : Math.max(0, Math.min(50, v))) : 3; await saveCfg(); }
         else if (op === 'lim') { if (!env.__live) return json(h, { error: 'notfound' }, 404); const L = b.lim || {}; cfg.lim = { usd: +L.usd || null, lev: +L.lev || null, pos: +L.pos || null }; await saveCfg(); }
-        else if (op === 'hand') { try { const r = await bxHand(env, b); const { bx } = await bxLoad(KV); if (env.__live && r.events) r.events = r.events.map(lvTxt); return json(h, { ...r, hist: bx.hist.slice(0, 100), acc: env.__live ? 'live' : 'demo' }); } catch (e) { return json(h, { error: 'bybit', msg: e.message }, 400); } }
+        else if (op === 'hand') { try { const tm = { t0: Date.now() }; const r = await bxHand(env, b, { tm }); TM['Warten auf Bot-Lauf'] = tm.wait || 0; TM['Bybit-Order'] = Date.now() - tm.t0 - (tm.wait || 0); TM._ = Date.now(); bxSlow(env, ctx, op, T0, TM, b.act || b.op || ''); const { bx } = await bxLoad(KV); if (env.__live && r.events) r.events = r.events.map(lvTxt); return json(h, { ...r, hist: bx.hist.slice(0, 100), acc: env.__live ? 'live' : 'demo' }); } catch (e) { return json(h, { error: 'bybit', msg: e.message }, 400); } }
         else if (op === 'mmode') { // Margin-Modus des Kontos lesen / setzen (Cross = REGULAR_MARGIN, Isoliert = ISOLATED_MARGIN)
           try {
             if (b.set === 'ISOLATED_MARGIN' || b.set === 'REGULAR_MARGIN') {
