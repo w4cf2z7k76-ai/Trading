@@ -69,8 +69,8 @@ jobs:
           PY
       - name: Speichern
         run: |
-          git config user.name "etf-bot"
-          git config user.email "etf-bot@users.noreply.github.com"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add etf.json 2>/dev/null || exit 0
           git diff --cached --quiet || (git commit -m "ETF-Zuflüsse aktualisiert" && (git push || (git pull --rebase && git push)))
 

@@ -35,6 +35,6 @@ jobs:
         run: |
           cd kurse
           git init -q -b ${{ github.event.inputs.zweig }}
-          git -c user.name=labor -c user.email=labor@users.noreply.github.com add .
-          git -c user.name=labor -c user.email=labor@users.noreply.github.com commit -qm "Kursdaten $(date -u +%F)"
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" add .
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "Kursdaten $(date -u +%F)"
           git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" ${{ github.event.inputs.zweig }}

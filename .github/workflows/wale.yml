@@ -50,7 +50,7 @@ jobs:
           PY
       - name: Speichern
         run: |
-          git config user.name "wale-bot"
-          git config user.email "wale-bot@users.noreply.github.com"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add wale.json 2>/dev/null || exit 0
           git diff --cached --quiet || (git commit -m "Hyperliquid-Wale aktualisiert" && (git push || (git pull --rebase && git push)))
