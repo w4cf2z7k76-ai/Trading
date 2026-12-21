@@ -12,7 +12,7 @@
 //   ANTHROPIC_API_KEY  (Secret)  für die Claude-Analyse in der App (console.anthropic.com)
 //   ALLOWED_ORIGIN     (Text)    https://w4cf2z7k76-ai.github.io
 
-const VERSION = '4.55';
+const VERSION = '4.56';
 const LTF = { '15m': '5m', '1h': '15m', '4h': '1h', '1D': '4h' }; // feiner Einstieg: kleinere Zeiteinheit
 const HOSTS = { demo: 'https://api-demo.bybit.com', live: 'https://api.bybit.com' };
 const RECV = '10000';
@@ -1018,8 +1018,9 @@ async function bxDead(KV, add) {
 }
 async function bxSave(KV, bx) { const d = await bxDead(KV); if (Object.keys(d).length) bx.pos = bx.pos.filter(q => !(q.id != null && d[q.id])); await KV.put('bx', JSON.stringify(bx)); }
 async function bxLoad(KV) {
-  const bx = (await KV.get('bx', 'json')) || {}; bx.bots = bx.bots || {}; bx.pos = bx.pos || []; bx.hist = bx.hist || []; bx.err = bx.err || [];
-  const c = (await KV.get('bxcfg', 'json')) || {}; c.bots = c.bots || {}; c.map = c.map || {};
+  const [b0, c0] = await Promise.all([KV.get('bx', 'json'), KV.get('bxcfg', 'json')]); // gleichzeitig lesen
+  const bx = b0 || {}; bx.bots = bx.bots || {}; bx.pos = bx.pos || []; bx.hist = bx.hist || []; bx.err = bx.err || [];
+  const c = c0 || {}; c.bots = c.bots || {}; c.map = c.map || {};
   return { bx, cfg: c };
 }
 const bxPaused = (bx, cfg, id) => { const s = bx.bots[id], c = cfg.bots[id]; return !!(s && s.paused && !(c && c.resumeT > s.pausedT)); };
@@ -1489,11 +1490,11 @@ async function bxRun0(env, opt = {}) {
   const KV = env.WDESK; if (!KV) return { skip: 'nokv' };
   if (!(env.BYBIT_DEMO_KEY && env.BYBIT_DEMO_SECRET)) return { skip: 'nokey' };
   const now = opt.now || Date.now(), t0run = Date.now();
-  const { bx, cfg } = await bxLoad(KV);
+  const [{ bx, cfg }, mp0, cp0, tf0] = await Promise.all([bxLoad(KV), env.__live ? null : KV.get('mpcfg', 'json'), env.__live ? null : KV.get('cpcfg', 'json'), env.__live ? null : KV.get('tfcfg', 'json')]); // alle Einstellungen gleichzeitig lesen
   const run = Object.values(cfg.bots).filter(b => b.state === 'run' && b.type === 'elliott');
-  const mpc = env.__live ? {} : ((await KV.get('mpcfg', 'json')) || {}), mpOn = Object.values(mpc).some(c => c && c.on);
-  const cpc = env.__live ? {} : ((await KV.get('cpcfg', 'json')) || {}), cpOn = !!(cpc.on && (cpc.wallets || []).length);
-  const tfc = env.__live ? tfCfg() : tfCfg(await KV.get('tfcfg', 'json')), tfOn = tfc.on;
+  const mpc = env.__live ? {} : (mp0 || {}), mpOn = Object.values(mpc).some(c => c && c.on);
+  const cpc = env.__live ? {} : (cp0 || {}), cpOn = !!(cpc.on && (cpc.wallets || []).length);
+  const tfc = env.__live ? tfCfg() : tfCfg(tf0), tfOn = tfc.on;
   if (!run.length && !mpOn && !cpOn && !tfOn && !bx.pos.length && !bx.hist.some(e => e.mode === 'spot' && !e.fix && e.entry > 0 && e.qty > 0 && e.pnl < -0.5 * e.entry * e.qty)) return { skip: 'nobots' };
   // flüchtige Werte (letzter Kurs, nachgezogener Stop – den kennt Bybit selbst) lösen kein Speichern aus
   const sig = () => JSON.stringify(bx, (k, v) => (k === 'lastPx' || k === 'sl' || k === 'w' || k === 'extT' || k === 'hl') ? undefined : v);
@@ -1875,9 +1876,9 @@ async function cpRun(env, bx, cpc, equity, now, ev, log, bpos, dlb, calp) {
   const KV = env.WDESK, snap = (await KV.get('cpsnap', 'json')) || {}, snap0 = JSON.stringify(snap), s = bx.bots.cp || (bx.bots.cp = {}), slp = Math.min(10, Math.max(1, +cpc.slp || 3)) / 100, risk = Math.min(2, Math.max(.1, +cpc.risk || .5));
   let errN = 0; const msgs = [];
   // Hyperliquid bremst geteilte Server-Adressen manchmal (HTTP 429) → kurz warten und erneut versuchen; verpasste Änderungen holt der nächste erfolgreiche Abruf nach.
-  // Alle Wallets gleichzeitig abfragen (je Abruf höchstens 4 s), danach der Reihe nach auswerten wie bisher.
+  // Alle Wallets gleichzeitig abfragen (je Abruf höchstens 2,5 s), danach der Reihe nach auswerten wie bisher.
   const WL = (cpc.wallets || []).slice(0, 10), WR = await Promise.all(WL.map(async w => { let st = null, em = '';
-    for (let k = 0; k < 3 && !st; k++) { try { if (k) await new Promise(r => setTimeout(r, 1200 * k)); const r = await fetch('https://api.hyperliquid.xyz/info', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ type: 'clearinghouseState', user: w.a }), signal: AbortSignal.timeout(4000) }); if (!r.ok) throw new Error('HTTP ' + r.status); st = await r.json(); } catch (e) { em = e.name === 'TimeoutError' ? 'keine Antwort (4 s)' : e.message; } }
+    try { const r = await fetch('https://api.hyperliquid.xyz/info', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ type: 'clearinghouseState', user: w.a }), signal: AbortSignal.timeout(2500) }); if (!r.ok) throw new Error('HTTP ' + r.status); st = await r.json(); } catch (e) { em = e.name === 'TimeoutError' ? 'keine Antwort (2,5 s)' : e.message; } // kein Wiederholen hier – der nächste Durchgang (1 Min.) holt es nach
     return { st, em }; }));
   for (const [wi, w] of WL.entries()) {
     let { st, em } = WR[wi];
