@@ -1,5 +1,5 @@
 // Wellen-Desk Service Worker: App offline verfügbar, Kursdaten immer live
-const CACHE = 'wellen-desk-v237';
+const CACHE = 'wellen-desk-v238';
 const SHELL = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png', './icon-maskable.png', './apple-touch-icon.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL))); self.skipWaiting(); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE && k !== 'wd-diag').map(k => caches.delete(k))))); self.clients.claim(); });
@@ -29,5 +29,7 @@ self.addEventListener('push', e => {
   const show = self.registration.showNotification(d.title || 'Wellen-Desk', { body: d.body || '', tag: d.tag || undefined, icon: 'icon-192.png', badge: 'icon-192.png', data: { nav: d.nav || null } });
   // Für die Diagnose merken: wann kam zuletzt ein Push an?
   const log = caches.open('wd-diag').then(c => c.put('./__lastpush', new Response(JSON.stringify({ t: Date.now(), title: d.title || '' })))).catch(() => {});
-  e.waitUntil(Promise.all([show, log]));
+  // Server-Meldungen (Setups, Divergenzen, Kalender) merken, damit die App sie beim Öffnen nicht noch einmal meldet
+  const seen = d.key && d.kind ? caches.open('wd-diag').then(async c => { const r = await c.match('./__ntseen'); const L = r ? await r.json() : []; L.push({ kind: d.kind, key: d.key }); await c.put('./__ntseen', new Response(JSON.stringify(L.slice(-200)))); }).catch(() => {}) : null;
+  e.waitUntil(Promise.all([show, log, seen]));
 });

@@ -12,7 +12,7 @@
 //   ANTHROPIC_API_KEY  (Secret)  für die Claude-Analyse in der App (console.anthropic.com)
 //   ALLOWED_ORIGIN     (Text)    https://w4cf2z7k76-ai.github.io
 
-const VERSION = '4.56';
+const VERSION = '4.57';
 const LTF = { '15m': '5m', '1h': '15m', '4h': '1h', '1D': '4h' }; // feiner Einstieg: kleinere Zeiteinheit
 const HOSTS = { demo: 'https://api-demo.bybit.com', live: 'https://api.bybit.com' };
 const RECV = '10000';
@@ -224,6 +224,56 @@ async function hlwRun(env, now = Date.now(), opt = {}) {
   const row = { t: now, ok }; HLW_COINS.forEach(c => { const s = S[c]; row[c] = { net: +(s.l - s.s).toFixed(2), l: +s.l.toFixed(2), s: +s.s.toFixed(2), nl: s.nl, ns: s.ns, px: +mids[c] || null }; });
   o.h = [...(o.h || []), row].filter(r => now - r.t < 60 * 864e5).slice(-1500);
   await KV.put('hlw', JSON.stringify(o));
+}
+// 📲 Server-Mitteilungen für Dinge, die sonst nur die offene App rechnet: Elliott-Setups der Watchlist, Divergenz am zuletzt offenen Chart,
+// USDT.D-Marke, Kalender 15 Min. vorher. Ist die App offen (alive), meldet sie es selbst → Server schickt dann nichts (skipAlive).
+// Die Schlüssel der Meldungen sind dieselben wie in der App, damit sie beim Öffnen nicht noch einmal kommt.
+const NTS_TF = { '5m': 3e5, '15m': 9e5, '1h': 36e5, '4h': 144e5, '1D': 864e5 };
+function ntsSetup(E, B) { // = ewSetup der App
+  const z = E.zigzag(B, E.devOf(B)).filter(q => !q.prov), m = E.eMatch(z, { waves: { '1': true, '3': true, '5': true, A: true, C: true }, dir: 'both' }); if (!m) return null;
+  const lp = z[z.length - 1], px = B[B.length - 1].c; return { wave: m.wave, side: m.side, age: B.length - 1 - lp.c, stop: m.stop, tp: m.tp, t: B[lp.i].t, valid: m.side * (px - m.stop) > 0 };
+}
+function ntsDiv(E, B) { // = divFind der App
+  const r = E.rsiA(B.map(x => x.c), 14), z = E.zigzag(B, E.devOf(B)).filter(q => !q.prov), out = [];
+  [1, -1].forEach(t => { const P = z.filter(q => q.t === t); for (let n = 1; n < P.length; n++) { const a = P[n - 1], b = P[n]; if (!isFinite(r[a.i]) || !isFinite(r[b.i]) || b.i - a.i < 5 || b.i - a.i > 250) continue;
+    if (t === 1 && b.p > a.p && r[b.i] < r[a.i] - 2) out.push({ a, b, type: 'bear', ra: r[a.i], rb: r[b.i] });
+    if (t === -1 && b.p < a.p && r[b.i] > r[a.i] + 2) out.push({ a, b, type: 'bull', ra: r[a.i], rb: r[b.i] }); } });
+  out.sort((x, y) => x.b.i - y.b.i); return out;
+}
+async function ntsRun(env, now = Date.now(), opt = {}) {
+  const KV = env.WDESK; if (!KV) return; const snap = await snapGet(env), D = (snap && snap.data) || {};
+  const jp = v => { try { return typeof v === 'string' ? JSON.parse(v) : v; } catch (_) { return null; } };
+  const nt = jp(D.wdesk_notif) || {}; if (!nt.on) return;
+  const [subs, st0] = await Promise.all([KV.get('subs', 'json'), KV.get('ntsrv', 'json')]); if (!(subs || []).length) return;
+  const st = st0 || {}, before = JSON.stringify(st), seen = new Set(st.seen || []), E = makeEngine({ acct: { bal: 0 }, data: {}, notify: () => {} });
+  const kl = opt.bars || ((code, tf) => klines(code, tf, 1000, 'bybit'));
+  const send = async (kind, title, body, nav, key) => { if (seen.has(key)) return; seen.add(key); await pushAll(env, { kind, title, body, nav, key, sym: (nav && nav.sym) || '' }, true); };
+  // 1) Kalender: ★★★-Termine der gewählten Länder, 15 Min. vorher
+  if (nt.cal !== false) { const calf = jp(D.wdesk_calf) || {}, cc = Array.isArray(calf.cc) ? calf.cc : ['USD'];
+    for (const e of await calEv()) { if (e.s < 3 || (cc.length && !cc.includes(e.cc))) continue; const dm = e.t - now;
+      if (dm > 0 && dm <= 15 * 60e3) await send('cal', `📅 In ${Math.max(1, Math.round(dm / 6e4))} Min.: ${e.cc} ${e.title} ★★★`, 'Vorsicht mit offenen Positionen', { act: 'cal', sym: null }, e.t + '|' + e.title); } }
+  // 2) USDT.D: alle 5 Min., Meldung beim Kreuzen deiner Marke
+  const al = (jp(D.wdesk_usdtd) || {}).alert;
+  if (nt.usdtd !== false && al > 0 && now - (st.udT || 0) >= 5 * 60e3) { st.udT = now;
+    try { const g = opt.ud != null ? { market_cap_percentage: { usdt: opt.ud } } : (await (await fetch('https://api.coingecko.com/api/v3/global', { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(6000) })).json()).data;
+      const d = g && g.market_cap_percentage && g.market_cap_percentage.usdt;
+      if (d > 0) { const p = st.ud; if (p && p.a === al && (p.d - al) * (d - al) < 0) { const up = d > al;
+          await send('usdtd', '💵 ' + (up ? `USDT.D über ${deNum(al)} % gestiegen` : `USDT.D unter ${deNum(al)} % gefallen`), `Jetzt ${d.toFixed(3).replace('.', ',')} % · ${up ? 'meist Druck auf Bitcoin' : 'meist Rückenwind für Bitcoin'}`, { sym: null }, 'ud|' + al + '|' + (up ? 1 : -1) + '|' + Math.floor(now / 36e5)); }
+        st.ud = { d, a: al, t: now }; } } catch (_) {} }
+  // 3) Elliott-Setups der Watchlist nach jedem Kerzenschluss deiner Zeiteinheit
+  if (nt.setup) { const tf = NTS_TF[nt.stf] ? nt.stf : '4h', ms = NTS_TF[tf], cand = Math.floor(now / ms) * ms - ms;
+    if (st.setT !== cand && now - (cand + ms) >= 60e3) { st.setT = cand; const wl = jp(D.wdesk_srvwl) || {}, L = Object.entries(wl).filter(([, c]) => /^[A-Z0-9]{2,20}USDT$/.test(c)).slice(0, 120), found = [];
+      await bxPool(L, 6, async ([y, code]) => { try { const k = await kl(code, tf); if (!k || k.err) return; const B = k.bars.filter(b => b.t + ms <= now); if (B.length < 60) return; const e = ntsSetup(E, B); if (e && e.valid && e.age <= 1) found.push({ y, px: B[B.length - 1].c, e }); } catch (_) {} });
+      const WN = { '1': 'Welle 1', '3': 'Welle 3', '5': 'Welle 5', A: 'Welle A', C: 'Welle C' };
+      for (const f of found) await send('setup', `🌊 ${f.y.replace(/\/USDT?$/, '')} ${tf}: ${WN[f.e.wave]} ${f.e.side > 0 ? 'Long' : 'Short'}`, `Kurs ${deNum(f.px)} · Stop ${deNum(f.e.stop)} · Ziel ${deNum(f.e.tp)}`, { sym: f.y, tf }, f.y + '|' + tf + '|' + f.e.t + '|' + f.e.wave); } }
+  // 4) Divergenz am zuletzt offenen Chart nach jedem Kerzenschluss
+  const v = jp(D.wdesk_divsrc), dms = v && NTS_TF[v.tf];
+  if (nt.div !== false && dms && v.code && /^[A-Z0-9]{2,20}USDT$/.test(v.code)) { const cand = Math.floor(now / dms) * dms - dms, dk = v.sym + '|' + v.tf + '|' + cand;
+    if (st.divT !== dk && now - (cand + dms) >= 60e3) { st.divT = dk;
+      try { const k = await kl(v.code, v.tf); if (k && !k.err) { const B = k.bars.filter(b => b.t + dms <= now); if (B.length >= 60) { const Dv = ntsDiv(E, B), d = Dv[Dv.length - 1];
+        if (d && B.length - 1 - d.b.c <= 2) { const bear = d.type === 'bear', rs = `RSI ${bear ? 'schwächer' : 'stärker'} (${Math.round(d.rb)} statt ${Math.round(d.ra)})`;
+          await send('div', `${bear ? '▼ Bärische' : '▲ Bullische'} RSI-Divergenz · ${v.sym} ${v.tf}`, `${bear ? 'Neues Hoch' : 'Neues Tief'} ${deNum(d.b.p)}, aber ${rs} – möglich: Ende Welle 5 / C`, { sym: v.sym, tf: v.tf }, v.sym + '|' + v.tf + '|' + B[d.b.i].t + '|' + d.type); } } } } catch (_) {} } }
+  st.seen = [...seen].slice(-300); if (JSON.stringify(st) !== before) await KV.put('ntsrv', JSON.stringify(st));
 }
 // 🏦 BTC-ETF: große Zu-/Abflüsse (ab 500 Mio. $) als Push – Daten legt ein GitHub-Ablauf täglich als etf.json ins Repo.
 // Höchstens einmal pro Stunde nachsehen; jeder große Tag wird nur einmal gemeldet. Abschaltbar in der App (Mitteilungen › BTC-ETF).
@@ -780,7 +830,7 @@ function htfTrend(B,f){const a=[];for(let i=B.length-1;i>=0;i-=f)a.unshift(B[i].
  if(x.m!=null){if(x.m>=.7)W.push({d:-1,t:`Masse sehr Long (${q(x.m)})`});else if(x.m<=.4)W.push({d:1,t:`Masse sehr Short (${q(x.m)} Long)`});else W.push({d:0,t:`Masse normal (${q(x.m)} Long)`})}
  const s=W.reduce((a,w)=>a+w.d,0);return{s,L:s>=2?'g':s<=-1?'r':'y',S:s<=-2?'g':s>=1?'r':'y',why:W,x}}
   // ---- Ende Code aus der App ----
-  return { S, AC, onPrice, eBotTick, TFMS, laProc, kbCalc, udBuild, udDir, mkData, mkScore };
+  return { S, AC, onPrice, eBotTick, TFMS, laProc, kbCalc, udBuild, udDir, mkData, mkScore, zigzag, eMatch, devOf, rsiA };
 }
 const jp = v => { try { return typeof v === 'string' ? JSON.parse(v) : (v || null); } catch (_) { return null; } };
 const ITV = { '1m': ['1', '1m', '1m'], '5m': ['5', '5m', '5m'], '15m': ['15', '15m', '15m'], '1h': ['60', '1h', '1H'], '4h': ['240', '4h', '4H'], '1D': ['D', '1d', '1Dutc'] };
@@ -2153,7 +2203,7 @@ async function repRun(env, opt = {}) {
 }
 
 export default {
-  async scheduled(event, env, ctx) { KENV = env; kvWrap(env); SNAPC = null; SNAPON = true; const c = n => e => { elogPush('server', `${n}: ${e && e.message || e}`, true); return null; }; ctx.waitUntil(Promise.all([hbRun(env).catch(c('Wächter')), etfRun(env).catch(c('ETF-Zuflüsse')), ghRun(env).catch(c('GitHub-Anstoß')), watchRun(env).catch(c('Alarme')), engRun(env).catch(c('Automatik')), bxRun(env).catch(c('Bybit-Demo-Lauf')), optRun(env).catch(c('Options-Schnappschuss')), whRun(env).catch(c('Gefolgte Trader')), hlwRun(env).catch(c('Hyperliquid-Wale')), repRun(env).catch(c('Bericht')), mrRun(env).catch(c('Morgen-Bericht')), eqRun(env).catch(c('Kontostand')), ...(env.BYBIT_KEY && env.BYBIT_SECRET && env.WDESK ? [bxRun(liveEnv(env)).catch(c('Bybit-LIVE-Lauf')), eqRun(liveEnv(env)).catch(c('Kontostand LIVE'))] : [])]).then(() => szRun(env).catch(() => null)).then(() => elogFlush(env)).catch(() => null)); },
+  async scheduled(event, env, ctx) { KENV = env; kvWrap(env); SNAPC = null; SNAPON = true; const c = n => e => { elogPush('server', `${n}: ${e && e.message || e}`, true); return null; }; ctx.waitUntil(Promise.all([hbRun(env).catch(c('Wächter')), etfRun(env).catch(c('ETF-Zuflüsse')), ghRun(env).catch(c('GitHub-Anstoß')), watchRun(env).catch(c('Alarme')), engRun(env).catch(c('Automatik')), bxRun(env).catch(c('Bybit-Demo-Lauf')), optRun(env).catch(c('Options-Schnappschuss')), whRun(env).catch(c('Gefolgte Trader')), hlwRun(env).catch(c('Hyperliquid-Wale')), ntsRun(env).catch(c('Server-Mitteilungen')), repRun(env).catch(c('Bericht')), mrRun(env).catch(c('Morgen-Bericht')), eqRun(env).catch(c('Kontostand')), ...(env.BYBIT_KEY && env.BYBIT_SECRET && env.WDESK ? [bxRun(liveEnv(env)).catch(c('Bybit-LIVE-Lauf')), eqRun(liveEnv(env)).catch(c('Kontostand LIVE'))] : [])]).then(() => szRun(env).catch(() => null)).then(() => elogFlush(env)).catch(() => null)); },
   async fetch(req, env, ctx) {
     KENV = env; kvWrap(env);
     const h = cors(env, req);
