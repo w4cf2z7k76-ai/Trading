@@ -12,7 +12,7 @@
 //   ANTHROPIC_API_KEY  (Secret)  für die Claude-Analyse in der App (console.anthropic.com)
 //   ALLOWED_ORIGIN     (Text)    https://w4cf2z7k76-ai.github.io
 
-const VERSION = '4.54';
+const VERSION = '4.55';
 const LTF = { '15m': '5m', '1h': '15m', '4h': '1h', '1D': '4h' }; // feiner Einstieg: kleinere Zeiteinheit
 const HOSTS = { demo: 'https://api-demo.bybit.com', live: 'https://api.bybit.com' };
 const RECV = '10000';
@@ -1476,6 +1476,8 @@ async function withLock(env, opt, fn) {
 }
 async function bxRun(env, opt = {}) { const x = await withLock(env, opt, () => bxRun0(env, opt)); return x ? x.r : { skip: 'busy' }; }
 // ⏱ Bot-Durchgang länger als 4 s → Aufteilung ins Fehler-Protokoll (höchstens alle 20 Min.; der längste Lauf dazwischen zählt)
+// mehrere Aufgaben gleichzeitig, höchstens n auf einmal
+async function bxPool(items, n, fn) { let i = 0; await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => { while (i < items.length) { const it = items[i++]; await fn(it); } })); }
 async function bxRunSlow(env, T0, TS, live) { // Zeitpunkt des letzten Eintrags im Speicher – jede Server-Instanz sieht ihn
   const ms = Date.now() - T0; if (ms < 4000) return; const KV = env.WDESK, k = live ? 'L:bxrs' : 'bxrs';
   try { const o = (await KV.get(k, 'json')) || {}; if (Date.now() - (o.t || 0) < 20 * 60e3) return; await KV.put(k, JSON.stringify({ t: Date.now() })); } catch (_) { return; }
@@ -1536,29 +1538,29 @@ async function bxRun0(env, opt = {}) {
   const pref = 'bybit';
   mk('Spot-Korrektur');
   // 1) laufende Positionen: ausgeführt? geschlossen? Stop nachziehen? Bot gestoppt / Not-Aus?
-  for (const p of [...bx.pos]) {
-    if (p.mode === 'spot') { try { await bxSpotRun(env, bx, p, now, ev, log); } catch (e) { log(`${p.label}: ${e.message}`); } continue; }
+  await bxPool([...bx.pos], 4, async p => { // Positionen gleichzeitig prüfen (je eigene Münze)
+    if (p.mode === 'spot') { try { await bxSpotRun(env, bx, p, now, ev, log); } catch (e) { log(`${p.label}: ${e.message}`); } return; }
     const x = bpos[p.code], sz = x ? bxNum(x.size, 0) : 0, c = cfg.bots[p.bot], hand = p.kind === 'hand';
     try {
       if (!p.filled && hand) { // Limit-/Stop-Order von Hand: warten, bis Bybit füllt oder storniert
         if (sz > 0) { p.filled = true; p.entry = bxNum(x.avgPrice, p.entry); p.t0 = now; ev.push({ title: `🟠 Bybit Demo: ${p.label} ${p.dir > 0 ? 'Long' : 'Short'} ausgeführt`, body: `@ ${deNum(p.entry)} · Stop ${deNum(p.sl)}`, sym: p.sym }); (await bxPlaceTPs(env, p, sz)).forEach(m => log(`${p.label}: ${m}`)); }
         else { const o = await bxOrderStatus(env, 'linear', p.code, 'wh' + p.id); const st = o && o.orderStatus; if (st === 'Cancelled' || st === 'Rejected' || st === 'Deactivated') { bx.pos = bx.pos.filter(q => q !== p); ev.push({ title: `🟠 Bybit Demo: Order ${p.label} storniert`, body: st, sym: p.sym }); } }
-        continue;
+        return;
       }
       if (!p.filled) {
         if (sz > 0) { p.filled = true; p.entry = bxNum(x.avgPrice, p.entry); }
-        else { if (now - p.t0 > 3 * 60e3) { bx.pos = bx.pos.filter(q => q !== p); log(`${p.label}: Einstieg wurde bei Bybit nicht ausgeführt`); } continue; }
+        else { if (now - p.t0 > 3 * 60e3) { bx.pos = bx.pos.filter(q => q !== p); log(`${p.label}: Einstieg wurde bei Bybit nicht ausgeführt`); } return; }
       }
-      if (sz <= 0) { p.gone = p.gone || now; if (await bxBook(env, bx, p, now, ev)) { try { await bxCall(env, 'POST', '/v5/order/cancel-all', { category: 'linear', symbol: p.code }); } catch (_) {} } continue; }
+      if (sz <= 0) { p.gone = p.gone || now; if (await bxBook(env, bx, p, now, ev)) { try { await bxCall(env, 'POST', '/v5/order/cancel-all', { category: 'linear', symbol: p.code }); } catch (_) {} } return; }
       const kill = !hand && cfg.kill && cfg.kill > p.t0, mpP = p.strat === 'mp', cpP = p.strat === 'cp', tfP = p.strat === 'tf';
       if (mpP && !p.close && p.texp && now >= p.texp - 15 * 60e3) p.close = 'Verfall';
-      if ((!hand && (cpP ? !cpOn : mpP ? !(mpc[p.mpCur] && mpc[p.mpCur].on) : tfP ? !tfOn : (!c || c.state !== 'run'))) || kill || p.close) { await bxClose(env, p, x, p.close || (kill ? 'Not-Aus' : cpP ? 'Kopieren ausgeschaltet' : tfP ? 'Trendfolger ausgeschaltet' : 'Bot gestoppt')); continue; }
+      if ((!hand && (cpP ? !cpOn : mpP ? !(mpc[p.mpCur] && mpc[p.mpCur].on) : tfP ? !tfOn : (!c || c.state !== 'run'))) || kill || p.close) { await bxClose(env, p, x, p.close || (kill ? 'Not-Aus' : cpP ? 'Kopieren ausgeschaltet' : tfP ? 'Trendfolger ausgeschaltet' : 'Bot gestoppt')); return; }
       const m = await bxManage(env, p, x, now, pref);
       if (m === 'be') { p.hitsSeen = p.hits; ev.push({ title: `🟠 Bybit Demo: ${p.label}`, body: `Ziel 1 erreicht · Stop auf Einstand ${deNum(p.sl)}`, sym: p.sym }); }
       else if (hand && (p.hits || 0) > (p.hitsSeen || 0)) { p.hitsSeen = p.hits; ev.push({ title: `🟠 Bybit Demo: ${p.label} Ziel ${p.hits} erreicht`, body: `Rest ${deNum(sz)} Stk. läuft weiter`, sym: p.sym }); }
       res.pos.push({ sym: p.sym, dir: p.dir, size: sz, upnl: bxNum(x.unrealisedPnl, 0) });
     } catch (e) { log(`${p.label}: ${e.message}`); }
-  }
+  });
   mk('Positionen prüfen');
   // 1b) 🎲 Kelly-Bots: Risiko aus Bot-Budget + eigenen Trades, Not-Stopp, Hinweis bei Kelly ≤ 0
   for (const b of run.filter(b => b.kelly && b.kc)) {
@@ -1580,22 +1582,28 @@ async function bxRun0(env, opt = {}) {
   let calp = null; { const cc = calCfg(cfg.cal); if (cc && (cc.b > 0 || cc.a > 0) && run.length + (mpOn ? 1 : 0) + (cpOn ? 1 : 0) + (tfOn ? 1 : 0)) { try { calp = calPauseAt(await calEv(), now, cc.b, cc.a); } catch (_) {} } }
   bx.calp = calp;
   const syms = [...new Set(run.map(b => b.key.slice(8)))];
-  for (const y of syms) {
-    const code = cfg.map[y]; if (!code) continue;
+  const needOf = y => {
+    const code = cfg.map[y]; if (!code) return null;
     const bots = run.filter(b => b.key.slice(8) === y && !bxPaused(bx, cfg, b.id) && !(cfg.kill && !(cfg.bots[b.id].resumeT > cfg.kill)));
-    if (!bots.length) continue;
+    if (!bots.length) return null;
     const TFM = { '5m': 3e5, '15m': 9e5, '1h': 36e5, '4h': 144e5, '1D': 864e5 }, need = new Set();
     // Prüffenster nach Kerzenschluss: ganze 15m-Kerze bzw. 30 Min. – fällt ein Lauf aus (403), klappt es im nächsten (st.lastT verhindert Doppel-Einstiege)
     bots.forEach(b => (b.tfs || []).forEach(tf => { const ms = TFM[tf]; if (!ms) return; const st = (bx.bots[b.id] || {}).st || {}; if (!st[tf] || !st[tf].lastT || now - Math.floor(now / ms) * ms < Math.min(ms, 30 * 60e3)) need.add(tf);
       // feiner Einstieg: kleinere Zeiteinheit mitlesen, solange ein Signal auf Bestätigung wartet
       const L = b.fine && LTF[tf], lm = L && TFM[L]; if (lm && st[tf] && st[tf].pend && now - Math.floor(now / lm) * lm < Math.min(lm, 30 * 60e3)) need.add(L); }));
+    return { code, bots, TFM, need };
+  };
+  // Kursdaten aller Bots gleichzeitig vorab anfordern (vorher nacheinander – das kostete mehrere Sekunden je Minute)
+  const PF = {}; for (const y of syms) { const q = needOf(y); if (!q || !q.need.size) continue; PF[q.code + '|1m'] = klines(q.code, '1m', 3, pref).catch(e => ({ err: e.message })); for (const tf of q.need) PF[q.code + '|' + tf] = klines(q.code, tf, 1000, pref).catch(e => ({ err: e.message })); }
+  for (const y of syms) {
+    const q0 = needOf(y); if (!q0) continue; const { code, bots, TFM, need } = q0;
     if (!need.size) continue;
     try {
-      const m1 = await klines(code, '1m', 3, pref);
+      const m1 = await (PF[code + '|1m'] || klines(code, '1m', 3, pref));
       // Kursquelle weg: erst nach 3 Minuten hintereinander melden (einzelne Aussetzer zur vollen Stunde holt der nächste Lauf nach)
       { const kf = bx.kf || (bx.kf = {}); if (m1.err) { kf[y] = (kf[y] || 0) + 1; if (kf[y] === 3) throw new Error(m1.err + ' (seit 3 Min.)'); continue; } if (kf[y]) delete kf[y]; }
       const lb = m1.bars.filter(b => b.t + 60e3 <= now).pop() || m1.bars[m1.bars.length - 1];
-      const tfData = {}; for (const tf of need) { const r = await klines(code, tf, 1000, pref); if (!r.err) tfData[tf] = { bars: r.bars, ts: now, sym: y }; }
+      const tfData = {}; for (const tf of need) { const r = await (PF[code + '|' + tf] || klines(code, tf, 1000, pref)); if (!r.err) tfData[tf] = { bars: r.bars, ts: now, sym: y }; }
       const copies = bots.map(b => ({ ...JSON.parse(JSON.stringify(b)), tp1r: false, st: JSON.parse(JSON.stringify((bx.bots[b.id] || {}).st || {})), kr: b.kelly && b.kc ? (bx.bots[b.id] || {}).kr || null : null, krs: (bx.bots[b.id] || {}).rs || [], dlb: dlb, dmx: +cfg.dmax || 0 }));
       const acct = { bal: equity, fee: BX_FEE, pos: [...bx.pos], ord: [], hist: [], bots: copies };
       const sfEv = []; const E = makeEngine({ acct, data: {}, calp, notify: (k, t, bd) => { if (/^🧹/.test(t || '')) sfEv.push({ title: '🟠 Bybit Demo: ' + t, body: bd || '', sym: y }); } });
@@ -1866,10 +1874,13 @@ async function cpRun(env, bx, cpc, equity, now, ev, log, bpos, dlb, calp) {
   const kvc = {};
   const KV = env.WDESK, snap = (await KV.get('cpsnap', 'json')) || {}, snap0 = JSON.stringify(snap), s = bx.bots.cp || (bx.bots.cp = {}), slp = Math.min(10, Math.max(1, +cpc.slp || 3)) / 100, risk = Math.min(2, Math.max(.1, +cpc.risk || .5));
   let errN = 0; const msgs = [];
-  for (const w of (cpc.wallets || []).slice(0, 10)) {
-    // Hyperliquid bremst geteilte Server-Adressen manchmal (HTTP 429) → kurz warten und erneut versuchen; verpasste Änderungen holt der nächste erfolgreiche Abruf nach
-    let st = null, em = '';
-    for (let k = 0; k < 3 && !st; k++) { try { if (k) await new Promise(r => setTimeout(r, 1200 * k)); const r = await fetch('https://api.hyperliquid.xyz/info', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ type: 'clearinghouseState', user: w.a }) }); if (!r.ok) throw new Error('HTTP ' + r.status); st = await r.json(); } catch (e) { em = e.message; } }
+  // Hyperliquid bremst geteilte Server-Adressen manchmal (HTTP 429) → kurz warten und erneut versuchen; verpasste Änderungen holt der nächste erfolgreiche Abruf nach.
+  // Alle Wallets gleichzeitig abfragen (je Abruf höchstens 4 s), danach der Reihe nach auswerten wie bisher.
+  const WL = (cpc.wallets || []).slice(0, 10), WR = await Promise.all(WL.map(async w => { let st = null, em = '';
+    for (let k = 0; k < 3 && !st; k++) { try { if (k) await new Promise(r => setTimeout(r, 1200 * k)); const r = await fetch('https://api.hyperliquid.xyz/info', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ type: 'clearinghouseState', user: w.a }), signal: AbortSignal.timeout(4000) }); if (!r.ok) throw new Error('HTTP ' + r.status); st = await r.json(); } catch (e) { em = e.name === 'TimeoutError' ? 'keine Antwort (4 s)' : e.message; } }
+    return { st, em }; }));
+  for (const [wi, w] of WL.entries()) {
+    let { st, em } = WR[wi];
     const hs = s.hl || (s.hl = {}), hw = hs[w.a] || (hs[w.a] = { ok: 0, err: 0, f: 0, h: Math.floor(now / 36e5) });
     if (hw.h !== Math.floor(now / 36e5)) { hw.pok = hw.ok; hw.perr = hw.err; hw.ok = 0; hw.err = 0; hw.h = Math.floor(now / 36e5); }
     if (!st) { errN++; hw.err++; hw.f = (hw.f || 0) + 1; if (hw.f === 15) { msgs.push(`${w.n || w.a.slice(0, 8)}: Hyperliquid seit 15 Min. nicht erreichbar (${em}) – Kopien verzögern sich`); elogPush('daten', `Hyperliquid seit 15 Min. nicht erreichbar (${em}) – Wallet ${w.n || w.a.slice(0, 8)}`, true); } continue; }
