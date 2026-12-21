@@ -12,7 +12,7 @@
 //   ANTHROPIC_API_KEY  (Secret)  für die Claude-Analyse in der App (console.anthropic.com)
 //   ALLOWED_ORIGIN     (Text)    https://w4cf2z7k76-ai.github.io
 
-const VERSION = '4.57';
+const VERSION = '4.58';
 const LTF = { '15m': '5m', '1h': '15m', '4h': '1h', '1D': '4h' }; // feiner Einstieg: kleinere Zeiteinheit
 const HOSTS = { demo: 'https://api-demo.bybit.com', live: 'https://api.bybit.com' };
 const RECV = '10000';
@@ -1347,8 +1347,9 @@ async function bxHistQ(env, b) {
   if (cat === 'spot' && (kind === 'fund' || kind === 'pnl')) return { ok: true, list: [] };
   const days = Math.max(1, Math.min(90, Math.round(+b.days || 7))), now = Date.now(), W = 7 * 864e5, sym = /^[A-Z0-9]{3,24}$/.test(b.sym || '') ? b.sym : null;
   const path = kind === 'ord' ? '/v5/order/history' : kind === 'pnl' ? '/v5/position/closed-pnl' : '/v5/execution/list';
-  const out = []; let calls = 0;
-  for (let end = now; end > now - days * 864e5 && calls < 36; end -= W) {
+  const out = []; let calls = 0; const WK = [];
+  for (let end = now; end > now - days * 864e5; end -= W) WK.push(end);
+  await bxPool(WK, 4, async end => { // Wochen gleichzeitig (höchstens 4), Seiten einer Woche nacheinander
     const start = Math.max(now - days * 864e5, end - W + 1); let cursor = '';
     for (let pg = 0; pg < 4 && calls < 36; pg++) {
       const q = { category: cat, startTime: String(start), endTime: String(end), limit: kind === 'ord' ? '50' : '100' }; if (sym) q.symbol = sym; if (kind === 'fund') q.execType = 'Funding'; if (cursor) q.cursor = cursor;
@@ -1360,11 +1361,11 @@ async function bxHistQ(env, b) {
       });
       cursor = r.nextPageCursor; if (!cursor || !(r.list || []).length) break;
     }
-  }
+  });
   out.sort((a, c) => c.t - a.t); return { ok: true, list: out.slice(0, 500), days, part: calls >= 36 };
 }
 
-async function bxHand(env, b, opt = {}) { const x = await withLock(env, { wait: 25, tm: opt.tm }, () => bxHand0(env, b, opt)); if (!x) throw new Error('Server gerade beschäftigt – bitte gleich noch einmal'); return x.r; }
+async function bxHand(env, b, opt = {}) { const x = await withLock(env, { wait: 25, tm: opt.tm, prio: true }, () => bxHand0(env, b, opt)); if (!x) throw new Error('Server gerade beschäftigt – bitte gleich noch einmal'); return x.r; }
 async function bxHand0(env, b, opt = {}) {
   const KV = env.WDESK; if (!KV) throw new Error('Speicher (KV) fehlt');
   if (!(env.BYBIT_DEMO_KEY && env.BYBIT_DEMO_SECRET)) throw new Error('Kein Bybit-Demo-Schlüssel auf dem Server');
@@ -1511,16 +1512,24 @@ const bxLim = cfg => cfg.dayLim == null ? 3 : cfg.dayLim;
 const bxLocked = (cfg, now) => !!(cfg.lock && cfg.lock.d === bxDay(now));
 // 🔒 Lauf-Sperre: nie zwei Bot-Läufe/Handaktionen gleichzeitig auf demselben Konto (sonst doppelte Orders oder überschriebener Stand)
 const LOCKS = {};
-async function runLock(env, k, own, op, ttl) {
-  if (env.BYEU) { try { const stub = env.BYEU.get(env.BYEU.idFromName('eu1'), { locationHint: 'weur' }); const r = await stub.fetch('https://eu/lock', { method: 'POST', body: JSON.stringify({ k, own, op, ttl }) }); const j = await r.json(); if (j && typeof j.ok === 'boolean') return j.ok; } catch (_) {} }
+// Sperre für Bot-Lauf/Hand-Order. prio (Hand-Order): ist die Sperre belegt, meldet sich die Order als „wartet“ an –
+// dann startet kein neuer Bot-Lauf, bis sie dran war (Anmeldung gilt 30 s). Kein await → im Durable Object atomar.
+function lockGet(L, k, own, now, ttl, prio) {
+  const c = L[k], w = L[k + '#w'], wOther = w && w.own !== own && w.exp > now;
+  if (c && c.own !== own && c.exp > now) { if (prio && !wOther) L[k + '#w'] = { own, exp: now + 30e3 }; return false; }
+  if (wOther) return false;
+  L[k] = { own, exp: now + ttl }; if (w && w.own === own) delete L[k + '#w']; return true;
+}
+async function runLock(env, k, own, op, ttl, prio) {
+  if (env.BYEU) { try { const stub = env.BYEU.get(env.BYEU.idFromName('eu1'), { locationHint: 'weur' }); const r = await stub.fetch('https://eu/lock', { method: 'POST', body: JSON.stringify({ k, own, op, ttl, prio: !!prio }) }); const j = await r.json(); if (j && typeof j.ok === 'boolean') return j.ok; } catch (_) {} }
   const now = Date.now(), L = LOCKS[k];
-  if (op === 'get') { if (L && L.own !== own && L.exp > now) return false; LOCKS[k] = { own, exp: now + ttl }; return true; }
+  if (op === 'get') return lockGet(LOCKS, k, own, now, ttl, prio);
   if (L && L.own === own) delete LOCKS[k]; return true;
 }
 async function withLock(env, opt, fn) {
   const own = Math.random().toString(36).slice(2) + Date.now().toString(36), k = (env.__live ? 'L:' : '') + 'bxrun';
-  let got = await runLock(env, k, own, 'get', 55e3);
-  for (let i = 0; !got && i < (opt.wait || 0); i++) { await new Promise(r => setTimeout(r, 1000)); got = await runLock(env, k, own, 'get', 55e3); }
+  let got = await runLock(env, k, own, 'get', 55e3, opt.prio);
+  for (let i = 0; !got && i < (opt.wait || 0); i++) { await new Promise(r => setTimeout(r, 1000)); got = await runLock(env, k, own, 'get', 55e3, opt.prio); }
   if (!got) return null;
   if (opt.tm) opt.tm.wait = Date.now() - opt.tm.t0;
   try { return { r: await fn() }; } finally { try { await runLock(env, k, own, 'del', 0); } catch (_) {} }
@@ -2114,8 +2123,8 @@ export class BybitEU {
   async fetch(req) {
     try {
       if (new URL(req.url).pathname === '/lock') { // kein await dazwischen → atomar
-        const { k, own, op, ttl } = await req.json(), now = Date.now(), L = (this.locks = this.locks || {}), c = L[k];
-        if (op === 'get') { if (c && c.own !== own && c.exp > now) return Response.json({ ok: false }); L[k] = { own, exp: now + Math.min(120e3, +ttl || 55e3) }; return Response.json({ ok: true }); }
+        const { k, own, op, ttl, prio } = await req.json(), now = Date.now(), L = (this.locks = this.locks || {}), c = L[k];
+        if (op === 'get') return Response.json({ ok: lockGet(L, k, own, now, Math.min(120e3, +ttl || 55e3), !!prio) });
         if (c && c.own === own) delete L[k]; return Response.json({ ok: true });
       }
       const { url, init } = await req.json();
@@ -2244,9 +2253,15 @@ export default {
         const okPath = u.hostname === 'api.coingecko.com' ? /^\/api\/v3\/(coins\/markets|global)$/.test(u.pathname) : u.hostname === 'www.deribit.com' ? /^\/api\/v2\/public\/(get_book_summary_by_currency|get_volatility_index_data)$/.test(u.pathname) : u.hostname === 'api.bybit.com' ? (u.pathname === '/v5/market/tickers' && ['option', 'linear'].includes(u.searchParams.get('category'))) || /^\/v5\/market\/(account-ratio|open-interest|kline)$/.test(u.pathname) : u.hostname === 'eapi.binance.com' ? /^\/eapi\/v1\/(exchangeInfo|openInterest|mark|index)$/.test(u.pathname) : u.hostname === 'fapi.binance.com' ? /^\/(futures\/data\/(topLongShortPositionRatio|topLongShortAccountRatio|globalLongShortAccountRatio|takerlongshortRatio|openInterestHist)|fapi\/v1\/(premiumIndex|klines))$/.test(u.pathname) : u.hostname === 'api.binance.com' ? u.pathname === '/api/v3/klines' : u.hostname === 'www.okx.com' ? /^\/api\/v5\/(market\/(index-tickers|tickers|ticker|candles|history-candles)|public\/[a-z-]+|rubik\/stat\/[a-z/-]+)$/.test(u.pathname) : /^\/api\/v4\/futures\/usdt\/(contract_stats|contracts(\/[A-Z0-9_]+)?|candlesticks|tickers)$/.test(u.pathname);
         if (u.protocol !== 'https:' || !okHost.includes(u.hostname) || !okPath) return json(h, { error: 'bad', msg: 'Adresse nicht erlaubt' }, 400);
         // fremde Quellen höchstens 8 s abwarten – sonst hängt die App bis zu ihrem eigenen Zeitlimit
+        // letzte gute Antwort 30 Min. aufheben: antwortet die Quelle nicht oder bremst (429), kommt diese statt eines Fehlers
+        const CK = new Request('https://wd-px.cache/' + encodeURIComponent(u.toString())), CH = typeof caches !== 'undefined' ? caches.default : null;
+        const old = async () => { try { const m = CH && await CH.match(CK); if (!m) return null; const t0 = +m.headers.get('x-wd-t') || 0; if (Date.now() - t0 > 30 * 60e3) return null;
+          return new Response(await m.text(), { status: 200, headers: { ...h, 'Content-Type': 'application/json', 'X-WD-Alt': String(Math.round((Date.now() - t0) / 6e4)) } }); } catch (_) { return null; } };
         let r, t; try { r = await fetch(u.toString(), { headers: { 'Accept': 'application/json', 'User-Agent': 'wellen-desk' }, cf: { cacheTtl: 30 }, signal: AbortSignal.timeout(8000) }); t = await r.text(); }
-        catch (e) { return json(h, { error: 'up', msg: u.hostname + (e && (e.name === 'TimeoutError' || e.name === 'AbortError') ? ' antwortet nicht (8 s)' : ' nicht erreichbar') }, 504); }
-        if (!r.ok) return json(h, { error: 'up', msg: u.hostname + ' antwortet mit HTTP ' + r.status }, 502);
+        catch (e) { const o = await old(); if (o) return o; return json(h, { error: 'up', msg: u.hostname + (e && (e.name === 'TimeoutError' || e.name === 'AbortError') ? ' antwortet nicht (8 s)' : ' nicht erreichbar') }, 504); }
+        if (r.ok && u.hostname === 'www.okx.com') { try { const c = JSON.parse(t).code; if (c != null && String(c) !== '0') { const o = await old(); if (o) return o; } } catch (_) {} } // OKX meldet Bremse auch mit HTTP 200
+        if (!r.ok) { const o = await old(); if (o) return o; return json(h, { error: 'up', msg: u.hostname + ' antwortet mit HTTP ' + r.status }, 502); }
+        if (CH && !(u.hostname === 'www.okx.com' && /"code":"[1-9]/.test(t))) { const p = CH.put(CK, new Response(t, { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'max-age=1800', 'x-wd-t': String(Date.now()) } })).catch(() => null); if (ctx && ctx.waitUntil) ctx.waitUntil(p); }
         return new Response(t, { status: 200, headers: { ...h, 'Content-Type': 'application/json' } });
       }
 
@@ -2420,7 +2435,7 @@ export default {
         else if (op === 'unkill') { const t = Date.now(); Object.values(cfg.bots).forEach(o => { o.resumeT = t; }); if (cfg.lock) { cfg.lockSkip = cfg.lock.d; cfg.lock = null; } await saveCfg(); }
         else if (op === 'daylim') { const v = +b.pct; cfg.dayLim = isFinite(v) ? (env.__live ? Math.max(0.5, Math.min(LIVE_CAP.day, v)) : Math.max(0, Math.min(50, v))) : 3; await saveCfg(); }
         else if (op === 'lim') { if (!env.__live) return json(h, { error: 'notfound' }, 404); const L = b.lim || {}; cfg.lim = { usd: +L.usd || null, lev: +L.lev || null, pos: +L.pos || null }; await saveCfg(); }
-        else if (op === 'hand') { try { const tm = { t0: Date.now() }; const r = await bxHand(env, b, { tm }); TM['Warten auf Bot-Lauf'] = tm.wait || 0; TM['Bybit-Order'] = Date.now() - tm.t0 - (tm.wait || 0); TM._ = Date.now(); bxSlow(env, ctx, op, T0, TM, b.act || b.op || ''); const { bx } = await bxLoad(KV); if (env.__live && r.events) r.events = r.events.map(lvTxt); return json(h, { ...r, hist: bx.hist.slice(0, 100), acc: env.__live ? 'live' : 'demo' }); } catch (e) { return json(h, { error: 'bybit', msg: e.message }, 400); } }
+        else if (op === 'hand') { try { const tm = { t0: Date.now() }; const r = await bxHand(env, b, { tm }); TM['Warten auf Bot-Lauf'] = tm.wait || 0; TM['Bybit-Order'] = Date.now() - tm.t0 - (tm.wait || 0); TM._ = Date.now(); bxSlow(env, ctx, op, T0, TM, b.act || b.op || ''); const { bx } = await bxLoad(KV); if (env.__live && r.events) r.events = r.events.map(lvTxt); return json(h, { ...r, hist: bx.hist.slice(0, 100), acc: env.__live ? 'live' : 'demo', srv: Date.now() - T0 }); } catch (e) { return json(h, { error: 'bybit', msg: e.message }, 400); } }
         else if (op === 'mmode') { // Margin-Modus des Kontos lesen / setzen (Cross = REGULAR_MARGIN, Isoliert = ISOLATED_MARGIN)
           try {
             if (b.set === 'ISOLATED_MARGIN' || b.set === 'REGULAR_MARGIN') {
@@ -2431,7 +2446,7 @@ export default {
           } catch (e) { return json(h, { error: 'bybit', msg: e.message }, 400); }
         }
         else if (op === 'eqh') { const L = (await KV.get('eqh', 'json')) || [], from = Date.now() - Math.max(1, Math.min(3650, +b.days || 30)) * 864e5, A = L.filter(x => x[0] >= from), st = Math.max(1, Math.ceil(A.length / 400)); return json(h, { ok: true, list: A.filter((_, i) => i % st === 0 || i === A.length - 1) }); }
-        else if (op === 'hist') { try { const r = await bxHistQ(env, b); tmk('Bybit'); bxSlow(env, ctx, op, T0, TM, `${b.kind || 'ord'}, ${b.days || 7} Tage`); return json(h, r); } catch (e) { return json(h, { error: 'bybit', msg: e.message }, 400); } }
+        else if (op === 'hist') { try { const r = await bxHistQ(env, b); tmk('Bybit'); bxSlow(env, ctx, op, T0, TM, `${b.kind || 'ord'}, ${b.days || 7} Tage`); return json(h, { ...r, srv: Date.now() - T0 }); } catch (e) { return json(h, { error: 'bybit', msg: e.message }, 400); } }
         else if (op !== 'state') return json(h, { error: 'notfound' }, 404);
         let ran = null; if (op === 'kill') ran = await bxRun(env, { wait: 25 }).catch(e => ({ err: String(e.message || e) })); // Not-Aus: sofort schließen, notfalls kurz auf den laufenden Lauf warten
         else if (op !== 'state' && op !== 'resume' && op !== 'hand' && op !== 'lim' && op !== 'mmode') { const p = bxRun(env, { wait: 20 }).catch(e => elogPush('server', 'Bot-Lauf nach Änderung: ' + (e && e.message || e), true)); if (ctx && ctx.waitUntil) ctx.waitUntil(p.then(() => elogFlush(env)).catch(() => null)); else ran = await p; } // Einstellung ist gespeichert → Antwort sofort, Lauf im Hintergrund
