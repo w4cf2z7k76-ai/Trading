@@ -12,7 +12,7 @@
 //   ANTHROPIC_API_KEY  (Secret)  für die Claude-Analyse in der App (console.anthropic.com)
 //   ALLOWED_ORIGIN     (Text)    https://w4cf2z7k76-ai.github.io
 
-const VERSION = '4.52';
+const VERSION = '4.53';
 const LTF = { '15m': '5m', '1h': '15m', '4h': '1h', '1D': '4h' }; // feiner Einstieg: kleinere Zeiteinheit
 const HOSTS = { demo: 'https://api-demo.bybit.com', live: 'https://api.bybit.com' };
 const RECV = '10000';
@@ -1475,7 +1475,15 @@ async function withLock(env, opt, fn) {
   try { return { r: await fn() }; } finally { try { await runLock(env, k, own, 'del', 0); } catch (_) {} }
 }
 async function bxRun(env, opt = {}) { const x = await withLock(env, opt, () => bxRun0(env, opt)); return x ? x.r : { skip: 'busy' }; }
+// ⏱ Bot-Durchgang länger als 4 s → Aufteilung ins Fehler-Protokoll (höchstens alle 20 Min.; der längste Lauf dazwischen zählt)
+let BXRS = { t: 0, max: null };
+function bxRunSlow(T0, TS, live) {
+  const ms = Date.now() - T0; if (ms < 4000) return; if (!BXRS.max || ms > BXRS.max.ms) BXRS.max = { ms, TS: { ...TS }, live };
+  if (Date.now() - BXRS.t < 20 * 60e3) return; const m = BXRS.max; BXRS = { t: Date.now(), max: null }; const f = v => (v / 1e3).toFixed(1).replace('.', ',') + ' s';
+  elogPush('server', `Bot-Lauf${m.live ? ' (LIVE)' : ''} langsam: ${f(m.ms)} – ` + Object.entries(m.TS).filter(([, v]) => v >= 200).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${f(v)}`).join(' · '));
+}
 async function bxRun0(env, opt = {}) {
+  const T0R = Date.now(), TS = {}; let tl = T0R; const mk = k => { const t = Date.now(); TS[k] = (TS[k] || 0) + t - tl; tl = t; };
   const KV = env.WDESK; if (!KV) return { skip: 'nokv' };
   if (!(env.BYBIT_DEMO_KEY && env.BYBIT_DEMO_SECRET)) return { skip: 'nokey' };
   const now = opt.now || Date.now(), t0run = Date.now();
@@ -1490,6 +1498,7 @@ async function bxRun0(env, opt = {}) {
   const before = sig(), beforeNL = JSON.stringify(bx, (k, v) => (k === 'lastPx' || k === 'sl' || k === 'w' || k === 'extT' || k === 'hl' || k === 'last') ? undefined : v), ev = [], res = { pos: [], ent: [] }, kvc = {};
   const log = m => { bx.err.unshift({ t: now, m }); if (bx.err.length > 20) bx.err.length = 20; elogPush('bot', (env.__live ? '[LIVE] ' : '') + m, /order|stop|abgelehnt|fehlgeschlagen|insufficient|margin|nicht gesetzt|rejected/i.test(m)); };
   let wal, pl;
+  mk('Speicher lesen');
   try { wal = await bxCall(env, 'GET', '/v5/account/wallet-balance', { accountType: 'UNIFIED' }); pl = await bxCall(env, 'GET', '/v5/position/list', { category: 'linear', settleCoin: 'USDT', limit: '200' }); }
   catch (e) {
     // Cloudflare lässt Hintergrund-Läufe auch in Ländern laufen, die Bybit sperrt (403) → einzelne Aussetzer sind normal.
@@ -1521,9 +1530,11 @@ async function bxRun0(env, opt = {}) {
   { let nfix = 0; for (const e of bx.hist) { if (nfix >= 2) break; if (e.mode !== 'spot' || e.fix || !(e.entry > 0) || !(e.qty > 0) || !(e.pnl < -0.5 * e.entry * e.qty) || now - (e.t1 || 0) > 6 * 864e5) continue;
       nfix++; e.fix = 1; try { const code = (cfg.map && cfg.map[e.sym]) || String(e.sym || '').replace('/', ''), f = await bxSpotFills(env, { id: e.id, code, t0: e.t0, base: String(e.sym || '').split('/')[0] });
         if (f.sq > 0) { const old = e.pnl, np = f.sv - f.sfee - e.entry * (f.bq || e.qty); e.pnl = np; e.exit = f.sv / f.sq; if (e.R != null && old) e.R = e.R * np / old; e.fixed = true; log(`Spot-Buchung ${e.sym} korrigiert: ${bxMoney(old)} → ${bxMoney(np)}`); } } catch (_) {} } }
+  mk('Bybit: Kontostand + Positionen');
   try { await bxEstFix(env, bx, cfg, now, log); } catch (_) {}
   const bpos = {}; (pl.list || []).forEach(x => { if (bxNum(x.size, 0) > 0) bpos[x.symbol] = x; });
   const pref = 'bybit';
+  mk('Spot-Korrektur');
   // 1) laufende Positionen: ausgeführt? geschlossen? Stop nachziehen? Bot gestoppt / Not-Aus?
   for (const p of [...bx.pos]) {
     if (p.mode === 'spot') { try { await bxSpotRun(env, bx, p, now, ev, log); } catch (e) { log(`${p.label}: ${e.message}`); } continue; }
@@ -1548,6 +1559,7 @@ async function bxRun0(env, opt = {}) {
       res.pos.push({ sym: p.sym, dir: p.dir, size: sz, upnl: bxNum(x.unrealisedPnl, 0) });
     } catch (e) { log(`${p.label}: ${e.message}`); }
   }
+  mk('Positionen prüfen');
   // 1b) 🎲 Kelly-Bots: Risiko aus Bot-Budget + eigenen Trades, Not-Stopp, Hinweis bei Kelly ≤ 0
   for (const b of run.filter(b => b.kelly && b.kc)) {
     try {
@@ -1557,6 +1569,7 @@ async function bxRun0(env, opt = {}) {
       if (r.neg && !s.kNeg) { s.kNeg = 1; ev.push({ title: `🎲 ${b.label}: Kelly ≤ 0`, body: `Der Bot bringt im Schnitt Verlust – er handelt nur noch mit dem Minimum ${r.mn} %. Einstellungen prüfen.`, sym: b.key.slice(8) }); } else if (!r.neg && s.kNeg) s.kNeg = 0;
     } catch (e) { log(`${b.label}: Kelly – ${e.message}`); }
   }
+  mk('Kelly');
   // 2) neue Signale der Bybit-Bots (Code aus der App, nur kurz nach Kerzenschluss der jeweiligen Zeiteinheit)
   // Tageslimit der Bybit-Bots (Schutz-Regeln der App): Bot-Verluste heute ≥ Grenze → keine neuen Bot-Trades bis Mitternacht
   let dlb = null;
@@ -1619,18 +1632,26 @@ async function bxRun0(env, opt = {}) {
       }
     } catch (e) { log(`${y}: ${e.message}`); }
   }
+  mk('Bot-Signale');
   if (mpOn && calp) { ['BTC', 'ETH'].forEach(cur => { const c = mpc[cur], s = bx.bots['mp-' + cur]; if (c && c.on && s && !bx.pos.some(p => p.strat === 'mp' && p.mpCur === cur)) s.last = `⏸ Termin-Pause bis ${calHM(calp.u)} (${calp.n})`; }); }
   if (mpOn && !cfg.lock && !dlb && !calp) { try { await mpRun(env, bx, cfg, mpc, equity, now, ev, log, bpos); } catch (e) { log('Max-Pain-Bot: ' + e.message); } }
+  mk('Max-Pain');
   if (tfOn && !env.__live) { try { await tfRun(env, bx, cfg, tfc, equity, now, ev, log, bpos, dlb, calp, opt.tf || {}); } catch (e) { log('Trendfolger: ' + e.message); } }
+  mk('Trendfolger');
   if (now - (bx.extT || 0) > 10 * 60e3) { try { await bxExtBook(env, bx, now, (bx.extT || now - 3 * 864e5) - 10 * 60e3); bx.extT = now; } catch (e) { log('Verlauf nachbuchen: ' + e.message); } }
+  mk('Fremd-Buchungen');
   if (cpOn && !env.__live && !cfg.lock) { try { await cpRun(env, bx, cpc, equity, now, ev, log, bpos, dlb, calp); } catch (e) { log('Wallet-Kopie: ' + e.message); } }
+  mk('Wallet-Kopie');
   // Positionen, die gerade geschlossen werden sollen (Signalwechsel), sofort schließen
   for (const p of bx.pos.filter(p => p.close && !p.closing)) { try { await bxClose(env, p, bpos[p.code], p.close); } catch (e) { log(`${p.label}: Schließen fehlgeschlagen – ${e.message}`); } }
   res.ms = Date.now() - t0run; res.events = ev.map(e => e.title + ' · ' + e.body);
   bxInb(env, bx, ev, now);
   const sigNL = () => JSON.stringify(bx, (k, v) => (k === 'lastPx' || k === 'sl' || k === 'w' || k === 'extT' || k === 'hl' || k === 'last') ? undefined : v);
+  mk('Schließen');
   if (sig() !== before && (sigNL() !== beforeNL || now - (bx.w || 0) > 60e3)) { bx.w = now; await bxSave(KV, bx); } // Status-Text sofort aktuell (Bezahlplan)
+  mk('Speichern');
   for (const e of ev.slice(0, 6)) await bxPush(env, e.title, e.body, e.sym);
+  mk('Push'); bxRunSlow(T0R, TS, !!env.__live);
   return res;
 }
 
