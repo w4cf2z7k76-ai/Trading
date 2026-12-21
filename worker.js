@@ -12,7 +12,7 @@
 //   ANTHROPIC_API_KEY  (Secret)  für die Claude-Analyse in der App (console.anthropic.com)
 //   ALLOWED_ORIGIN     (Text)    https://w4cf2z7k76-ai.github.io
 
-const VERSION = '4.51';
+const VERSION = '4.52';
 const LTF = { '15m': '5m', '1h': '15m', '4h': '1h', '1D': '4h' }; // feiner Einstieg: kleinere Zeiteinheit
 const HOSTS = { demo: 'https://api-demo.bybit.com', live: 'https://api.bybit.com' };
 const RECV = '10000';
@@ -210,12 +210,15 @@ async function hlwRun(env, now = Date.now(), opt = {}) {
   if (!L || !L.length) { o.err = 'Kontoliste (wale.json) fehlt noch – kommt mit dem täglichen GitHub-Ablauf'; await KV.put('hlw', JSON.stringify(o)); return; }
   const hl = async b => { for (let k = 0; k < 2; k++) { try { if (k) await new Promise(r => setTimeout(r, 1500)); const r = await fetch('https://api.hyperliquid.xyz/info', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b), signal: AbortSignal.timeout(8000) }); if (r.ok) return await r.json(); if (r.status !== 429) throw new Error('HTTP ' + r.status); } catch (e) { if (k) throw e; } } throw new Error('HTTP 429'); };
   let mids = {}; try { mids = await hl({ type: 'allMids' }); } catch (_) {}
-  const S = {}; HLW_COINS.forEach(c => S[c] = { l: 0, s: 0, nl: 0, ns: 0 }); let ok = 0, bad = 0, em = '';
+  const S = {}; HLW_COINS.forEach(c => S[c] = { l: 0, s: 0, nl: 0, ns: 0 }); let ok = 0, bad = 0, em = ''; const FL = [];
   for (let i = 0; i < L.length; i += 5) { // je 5 Konten, kurze Pause – Hyperliquid bremst sonst (429)
     if (i && !opt.fast) await new Promise(r => setTimeout(r, 400));
     await Promise.all(L.slice(i, i + 5).map(async w => { try { const st = await hl({ type: 'clearinghouseState', user: w.a }); ok++;
-      (st.assetPositions || []).forEach(x => { const p = x.position || {}, z = +p.szi; if (!S[p.coin] || !isFinite(z) || !z) return; if (z > 0) { S[p.coin].l += z; S[p.coin].nl++; } else { S[p.coin].s += -z; S[p.coin].ns++; } }); } catch (e) { bad++; em = e.message; } }));
+      (st.assetPositions || []).forEach(x => { const p = x.position || {}, z = +p.szi; if (!S[p.coin] || !isFinite(z) || !z) return; if (z > 0) { S[p.coin].l += z; S[p.coin].nl++; } else { S[p.coin].s += -z; S[p.coin].ns++; } }); } catch (e) { bad++; em = e.message; FL.push(w); } }));
   }
+  // gebremste Konten (429) nach kurzer Pause einzeln nachholen
+  if (FL.length && ok >= 10) { if (!opt.fast) await new Promise(r => setTimeout(r, 3000)); for (const w of FL.splice(0)) { try { if (!opt.fast) await new Promise(r => setTimeout(r, 250)); const st = await hl({ type: 'clearinghouseState', user: w.a }); ok++; bad--;
+      (st.assetPositions || []).forEach(x => { const p = x.position || {}, z = +p.szi; if (!S[p.coin] || !isFinite(z) || !z) return; if (z > 0) { S[p.coin].l += z; S[p.coin].nl++; } else { S[p.coin].s += -z; S[p.coin].ns++; } }); } catch (e) { em = e.message; } } }
   if (ok < L.length / 2) { o.err = `Hyperliquid antwortet nicht (${ok} von ${L.length} Konten, ${em})`; elogPush('daten', `Hyperliquid-Wale: nur ${ok} von ${L.length} Konten abrufbar (${em})`); await KV.put('hlw', JSON.stringify(o)); return; }
   o.err = null; o.n = L.length; o.ok = ok;
   const row = { t: now, ok }; HLW_COINS.forEach(c => { const s = S[c]; row[c] = { net: +(s.l - s.s).toFixed(2), l: +s.l.toFixed(2), s: +s.s.toFixed(2), nl: s.nl, ns: s.ns, px: +mids[c] || null }; });
