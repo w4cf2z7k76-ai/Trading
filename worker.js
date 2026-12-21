@@ -12,7 +12,7 @@
 //   ANTHROPIC_API_KEY  (Secret)  für die Claude-Analyse in der App (console.anthropic.com)
 //   ALLOWED_ORIGIN     (Text)    https://w4cf2z7k76-ai.github.io
 
-const VERSION = '4.53';
+const VERSION = '4.54';
 const LTF = { '15m': '5m', '1h': '15m', '4h': '1h', '1D': '4h' }; // feiner Einstieg: kleinere Zeiteinheit
 const HOSTS = { demo: 'https://api-demo.bybit.com', live: 'https://api.bybit.com' };
 const RECV = '10000';
@@ -1476,10 +1476,10 @@ async function withLock(env, opt, fn) {
 }
 async function bxRun(env, opt = {}) { const x = await withLock(env, opt, () => bxRun0(env, opt)); return x ? x.r : { skip: 'busy' }; }
 // ⏱ Bot-Durchgang länger als 4 s → Aufteilung ins Fehler-Protokoll (höchstens alle 20 Min.; der längste Lauf dazwischen zählt)
-let BXRS = { t: 0, max: null };
-function bxRunSlow(T0, TS, live) {
-  const ms = Date.now() - T0; if (ms < 4000) return; if (!BXRS.max || ms > BXRS.max.ms) BXRS.max = { ms, TS: { ...TS }, live };
-  if (Date.now() - BXRS.t < 20 * 60e3) return; const m = BXRS.max; BXRS = { t: Date.now(), max: null }; const f = v => (v / 1e3).toFixed(1).replace('.', ',') + ' s';
+async function bxRunSlow(env, T0, TS, live) { // Zeitpunkt des letzten Eintrags im Speicher – jede Server-Instanz sieht ihn
+  const ms = Date.now() - T0; if (ms < 4000) return; const KV = env.WDESK, k = live ? 'L:bxrs' : 'bxrs';
+  try { const o = (await KV.get(k, 'json')) || {}; if (Date.now() - (o.t || 0) < 20 * 60e3) return; await KV.put(k, JSON.stringify({ t: Date.now() })); } catch (_) { return; }
+  const m = { ms, TS, live }, f = v => (v / 1e3).toFixed(1).replace('.', ',') + ' s';
   elogPush('server', `Bot-Lauf${m.live ? ' (LIVE)' : ''} langsam: ${f(m.ms)} – ` + Object.entries(m.TS).filter(([, v]) => v >= 200).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${f(v)}`).join(' · '));
 }
 async function bxRun0(env, opt = {}) {
@@ -1632,7 +1632,7 @@ async function bxRun0(env, opt = {}) {
       }
     } catch (e) { log(`${y}: ${e.message}`); }
   }
-  mk('Bot-Signale');
+  mk('Bots: neue Trades prüfen');
   if (mpOn && calp) { ['BTC', 'ETH'].forEach(cur => { const c = mpc[cur], s = bx.bots['mp-' + cur]; if (c && c.on && s && !bx.pos.some(p => p.strat === 'mp' && p.mpCur === cur)) s.last = `⏸ Termin-Pause bis ${calHM(calp.u)} (${calp.n})`; }); }
   if (mpOn && !cfg.lock && !dlb && !calp) { try { await mpRun(env, bx, cfg, mpc, equity, now, ev, log, bpos); } catch (e) { log('Max-Pain-Bot: ' + e.message); } }
   mk('Max-Pain');
@@ -1651,7 +1651,7 @@ async function bxRun0(env, opt = {}) {
   if (sig() !== before && (sigNL() !== beforeNL || now - (bx.w || 0) > 60e3)) { bx.w = now; await bxSave(KV, bx); } // Status-Text sofort aktuell (Bezahlplan)
   mk('Speichern');
   for (const e of ev.slice(0, 6)) await bxPush(env, e.title, e.body, e.sym);
-  mk('Push'); bxRunSlow(T0R, TS, !!env.__live);
+  mk('Push'); await bxRunSlow(env, T0R, TS, !!env.__live);
   return res;
 }
 
