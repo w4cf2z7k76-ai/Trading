@@ -711,7 +711,7 @@ function calcScale(){
  const B=S.bars;const a=Math.max(0,Math.floor(iOf(0))),b=Math.min(B.length-1,Math.ceil(S.end));
  let lo=Infinity,hi=-Infinity;for(let i=a;i<=b;i++){lo=Math.min(lo,B[i].l);hi=Math.max(hi,B[i].h)}
  if(!isFinite(lo)){const l=B[B.length-1];lo=l.l;hi=l.h}
- try{const lv=[];AC.pos.filter(mine).forEach(p=>lv.push(p.entry,p.sl,...p.tps.filter(t=>!t.hit).map(t=>t.p)));AC.ord.filter(mine).forEach(o=>lv.push(o.price,o.sl,...o.tps.map(t=>t.p)));if(PFOC&&PFOC.sym===S.sym&&!S.custom)lv.push(...PFOC.lv);if(FOC&&FOC.sym===S.sym){const rf=B[B.length-1].c;[FOC.e,FOC.sl,FOC.tp].forEach(x=>{const v=focNum(x,rf);if(v>0)lv.push(v)})}try{if(IND.pc.on&&pcIsBTC()&&PC.diff&&S.tab!=='heat'){const t=B[B.length-1].t,e=pcElec(t);if(isFinite(e))lv.push(e*.97,e*IND.pc.tot*1.03)}}catch(_){}if((S.tab==='spot'||S.tab==='fut'||$('#mTrade').classList.contains('open'))&&TK.oc!=='close'&&(TKV||fin(num(($('#tkSL')||{}).value))||fin(num(($('#tkTP1')||{}).value)))){const o=tkRead();lv.push(o.type==='market'?B[B.length-1].c:o.price,o.sl);if(o.tps[0])lv.push(o.tps[0].p)}
+ try{const lv=[];AC.pos.filter(mine).forEach(p=>lv.push(p.entry,p.sl,...p.tps.filter(t=>!t.hit).map(t=>t.p)));AC.ord.filter(mine).forEach(o=>lv.push(o.price,o.sl,...o.tps.map(t=>t.p)));if(PFOC&&PFOC.sym===S.sym&&!S.custom)lv.push(...PFOC.lv);{const bd=botDraft();if(bd)lv.push(bd.low,bd.high,bd.stop)}if(FOC&&FOC.sym===S.sym){const rf=B[B.length-1].c;[FOC.e,FOC.sl,FOC.tp].forEach(x=>{const v=focNum(x,rf);if(v>0)lv.push(v)})}try{if(IND.pc.on&&pcIsBTC()&&PC.diff&&S.tab!=='heat'){const t=B[B.length-1].t,e=pcElec(t);if(isFinite(e))lv.push(e*.97,e*IND.pc.tot*1.03)}}catch(_){}if((S.tab==='spot'||S.tab==='fut'||$('#mTrade').classList.contains('open'))&&TK.oc!=='close'&&(TKV||fin(num(($('#tkSL')||{}).value))||fin(num(($('#tkTP1')||{}).value)))){const o=tkRead();lv.push(o.type==='market'?B[B.length-1].c:o.price,o.sl);if(o.tps[0])lv.push(o.tps[0].p)}
   const ref=B[B.length-1].c;lv.forEach(v=>{if(Math.abs(v-ref)/ref<.35){lo=Math.min(lo,v);hi=Math.max(hi,v)}})}catch(_){}
  const mid=(lo+hi)/2+S.yShift;let half=(hi-lo)/2*(heatOn()?1.3:PFOC&&PFOC.sym===S.sym&&!S.custom?1.3:1.12)/S.yZoom;if(!(half>0))half=Math.abs(mid)*0.01||1;
  yMin=mid-half;yMax=mid+half;
@@ -1724,12 +1724,16 @@ function botUnreal(bt){const px=lastP();if(bt.type==='elliott')return AC.pos.fil
 function botStop(bt){if(syRO())return;setTimeout(syNudge,300);if(bt.ex==='bybit'){bt.state='stopped';after();toast('Bybit-Bot gestoppt – offene Position wird bei Bybit geschlossen');lvApi('/bx/stop',{id:bt.id}).then(r=>{if(!isLvT()){BXS=r;BXS.t=Date.now()}renderBots()}).catch(e=>toast('Bybit: '+e.message));bxCfg();return}const px=lastP();if(bt.type==='elliott')AC.pos.filter(p=>p.bot===bt.id).forEach(p=>closePart(p,px,p.qty,'Bot gestoppt'));if(bt.type==='channel'&&bt.state==='hold')botSell(bt,px);
  if(bt.type==='grid')bt.slots.forEach(s=>{if(s.held){const pnl=(px-s.buyP)*s.qty-px*s.qty*AC.fee;AC.bal+=pnl;bt.pnl+=pnl;s.held=false}});bt.state='stopped';after()}
 const BT={type:'channel',amt:25};
+/* Vorschau im Chart: Channel/Grid-Werte aus dem Formular, solange der Bots-Reiter offen ist und noch kein gleicher Bot läuft */
+function botDraft(){try{if(S.tab!=='bots'||BT.type==='elliott'||isRp())return null;const o=botRead();if(botCheck(o))return null;
+ if(AC.bots.some(b=>mine(b)&&b.type===o.type&&b.state!=='stopped'&&b.state!=='done'&&b.low===o.low&&b.high===o.high))return null;
+ o.lv=o.type==='grid'?Array.from({length:Math.max(0,o.n-1)},(_,k)=>o.low+(o.high-o.low)*(k+1)/o.n):[];return o}catch(_){return null}}
 function botRead(){return{type:BT.type,low:num($('#bLow').value),high:num($('#bHigh').value),stop:num($('#bStop').value),n:Math.round(num($('#bN').value)||10),inv:(()=>{const u=num($('#bUsd').value);return u>0?u:AC.bal*BT.amt/100})(),auto:$("#bAutoR").checked}}
 function botCheck(o){if(!fin(o.low)||!fin(o.high))return'Unter- und Obergrenze eintragen (📍 oder „Kanal vorschlagen“)';if(o.low>=o.high)return'Untergrenze muss unter der Obergrenze liegen';
  if(fin(o.stop)&&o.stop>=o.low)return'Stop muss unter der Untergrenze liegen';if(o.type==='grid'&&(o.n<2||o.n>50))return'Stufen: 2 bis 50';if(o.inv>avail())return'Nicht genug freies Guthaben';return''}
 function botUpd(){const E=BT.type==='elliott';$('#cgForm').style.display=E?'none':'block';$('#eForm').style.display=E?'block':'none';$('#bSug').style.display=E?'none':'';$('#eTestB').style.display=E?'':'none';$('#eMultiB').style.display=E?'':'none';$('#bPrev').style.display=E?'none':'';
  if(E){$('#bDesc').textContent='Zählt die Elliott-Wellen automatisch und handelt jede Welle wie in deiner Zeichnung. Wähle eine oder mehrere Zeiteinheiten – jede wird für sich gezählt und gehandelt, egal welche du gerade im Chart ansiehst.';eForm();return}
- const o=botRead(),err=botCheck(o),el=$('#bPrev');
+ const o=botRead(),err=botCheck(o),el=$('#bPrev');req();
  $('#bDesc').textContent=o.type==='channel'?'Kauft, wenn der Kurs die Untergrenze erreicht, und verkauft an der Obergrenze. Mit Auto-Restart wiederholt er das immer wieder (wie Capicos Channel-Bot).':'Verteilt Kauf-Orders gleichmäßig zwischen Unter- und Obergrenze. Jede gekaufte Stufe wird eine Stufe höher wieder verkauft – verdient an Seitwärtsbewegungen.';
  $('#fGrid').style.display=o.type==='grid'?'flex':'none';$('#fAuto').style.display=o.type==='channel'?'flex':'none';
  if(err){el.innerHTML=`<span class="warn">${err}</span>`;return}
@@ -1741,7 +1745,7 @@ function botStart(){if(syRO())return;{const gm=guardMsg(true);if(gm){toast(gm);r
  if(o.type==='grid'){const px=lastP();bt.levels=[...Array(o.n+1)].map((_,i)=>o.low+(o.high-o.low)*i/o.n);bt.slots=[...Array(o.n)].map((_,i)=>({held:false,armed:bt.levels[i]<px,qty:0,buyP:0}));bt.state='run'}
  AC.bots.push(bt);after();setTimeout(bgSync,500);toast((o.type==='channel'?'Channel':'Grid')+'-Bot gestartet')}
 function botSuggest(){const B=S.bars,n=Math.min(48,B.length);let lo=Infinity,hi=-Infinity;for(let i=B.length-n;i<B.length;i++){lo=Math.min(lo,B[i].l);hi=Math.max(hi,B[i].h)}const r=hi-lo;
- $('#bLow').value=nstr(lo+r*.15);$('#bHigh').value=nstr(hi-r*.15);$('#bStop').value=nstr(lo-r*.1);botUpd();toast('Kanal aus den letzten '+n+' Kerzen vorgeschlagen')}
+ $('#bLow').value=nstr(lo+r*.15);$('#bHigh').value=nstr(hi-r*.15);$('#bStop').value=nstr(lo-r*.1);if(SPL>.6){SPL=.45;store('wdesk_split',SPL);applySplit()}botUpd();req();toast('Kanal aus den letzten '+n+' Kerzen vorgeschlagen – Vorschau im Chart')}
 /* ---------- 📊 Bot-Auswertung: Kennzahlen, Aufschlüsselung, Vorschläge ---------- */
 const BA=Object.assign({open:false,acc:'auto',days:90,bot:'all',ai:null,aiBusy:false},store('wdesk_ba')||{});BA.ai=null;BA.aiBusy=false;const baSave=()=>store('wdesk_ba',{open:BA.open,acc:BA.acc,days:BA.days,bot:BA.bot});
 const sessOf=t=>{const h=new Date(t).getUTCHours();return h<7?'Asien':h<13?'London':h<21?'New York':'Asien'};
@@ -4019,6 +4023,8 @@ function drawPos(){
     const q=pts[pts.length-1];tag(Math.min(PW-130,xOf(q.i)+12),clamp(yOf(q.p),10,PH-10),'🤖 '+tfName(tf)+' '+WNAME[M.wave]+' '+(M.side>0?'Long':'Short'),col,'#fff')});return}
   if(bt.type==='grid'){ctx.strokeStyle='rgba(210,168,255,.35)';ctx.lineWidth=1;bt.levels.forEach(L=>{const y=Math.round(yOf(L))+.5;ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(PW,y);ctx.stroke()})}
   hl(bt.low,'#d2a8ff',[6,4],'🤖 Kauf');hl(bt.high,'#d2a8ff',[6,4],'🤖 Verkauf');if(bt.stop)hl(bt.stop,'#ef5350',[2,4],'🤖 Stop')});
+ {const bd=VIS.bots?botDraft():null;if(bd){ctx.strokeStyle='rgba(210,168,255,.25)';ctx.lineWidth=1;ctx.setLineDash([2,4]);bd.lv.forEach(L=>{const y=Math.round(yOf(L))+.5;ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(PW,y);ctx.stroke()});ctx.setLineDash([]);
+  hl(bd.low,'#b896e8',[3,5],'👁 Vorschau Kauf');hl(bd.high,'#b896e8',[3,5],'👁 Vorschau Verkauf');if(fin(bd.stop))hl(bd.stop,'#e57373',[2,5],'👁 Vorschau Stop')}}
  AC.ord.filter(o=>VIS.pos&&mine(o)).forEach(o=>{HF=!!PFOC&&PFOC.fk==='o'+o.id;const D=ldSpec({src:'o',o,key:'o'+o.id,dir:o.mode==='spot'?1:o.dir,entry:o.price,qty:o.qty,sl:o.sl,pend:true,typ:o.type,tps:o.tps});if(fin(o.price))hl(o.price,'#58a6ff',[6,4],`⏳ ${TYPN[o.type]} ${o.mode==='spot'?'Spot':o.dir>0?'Long':'Short'}`,null,o.type==='trail'?null:D('e'));if(o.type==='trail'&&o.act)hl(o.ext*(1+o.dir*o.tpct/100),'#58a6ff',[2,3],'⏳ Auslöser');
   if(fin(o.sl))hl(o.sl,'#ef5350',[2,4],'SL',null,D('sl'));o.tps.forEach((t,k)=>hl(t.p,'#26a69a',[2,4],'TP'+(k+1),null,D('t',k)))});HF=false;
  AC.pos.filter(p=>mine(p)&&(p.bot?botVis(p.bot):VIS.pos)).forEach(p=>{HF=!!PFOC&&PFOC.fk==='a'+p.id;const u=upnl(p);hl(p.entry,'#58a6ff',[],`${pmode(p)==='spot'?'Spot':(p.dir>0?'Long':'Short')+' '+(p.lev||1)+'×'} ${money(u)}`,u>=0?'#26a69a':'#ef5350',p.bot||p.replay?null:{tap:true,d:{p,sym:p.label,spot:pmode(p)==='spot'}});
