@@ -12,7 +12,7 @@
 //   ANTHROPIC_API_KEY  (Secret)  für die Claude-Analyse in der App (console.anthropic.com)
 //   ALLOWED_ORIGIN     (Text)    https://w4cf2z7k76-ai.github.io
 
-const VERSION = '4.59';
+const VERSION = '4.60';
 const LTF = { '15m': '5m', '1h': '15m', '4h': '1h', '1D': '4h' }; // feiner Einstieg: kleinere Zeiteinheit
 const HOSTS = { demo: 'https://api-demo.bybit.com', live: 'https://api.bybit.com' };
 const RECV = '10000';
@@ -1844,7 +1844,7 @@ async function whRun(env) {
 // Stop 3 × ATR(14) fest bei Bybit, Ausstieg wenn eine 4h-Kerze unter dem Tief der letzten 120 Kerzen (20 Tage) schließt.
 // Zyklus-Pause 18–36 Monate nach dem Bitcoin-Halving (per Schalter überstimmbar). Volumen- und Profi-Filter nur auf Wunsch.
 // Was nicht gehandelt wird, läuft als Schatten-Trade mit denselben Regeln mit (zum Vergleich).
-const TF_SYMS = ['AAVE', 'ADA', 'ALGO', 'APT', 'ARB', 'ATOM', 'AVAX', 'AXS', 'BCH', 'BNB', 'BTC', 'CRV', 'DOGE', 'DOT', 'ETC', 'ETH', 'FET', 'FIL', 'GRT', 'HBAR', 'ICP', 'IMX', 'INJ', 'LDO', 'LINK', 'LTC', 'MANA', 'NEAR', 'OP', 'SAND', 'SOL', 'STX', 'SUI', 'THETA', 'TRX', 'UNI', 'VET', 'XLM', 'XRP', 'ZEC'];
+const TF_SYMS = ['AAVE', 'ADA', 'ALGO', 'APT', 'ARB', 'ATOM', 'AVAX', 'AXS', 'BCH', 'BNB', 'BTC', 'CRV', 'DOGE', 'DOT', 'ETC', 'ETH', 'FIL', 'GRT', 'HBAR', 'ICP', 'IMX', 'INJ', 'LDO', 'LINK', 'LTC', 'MANA', 'NEAR', 'OP', 'SAND', 'SOL', 'STX', 'SUI', 'THETA', 'TRX', 'UNI', 'VET', 'XLM', 'XRP', 'ZEC'];
 const TF_H = 4 * 36e5, TF_N = 240, TF_X = 120, TF_K = 3, TF_LEV = 5;
 const TF_HALV = [Date.UTC(2020, 4, 11), Date.UTC(2024, 3, 20)]; // nächstes Halving (ca. 2028) hier nachtragen
 const tfCyc = now => { const h = Math.max(...TF_HALV.filter(x => x <= now)); return (now - h) / (30.4 * 864e5); };
