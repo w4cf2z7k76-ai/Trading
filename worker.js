@@ -12,7 +12,7 @@
 //   ANTHROPIC_API_KEY  (Secret)  für die Claude-Analyse in der App (console.anthropic.com)
 //   ALLOWED_ORIGIN     (Text)    https://w4cf2z7k76-ai.github.io
 
-const VERSION = '4.58';
+const VERSION = '4.59';
 const LTF = { '15m': '5m', '1h': '15m', '4h': '1h', '1D': '4h' }; // feiner Einstieg: kleinere Zeiteinheit
 const HOSTS = { demo: 'https://api-demo.bybit.com', live: 'https://api.bybit.com' };
 const RECV = '10000';
@@ -1789,13 +1789,22 @@ async function optRun(env) {
   }
   const k = 'osnap:' + cur, arr = (await KV.get(k, 'json')) || []; arr.push(snap); if (arr.length > 2200) arr.splice(0, arr.length - 2200); await KV.put(k, JSON.stringify(arr));
 }
+// Top-Trader-Verhältnis / Kaufdruck von OKX (offizielle, freie Daten) – Ersatz, wenn Binance nicht antwortet
+const okxInst = code => String(code || '').replace(/USDT$/, '') + '-USDT-SWAP';
+const okxLast = j => { if (!j || String(j.code) !== '0' || !Array.isArray(j.data) || !j.data.length) throw new Error('OKX ' + (j && j.msg || 'leer')); return j.data.reduce((a, r) => +r[0] > +a[0] ? r : a); };
+async function okxTop(code, per) { const r = okxLast(await oJ(`https://www.okx.com/api/v5/rubik/stat/contracts/long-short-position-ratio-contract-top-trader?instId=${okxInst(code)}&period=${per}`)), v = +r[1]; if (!isFinite(v) || v <= 0) throw new Error('OKX-Wert ungültig'); return v; }
+async function okxTaker(code, per) { const r = okxLast(await oJ(`https://www.okx.com/api/v5/rubik/stat/taker-volume-contract?instId=${okxInst(code)}&period=${per}&unit=1`)), sv = +r[1], bv = +r[2]; if (!(sv > 0) || !isFinite(bv)) throw new Error('OKX-Wert ungültig'); return bv / sv; }
+const errShort = e => String(e && e.message || e).replace(/^Error: /, '').slice(0, 40);
 // Schatten-Filter: hätte der Options- bzw. Top-Trader-Filter diesen Elliott-Trade verhindert? (wird nur notiert, blockiert nichts)
 async function fltEval(env, sym, code, dir, px) {
   const out = {}; const cur = /^(BTC|ETH)\//.exec(sym || '');
   if (cur) { try { const arr = (await env.WDESK.get('osnap:' + cur[1], 'json')) || [], s = arr[arr.length - 1];
     if (s && Date.now() - s.t < 3 * 36e5 && s.cw != null && s.pw != null) { const blk = dir > 0 ? s.cw > px && (s.cw - px) / px < .015 : s.pw < px && (px - s.pw) / px < .015; out.o = blk ? 'block' : 'ok'; out.ow = dir > 0 ? s.cw : s.pw; } } catch (_) {} }
-  try { const j = await oJ(`https://fapi.binance.com/futures/data/topLongShortPositionRatio?symbol=${code}&period=1h&limit=1`), r = Array.isArray(j) && j.length ? +j[j.length - 1].longShortRatio : null;
-    if (r != null && isFinite(r)) { out.tr = +r.toFixed(3); out.t = (dir > 0 ? r < .8 : r > 1.25) ? 'block' : 'ok'; } } catch (_) {}
+  { let r = null, src = 'B', be = null, oe = null;
+    try { const j = await oJ(`https://fapi.binance.com/futures/data/topLongShortPositionRatio?symbol=${code}&period=1h&limit=1`); r = Array.isArray(j) && j.length ? +j[j.length - 1].longShortRatio : null; if (r == null || !isFinite(r)) { r = null; throw new Error('Binance leer'); } }
+    catch (e) { be = /^HTTP/.test(errShort(e)) ? 'Binance ' + errShort(e) : errShort(e); try { r = await okxTop(code, '1H'); src = 'O'; elogPush('daten', `Top-Trader: Binance nicht erreichbar (${be}) – OKX als Ersatz`); } catch (e2) { oe = errShort(e2); r = null; } }
+    if (r != null) { out.tr = +r.toFixed(3); out.trs = src; out.t = (dir > 0 ? r < .8 : r > 1.25) ? 'block' : 'ok'; }
+    else { out.te = `${be || 'Binance ?'} · ${oe || 'OKX ?'}`; elogPush('daten', `Top-Trader für Schatten-Filter fehlt: ${out.te}`); } }
   // 📊 Futures-Ampel (Open Interest, Funding, Kaufdruck, Masse) – gleiche Regeln wie im Markt-Reiter
   try { const base = String(code || '').replace(/USDT$/, ''); if (base) { const E = makeEngine({ acct: { bal: 0 }, data: {}, notify: () => {} }), sc = E.mkScore(await E.mkData(u => oJ(u), base)); if (sc && sc.why.length >= 2) { const a = dir > 0 ? sc.L : sc.S; out.a = a === 'r' ? 'block' : 'ok'; out.as = sc.s; } } } catch (_) {}
   return Object.keys(out).length ? out : null;
@@ -1858,6 +1867,11 @@ async function tfBars(sym, now) {
 }
 // Profi-Filter (Binance Futures): Top-Trader nicht schon stark Long (< 1,9) und Käufer nicht schwach (> 0,8). Nicht erreichbar → zählt als bestanden (steht im Protokoll).
 async function tfPro(sym) {
+  try { return await tfProB(sym); } catch (e) { // Binance weg → OKX (gleiche Kennzahlen, 5 Min.)
+    let ls, bs; try { [ls, bs] = await Promise.all([okxTop(sym + 'USDT', '5m'), okxTaker(sym + 'USDT', '5m')]); } catch (e2) { throw new Error(`${errShort(e)}; OKX: ${errShort(e2)}`); }
+    return { ok: ls < 1.9 && bs > 0.8, ls, bs, src: 'OKX' }; }
+}
+async function tfProB(sym) {
   const B = 'https://fapi.binance.com/futures/data/', q = `?symbol=${sym}USDT&period=5m&limit=1`;
   const g = async u => { const r = await fetch(B + u + q); if (!r.ok) throw new Error('Binance HTTP ' + r.status); const j = await r.json(); if (!Array.isArray(j) || !j.length) throw new Error('Binance leer'); return j[0]; };
   const [tp, tk] = await Promise.all([g('topLongShortPositionRatio'), g('takerlongshortRatio')]);
