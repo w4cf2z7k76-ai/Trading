@@ -5201,7 +5201,7 @@ $('#tkLevB').onclick=()=>{const b=$('#tkLevBox');b.style.display=b.style.display
 $('#tkMM').onclick=async e=>{const b=e.target.closest('[data-mm]');if(!b||BX.mmBusy)return;const want=b.dataset.mm;if(want===(BX.mm||'REGULAR_MARGIN'))return;
  const nm=want==='ISOLATED_MARGIN'?'Isoliert':'Cross';if(!confirm(`Margin-Modus bei Bybit auf „${nm}“ umstellen?\n\nDas gilt für dein GANZES ${isLvT()?'Live-':'Demo-'}Konto – auch für offene Positionen und Bot-Trades.${want==='ISOLATED_MARGIN'?'\n\nIsoliert: Jede Position hat ihre eigene Margin, ein Verlust kann nur diese Margin kosten.':'\n\nCross: Alle Positionen teilen sich das Guthaben.'}`))return;
  BX.mmBusy=true;tkUpd();try{const r=await lvApi('/bx/mmode',{set:want},20000);BX.mm=r.mode||want;toast('✅ Bybit-Konto jetzt: '+(BX.mm==='ISOLATED_MARGIN'?'Isoliert':'Cross'))}catch(err){toast('Bybit hat abgelehnt: '+err.message,6000)}finally{BX.mmBusy=false;tkUpd()}};
-$('#tkLevR').oninput=e=>{TK.lev=+e.target.value;tkSave();if(TK.pct>0)tkPctSet(TK.pct)};
+$('#tkLevR').oninput=e=>{TK.lev=+e.target.value;tkSave();$('#tkLevV').textContent=TK.lev+'×';if(TK.pct>0)tkPctSet(TK.pct);tkUpd()};
 $('#tkPctR').oninput=e=>tkPctSet(+e.target.value);
 $('#tkTicks').onclick=e=>{const b=e.target.closest('[data-pc]');if(b)tkPctSet(+b.dataset.pc)};
 $('#tkQty').addEventListener('input',()=>{TK.pct=0});
