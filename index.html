@@ -1059,7 +1059,7 @@ function indDrawPanes(a,b,ci){const HS=indPaneHs();if(!HS.length)return;const v=
   // Wert-Schilder rechts (Fadenkreuz oder letzte Kerze); liegen zwei übereinander, rücken sie auseinander
   const TG=tags?lines.map(([arr,c])=>({v:arr[ci],c})).filter(t=>isFinite(t.v)).map(t=>({...t,y:clamp(Y(t.v),y0+9,y1-9)})).sort((p,q)=>q.v-p.v):[];
   if(TG.length===2&&TG[1].y-TG[0].y<17){const m=clamp((TG[0].y+TG[1].y)/2,y0+17.5,y1-17.5);TG[0].y=m-8.5;TG[1].y=m+8.5}
-  lvls.forEach(l=>{const y=Math.round(Y(l))+.5;ctx.strokeStyle=TH.grid;ctx.setLineDash([3,3]);ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(PW,y);ctx.stroke();ctx.setLineDash([]);ctx.fillStyle=TH.mut;if(!TG.some(t=>Math.abs(t.y-y)<13))ctx.fillText(k==='macd'?'0':String(l),PW+5,y)});
+  lvls.forEach(l=>{const y=Math.round(Y(l))+.5;if(tags){ctx.strokeStyle=TH.mut;ctx.globalAlpha=l===50?.5:.95;ctx.setLineDash([6,5])}else{ctx.strokeStyle=TH.grid;ctx.setLineDash([3,3])}ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(PW,y);ctx.stroke();ctx.setLineDash([]);ctx.globalAlpha=1;ctx.fillStyle=TH.mut;if(!TG.some(t=>Math.abs(t.y-y)<13))ctx.fillText(k==='macd'?'0':String(l),PW+5,y)});
   if(k==='rsi'){ctx.fillStyle='rgba(183,156,255,.07)';ctx.fillRect(0,Y(IND.rsi.ob),PW,Y(IND.rsi.os)-Y(IND.rsi.ob));paneFill(v.rsi,a,b,Y,IND.rsi.ob,y0,true);paneFill(v.rsi,a,b,Y,IND.rsi.os,y1,false)}
   if(k==='stoch'){ctx.fillStyle='rgba(76,154,255,.07)';ctx.fillRect(0,Y(IND.stoch.ob),PW,Y(IND.stoch.os)-Y(IND.stoch.ob))}
   if(k==='macd'){const bw=Math.max(1,S.bw*.6),z=Y(0);for(let i=a;i<=b;i++){const h=v.macd.h[i];if(!isFinite(h))continue;const pv=v.macd.h[i-1];ctx.fillStyle=h>=0?(h>=pv?TH.up:'rgba(94,240,180,.45)'):(h<=pv?TH.dn:'rgba(255,122,147,.45)');ctx.fillRect(xOf(i)-bw/2,Math.min(z,Y(h)),bw,Math.max(1,Math.abs(Y(h)-z)))}}
