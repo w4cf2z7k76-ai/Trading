@@ -12,7 +12,7 @@
 //   ANTHROPIC_API_KEY  (Secret)  für die Claude-Analyse in der App (console.anthropic.com)
 //   ALLOWED_ORIGIN     (Text)    https://w4cf2z7k76-ai.github.io
 
-const VERSION = '4.60';
+const VERSION = '4.61';
 const LTF = { '15m': '5m', '1h': '15m', '4h': '1h', '1D': '4h' }; // feiner Einstieg: kleinere Zeiteinheit
 const HOSTS = { demo: 'https://api-demo.bybit.com', live: 'https://api.bybit.com' };
 const RECV = '10000';
@@ -1944,6 +1944,8 @@ async function tfOpen(env, bx, s, tfc, q, now, ev, log, bpos, note) {
 }
 // 🧲 Max-Pain-Bot (nur Bybit Demo): in den letzten 3 Tagen vor dem größten Verfall Richtung Max Pain, Ausstieg spätestens 15 Min. vor Verfall
 // 🐋 Wallet-Kopie auf Bybit Demo: gefolgte Hyperliquid-Wallets prüfen (jede Minute, auch bei geschlossener App) – eröffnen, drehen, schließen nachmachen
+// Risiko je Kopie in $: nie eingestellt → 100 $ (wie die Bots), null → % vom Konto
+const cpUsd = c => c && c.usd === undefined ? 100 : c && +c.usd > 0 ? +c.usd : null;
 async function cpRun(env, bx, cpc, equity, now, ev, log, bpos, dlb, calp) {
   const kvc = {};
   const KV = env.WDESK, snap = (await KV.get('cpsnap', 'json')) || {}, snap0 = JSON.stringify(snap), s = bx.bots.cp || (bx.bots.cp = {}), slp = Math.min(10, Math.max(1, +cpc.slp || 3)) / 100, risk = Math.min(2, Math.max(.1, +cpc.risk || .5));
@@ -1981,7 +1983,7 @@ async function cpRun(env, bx, cpc, equity, now, ev, log, bpos, dlb, calp) {
       if (!(await kvOK(env, kvc))) { msgs.push(`${nm}: ${coin} nicht kopiert – Server-Speicher voll oder gestört`); continue; }
       let px = 0; try { const k = await klines(code, '1m', 2, 'bybit'); if (!k.err) px = k.bars[k.bars.length - 1].c; } catch (_) {}
       if (!(px > 0)) { msgs.push(`${nm}: ${coin} gibt es nicht auf Bybit`); continue; }
-      const sl = px * (1 - n.dir * slp), r$ = equity * risk / 100, qty = r$ / (px * slp), lev = Math.max(1, Math.min(BX_LEV_MAX, Math.floor(.9 / (slp + .006))));
+      const sl = px * (1 - n.dir * slp), r$ = cpUsd(cpc) || equity * risk / 100, qty = r$ / (px * slp), lev = Math.max(1, Math.min(BX_LEV_MAX, Math.floor(.9 / (slp + .006))));
       const np = { id: Math.max(Date.now(), ...bx.pos.map(p => +p.id || 0)) + 1, key: 'binance:' + coin + '/USDT', sym: coin + '/USDT', label: coin + '/USDT 🐋' + nm, mode: 'fut', lev, dir: n.dir, entry: px, qty, qty0: qty, sl, sl0: sl, tps: [], be: false, trail: 0, t0: now, risk$: r$, bot: 'cp', btf: 'Kopie', strat: 'cp', cpA: w.a, cpCoin: coin };
       try { const errs = await bxOpen(env, np, code, now); bx.pos.push(np); msgs.push(`${nm}: ${coin} ${n.dir > 0 ? 'Long' : 'Short'} kopiert @ ${deNum(np.entry)}`);
         ev.push({ title: `🐋 Bybit Demo: ${coin} ${n.dir > 0 ? 'Long' : 'Short'} kopiert`, body: `von ${nm} · @ ${deNum(np.entry)} · ${np.qty0b} Stk. · Stop ${deNum(np.sl)} (${Math.round(slp * 100)} %)`, sym: coin + '/USDT' }); errs.forEach(m => log(`${np.label}: ${m}`)); }
@@ -2319,11 +2321,13 @@ export default {
           if (!(env.BYBIT_DEMO_KEY && env.BYBIT_DEMO_SECRET)) return json(h, { error: 'nokey', msg: 'Bybit-Demo-Schlüssel fehlt im Server' }, 400);
           const b = await req.json().catch(() => ({}));
           const ws = (Array.isArray(b.wallets) ? b.wallets : []).filter(w => w && /^0x[0-9a-fA-F]{40}$/.test(w.a)).slice(0, 10).map(w => ({ a: w.a.toLowerCase(), n: String(w.n || '').slice(0, 24) }));
-          c = { on: !!b.on, risk: Math.min(2, Math.max(.1, +b.risk || .5)), slp: Math.min(10, Math.max(1, +b.slp || 3)), wallets: ws, t: Date.now() }; await KV.put('cpcfg', JSON.stringify(c));
+          // Risiko je Kopie: fester $-Betrag (Standard 100 $) oder – mit usd:null – % vom Konto; ohne Angabe bleibt die bisherige Wahl
+          const usd = b.usd === null ? null : +b.usd > 0 ? Math.min(1000, Math.max(5, Math.round(+b.usd))) : c.usd;
+          c = { on: !!b.on, risk: Math.min(2, Math.max(.1, +b.risk || .5)), slp: Math.min(10, Math.max(1, +b.slp || 3)), usd, wallets: ws, t: Date.now() }; await KV.put('cpcfg', JSON.stringify(c));
         }
         const bx = (await KV.get('bx', 'json')) || {};
         const rank = {}; (bx.hist || []).filter(e => e.strat === 'cp').forEach(e => { let a = e.cpA; if (!a) { const w = (c.wallets || []).find(w => w.n && String(e.label || '').includes('🐋' + w.n)); a = w ? w.a : null; } if (!a) return; const r = rank[a] || (rank[a] = { n: 0, w: 0, pnl: 0, R: 0, n30: 0, R30: 0 }); r.n++; if (e.pnl > 0) r.w++; r.pnl += +e.pnl || 0; r.R += isFinite(e.R) ? +e.R : 0; if (e.t1 >= Date.now() - 30 * 864e5) { r.n30++; r.R30 += isFinite(e.R) ? +e.R : 0; } });
-        return json(h, { ok: true, cfg: c, rank, st: (bx.bots || {}).cp || null, pos: (bx.pos || []).filter(p => p.strat === 'cp').map(p => ({ label: p.label, dir: p.dir, entry: p.entry, sl: p.sl, t0: p.t0, close: p.close || null })), hist: (bx.hist || []).filter(e => e.strat === 'cp').slice(0, 20).map(e => ({ label: e.label, dir: e.dir, pnl: e.pnl, R: e.R, t1: e.t1, why: e.why })) });
+        return json(h, { ok: true, cfg: { ...c, usdE: cpUsd(c) }, rank, st: (bx.bots || {}).cp || null, pos: (bx.pos || []).filter(p => p.strat === 'cp').map(p => ({ label: p.label, dir: p.dir, entry: p.entry, sl: p.sl, t0: p.t0, close: p.close || null })), hist: (bx.hist || []).filter(e => e.strat === 'cp').slice(0, 20).map(e => ({ label: e.label, dir: e.dir, pnl: e.pnl, R: e.R, t1: e.t1, why: e.why })) });
       }
       if (url.pathname === '/opt/bot' && req.method === 'POST') {
         const KV = env.WDESK; if (!KV) return json(h, { error: 'nokv', msg: 'Speicher (KV) fehlt' }, 400);

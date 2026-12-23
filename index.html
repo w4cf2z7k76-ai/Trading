@@ -5035,7 +5035,7 @@ setInterval(()=>smPoll(),60000);document.addEventListener('visibilitychange',()=
 /* 🐋 Wallet-Kopie auf Bybit Demo über den Server (läuft auch bei geschlossener App) */
 const CP={r:null,t:0,busy:false};
 async function cpLoad(force){if(!lvTokOK())return null;if(CP.r&&!force&&Date.now()-CP.t<30000)return CP.r;try{CP.r=await lvApi('/cp/cfg');CP.t=Date.now()}catch(e){CP.r={err:e.message};CP.t=Date.now()}return CP.r}
-async function cpSet(o){if(CP.busy)return;CP.busy=true;try{const c=(CP.r&&CP.r.cfg)||{};const b={on:o.on!=null?o.on:!!c.on,risk:o.risk||c.risk||.5,slp:o.slp||c.slp||SM.slp||3,wallets:SM.watch.map(w=>({a:w.a,n:w.n}))};
+async function cpSet(o){if(CP.busy)return;CP.busy=true;try{const c=(CP.r&&CP.r.cfg)||{};const b={on:o.on!=null?o.on:!!c.on,risk:o.risk||c.risk||.5,slp:o.slp||c.slp||SM.slp||3,wallets:SM.watch.map(w=>({a:w.a,n:w.n}))};if(o.usd!==undefined)b.usd=o.usd;
  if(b.on&&!b.wallets.length){toast('Erst einer Wallet folgen');CP.busy=false;return}
  CP.r=await lvApi('/cp/cfg',b);CP.t=Date.now();if(o.on!=null)toast(b.on?'🐋 Kopie auf Bybit Demo läuft – auch bei geschlossener App':'🐋 Kopie auf Bybit Demo aus – offene Kopien werden geschlossen')}catch(e){toast('Server: '+e.message)}CP.busy=false;if(S.tab==='smart')renderSmart()}
 function cpSync(){if(CP.r&&CP.r.cfg&&CP.r.cfg.on)cpSet({})}
@@ -5045,7 +5045,8 @@ function cpHtml(){let h=`<div class="card" style="border-color:#ffb347"><h4><spa
  if(R.err)return h+`<div class="warn" style="font-size:12px">${R.err}</div></div>`;
  const c=R.cfg||{},on=!!c.on,st=R.st||{},dt=t=>new Date(t).toLocaleString('de-DE',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
  h+=`<label class="row"><input type="checkbox" id="cpOn" ${on?'checked':''}> Neue Positionen der gefolgten Wallets (${SM.watch.length}) auf Bybit Demo nachtraden – und schließen, wenn die Wallet schließt oder dreht</label>
- <div class="row">Risiko <span class="chips" id="cpRisk" style="margin:0">${[.25,.5,1].map(v=>`<button data-r="${v}" class="${v===(+c.risk||.5)?'on':''}">${ff(v)} %</button>`).join('')}</span></div>
+ <div class="row">Risiko <span class="chips" id="cpRisk" style="margin:0">${(()=>{const u=c.usdE!==undefined?c.usdE:(c.usd===undefined?100:c.usd);return [50,100,200].map(v=>`<button data-u="${v}" class="${u===v?'on':''}">${v} $</button>`).join('')+[.25,.5,1].map(v=>`<button data-r="${v}" class="${u==null&&v===(+c.risk||.5)?'on':''}">${ff(v)} %</button>`).join('')})()}</span></div>
+ <div class="mut" style="font-size:12px;margin:-2px 0 4px">${(()=>{const u=c.usdE!==undefined?c.usdE:(c.usd===undefined?100:c.usd),sl=+c.slp||3;return u?`= ${u} $ pro Stop bei ${sl} % Abstand → Position ca. ${money(u/(sl/100)).replace(/,\d\d$/,'')}`:`= ${ff(+c.risk||.5)} % vom Demo-Konto pro Stop (bei großem Konto viel mehr als bei den Bots)`})()}</div>
  <div class="row">Stop <span class="chips" id="cpSl" style="margin:0">${[2,3,5,8].map(v=>`<button data-s="${v}" class="${v===(+c.slp||3)?'on':''}">${v} %</button>`).join('')}</span></div>`;
  if(on)h+=`<div style="font-size:12px;margin-top:4px"><b>Status:</b> ${st.last||'wartet auf ersten Lauf (jede Minute)'}${st.t?` <span class="mut">· ${dt(st.t)}</span>`:''}${st.hq!=null?`<br><span class="mut">Hyperliquid-Abrufe ok: <b style="color:${st.hq>=80?'var(--up)':st.hq>=40?'#f7a600':'var(--dn)'}">${st.hq} %</b> (letzte Stunde) – Aussetzer holt der nächste Abruf nach</span>`:''}</div>`;
  const P=(R.pos||[]).filter(p=>!p.close);if(P.length)h+=`<div style="font-size:12px;margin-top:6px"><b>Offene Kopien</b><br>${P.map(p=>`<span class="${p.dir>0?'ok':'bad'}">${p.dir>0?'Long':'Short'}</span> ${p.label} @ ${fmt(p.entry)} · Stop ${fmt(p.sl)}`).join('<br>')}</div>`;
@@ -5053,7 +5054,7 @@ function cpHtml(){let h=`<div class="card" style="border-color:#ffb347"><h4><spa
  h+=`<div class="mut" style="font-size:11px;margin-top:6px">Nur Bybit Demo, nie Live. Der Server prüft jede Minute – auch wenn die App zu ist. Bestehende Positionen einer Wallet werden nicht kopiert, nur neue. Coins, die es auf Bybit nicht gibt, werden übersprungen. Hebel automatisch passend zum Stop (max. 20×), höchstens ${15} Bybit-Positionen gleichzeitig, Tagesverlust-Grenze gilt.</div></div>`;
  return h}
 function cpBind(){const o=$('#cpOn');if(!o)return;o.onchange=e=>cpSet({on:e.target.checked});
- document.querySelectorAll('#cpRisk [data-r]').forEach(b=>b.onclick=()=>cpSet({risk:+b.dataset.r}));document.querySelectorAll('#cpSl [data-s]').forEach(b=>b.onclick=()=>cpSet({slp:+b.dataset.s}))}
+ document.querySelectorAll('#cpRisk [data-r]').forEach(b=>b.onclick=()=>cpSet({risk:+b.dataset.r,usd:null}));document.querySelectorAll('#cpRisk [data-u]').forEach(b=>b.onclick=()=>cpSet({usd:+b.dataset.u}));document.querySelectorAll('#cpSl [data-s]').forEach(b=>b.onclick=()=>cpSet({slp:+b.dataset.s}))}
 /* 🏆 Wallet-Ranking: was haben die Kopien je Wallet gebracht (Bybit Demo über Server + Spielgeld) */
 function wrData(){const out={};const add=(a,src,pnl,R,t1)=>{const o=out[a]||(out[a]={a,b:{n:0,w:0,pnl:0,R:0},s:{n:0,w:0,pnl:0,R:0},R30:0,n30:0});const x=o[src];x.n++;if(pnl>0)x.w++;x.pnl+=pnl||0;x.R+=isFinite(R)?R:0;if(t1>=Date.now()-30*864e5){o.n30++;o.R30+=isFinite(R)?R:0}};
  AC.hist.filter(t=>t.copy&&!t.replay).forEach(t=>add(String(t.copy).split('|')[0],'s',t.pnl,t.R,t.t1));
