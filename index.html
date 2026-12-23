@@ -894,11 +894,12 @@ const IND_DEF={
  vol:{on:true,ma:20},vp:{on:false,rows:40,w:28,va:70},
  ma:{on:false,l:[{on:true,t:'EMA',n:21,c:'#ffd166'},{on:true,t:'EMA',n:55,c:'#7cb4ff'},{on:false,t:'SMA',n:200,c:'#ff7a93'}]},
  bb:{on:false,n:20,k:2},vwap:{on:false},pc:{on:false,kwh:.05,eff:1,tot:1.7},
- rsi:{on:false,n:14,ob:70,os:30},macd:{on:false,f:12,s:26,g:9},srsi:{on:false,n:14,st:14,k:3,d:3},atr:{on:false,n:14},fund:{on:false},oi:{on:false},ph:{},pz:{}};
+ rsi:{on:false,n:14,ob:70,os:30,ma:true,mn:14,v70:1},stoch:{on:false,n:14,k:1,d:3,ob:80,os:20},macd:{on:false,f:12,s:26,g:9},srsi:{on:false,n:14,st:14,k:3,d:3},atr:{on:false,n:14},fund:{on:false},oi:{on:false},ph:{},pz:{}};
 const IND=(()=>{const s=store('wdesk_ind')||{},o=JSON.parse(JSON.stringify(IND_DEF));if(s.pc&&s.pc.tot===1.6&&!s.pc.v17){s.pc.tot=1.7;s.pc.v17=1} // alter Standard 1,6 → neuer Standard 1,7 (Miner-Daten 2026)
+ if(s.rsi&&!s.rsi.v70){s.rsi.ob=70;s.rsi.os=30;s.rsi.v70=1} // einmalig auf 70/30 wie TradingView, danach gilt die eigene Wahl
  for(const k in o)if(s[k])Object.assign(o[k],s[k]);return o})();
 const indSave=()=>store('wdesk_ind',IND);
-const PANES=['rsi','macd','srsi','atr','fund','oi'];
+const PANES=['rsi','stoch','macd','srsi','atr','fund','oi'];
 const indPanes=()=>S.tab==='heat'?[]:PANES.filter(k=>IND[k].on);
 function indPaneHs(){const P=indPanes();if(!P.length)return [];const PBx=H-AXB,def=Math.round(Math.max(58,Math.min(100,PBx*.17)));IND.ph=IND.ph||{};
  let hs=P.map(k=>[k,Math.max(40,IND.ph[k]||def)]);const tot=hs.reduce((s,x)=>s+x[1],0),cap=Math.round(PBx*.72);if(tot>cap)hs=hs.map(([k,h])=>[k,Math.max(36,Math.round(h*cap/tot))]);return hs}
@@ -912,6 +913,8 @@ function paneEdge(y){const hs=indPaneHs();if(!hs.length)return -1;let yy=PH;for(
 function sma(a,n){const o=new Array(a.length).fill(NaN);let s=0,c=0;for(let i=0;i<a.length;i++){const v=a[i];if(isFinite(v)){s+=v;c++}if(i>=n){const w=a[i-n];if(isFinite(w)){s-=w;c--}}if(i>=n-1&&c===n)o[i]=s/n}return o}
 function ema(a,n){const o=new Array(a.length).fill(NaN),k=2/(n+1);let p=NaN,s=0,c=0;for(let i=0;i<a.length;i++){const v=a[i];if(!isFinite(v))continue;if(!isFinite(p)){s+=v;c++;if(c===n){p=s/n;o[i]=p}}else{p=v*k+p*(1-k);o[i]=p}}return o}
 function rsiA(cl,n){const o=new Array(cl.length).fill(NaN);let g=0,l=0;for(let i=1;i<cl.length;i++){const d=cl[i]-cl[i-1],u=Math.max(d,0),w=Math.max(-d,0);if(i<=n){g+=u;l+=w;if(i===n){g/=n;l/=n;o[i]=l===0?100:100-100/(1+g/l)}}else{g=(g*(n-1)+u)/n;l=(l*(n-1)+w)/n;o[i]=l===0?100:100-100/(1+g/l)}}return o}
+// Stochastic wie TradingView: %K = Lage des Schlusskurses zwischen Tief und Hoch der letzten n Kerzen, geglättet; %D = Ø von %K
+function stochA(B,n,k,d){const raw=B.map((b,i)=>{if(i<n-1)return NaN;let lo=Infinity,hi=-Infinity;for(let j=i-n+1;j<=i;j++){lo=Math.min(lo,B[j].l);hi=Math.max(hi,B[j].h)}return hi>lo?(b.c-lo)/(hi-lo)*100:50}),K=sma(raw,k);return{k:K,d:sma(K,d)}}
 function stdA(a,n,m){const o=new Array(a.length).fill(NaN);for(let i=n-1;i<a.length;i++){if(!isFinite(m[i]))continue;let s=0;for(let j=i-n+1;j<=i;j++)s+=(a[j]-m[i])**2;o[i]=Math.sqrt(s/n)}return o}
 const ICACHE={k:'',v:{}};
 function indCalc(){const B=S.bars,k=B.length+'|'+(B.length?B[B.length-1].t+'|'+B[B.length-1].c+'|'+B[0].t:'')+'|'+JSON.stringify(IND)+'|'+FO.ts+FO.key;if(ICACHE.k===k)return ICACHE.v;
@@ -920,7 +923,8 @@ function indCalc(){const B=S.bars,k=B.length+'|'+(B.length?B[B.length-1].t+'|'+B
  if(IND.bb.on){const m=sma(cl,IND.bb.n),sd=stdA(cl,IND.bb.n,m);v.bb={m,u:m.map((x,i)=>x+IND.bb.k*sd[i]),l:m.map((x,i)=>x-IND.bb.k*sd[i])}}
  if(IND.vwap.on){const o=new Array(B.length).fill(NaN);let pv=0,vv=0,key=null;const intr=S.tfms<864e5;for(let i=0;i<B.length;i++){const d=new Date(B[i].t),kk=intr?d.getUTCFullYear()+'-'+d.getUTCMonth()+'-'+d.getUTCDate():d.getUTCFullYear()+'-'+d.getUTCMonth();if(kk!==key){key=kk;pv=0;vv=0}const tp=(B[i].h+B[i].l+B[i].c)/3,vol=B[i].v||0;pv+=tp*vol;vv+=vol;o[i]=vv?pv/vv:NaN}v.vwap=o}
  if(IND.vol.on)v.volma=sma(B.map(b=>b.v||0),IND.vol.ma);
- if(IND.rsi.on)v.rsi=rsiA(cl,IND.rsi.n);
+ if(IND.rsi.on){v.rsi=rsiA(cl,IND.rsi.n);if(IND.rsi.ma)v.rsima=sma(v.rsi,IND.rsi.mn)}
+ if(IND.stoch.on)v.stoch=stochA(B,IND.stoch.n,IND.stoch.k,IND.stoch.d);
  if(IND.macd.on){const f=ema(cl,IND.macd.f),s=ema(cl,IND.macd.s),m=f.map((x,i)=>x-s[i]),g=ema(m,IND.macd.g);v.macd={m,g,h:m.map((x,i)=>x-g[i])}}
  if(IND.srsi.on){const r=rsiA(cl,IND.srsi.n),st=IND.srsi.st,raw=r.map((x,i)=>{if(i<st-1||!isFinite(x))return NaN;let lo=Infinity,hi=-Infinity;for(let j=i-st+1;j<=i;j++){if(!isFinite(r[j]))return NaN;lo=Math.min(lo,r[j]);hi=Math.max(hi,r[j])}return hi>lo?(x-lo)/(hi-lo)*100:50});const K=sma(raw,IND.srsi.k);v.srsi={k:K,d:sma(K,IND.srsi.d)}}
  if(IND.atr.on){const tr=B.map((b,i)=>i?Math.max(b.h-b.l,Math.abs(b.h-B[i-1].c),Math.abs(b.l-B[i-1].c)):b.h-b.l),o=new Array(B.length).fill(NaN);let a=NaN;for(let i=0;i<B.length;i++){if(i===IND.atr.n-1){let s=0;for(let j=0;j<=i;j++)s+=tr[j];a=s/IND.atr.n}else if(i>=IND.atr.n)a=(a*(IND.atr.n-1)+tr[i])/IND.atr.n;o[i]=a}v.atr=o}
@@ -1030,24 +1034,34 @@ function indLegend(y0,ci){const v=indCalc(),it=[],f=x=>isFinite(x)?fmt(x):'–';
  if(!it.length)return;ctx.font='10px system-ui,sans-serif';ctx.textBaseline='top';ctx.textAlign='left';let x=8;it.forEach(([t,c])=>{const w=ctx.measureText(t).width;if(x+w>PW-8)return;ctx.fillStyle=TH.lbl;ctx.fillRect(x-3,y0,w+6,14);ctx.fillStyle=c;ctx.fillText(t,x,y0+2);x+=w+10})}
 const fmtK=n=>n>=1e9?ff((n/1e9).toFixed(2))+' Mrd':n>=1e6?ff((n/1e6).toFixed(2))+' Mio':n>=1e3?ff((n/1e3).toFixed(1))+'k':ff(n.toFixed(2));
 // --- Unter-Fenster (RSI, MACD, Stoch RSI, ATR) ---
+// Fläche zwischen Linie und Grenze füllen (RSI: grün über „überkauft“, rot unter „überverkauft“)
+function paneFill(arr,a,b,Y,lv,edge,up){const yl=Y(lv),i0=Math.max(0,a-1),i1=Math.min(arr.length-1,b+1);if(Math.abs(edge-yl)<1)return;ctx.save();ctx.beginPath();ctx.rect(0,Math.min(yl,edge),PW,Math.abs(edge-yl));ctx.clip();
+ const g=ctx.createLinearGradient(0,yl,0,edge),c=up?'46,204,113':'239,83,80';g.addColorStop(0,`rgba(${c},.12)`);g.addColorStop(1,`rgba(${c},.75)`);ctx.fillStyle=g;ctx.beginPath();let f=-1,l=-1;
+ for(let i=i0;i<=i1;i++){if(!isFinite(arr[i]))continue;if(f<0){f=i;ctx.moveTo(xOf(i),yl)}ctx.lineTo(xOf(i),Y(arr[i]));l=i}
+ if(f>=0){ctx.lineTo(xOf(l),yl);ctx.closePath();ctx.fill()}ctx.restore()}
 function indDrawPanes(a,b,ci){const HS=indPaneHs();if(!HS.length)return;const v=indCalc();let yc=PH;
  HS.forEach(([k,ph],n)=>{const y0=yc,y1=y0+ph;yc=y1;ctx.save();ctx.beginPath();ctx.rect(0,y0,W,ph);ctx.clip();
   ctx.strokeStyle=TH.line;ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(0,y0+.5);ctx.lineTo(W,y0+.5);ctx.stroke();
   {const act=S.paneDrag===n;ctx.fillStyle=act?TH.acc:TH.mut;ctx.globalAlpha=act?1:.55;const gw=38,gx=PW/2-gw/2;ctx.beginPath();if(ctx.roundRect)ctx.roundRect(gx,y0+2,gw,4,2);else ctx.rect(gx,y0+2,gw,4);ctx.fill();ctx.globalAlpha=1}
-  let lo,hi,lines=[],legend='',lvls=[];const pad=4;
-  if(k==='rsi'){lo=0;hi=100;lines=[[v.rsi,'#b79cff']];lvls=[IND.rsi.ob,50,IND.rsi.os];legend=`RSI ${IND.rsi.n}  ${isFinite(v.rsi[ci])?ff(v.rsi[ci].toFixed(1)):'–'}`}
-  else if(k==='srsi'){lo=0;hi=100;lines=[[v.srsi.k,'#7cb4ff'],[v.srsi.d,'#ff9f43']];lvls=[80,20];legend=`Stoch RSI ${IND.srsi.n},${IND.srsi.st},${IND.srsi.k},${IND.srsi.d}  K ${isFinite(v.srsi.k[ci])?ff(v.srsi.k[ci].toFixed(1)):'–'}  D ${isFinite(v.srsi.d[ci])?ff(v.srsi.d[ci].toFixed(1)):'–'}`}
+  let lo,hi,lines=[],legend='',lvls=[],tags=false;const pad=4;
+  if(k==='rsi'){lo=0;hi=100;lines=[[v.rsi,'#b79cff']];if(v.rsima)lines.push([v.rsima,'#ffd84d']);lvls=[IND.rsi.ob,50,IND.rsi.os];tags=true;legend=`RSI ${IND.rsi.n}  ${isFinite(v.rsi[ci])?ff(v.rsi[ci].toFixed(1)):'–'}`}
+  else if(k==='stoch'){lo=0;hi=100;lines=[[v.stoch.k,'#4c9aff'],[v.stoch.d,'#ff9f43']];lvls=[IND.stoch.ob,50,IND.stoch.os];tags=true;legend=`Stoch ${IND.stoch.n},${IND.stoch.k},${IND.stoch.d}  K ${isFinite(v.stoch.k[ci])?ff(v.stoch.k[ci].toFixed(1)):'–'}  D ${isFinite(v.stoch.d[ci])?ff(v.stoch.d[ci].toFixed(1)):'–'}`}
+  else if(k==='srsi'){lo=0;hi=100;tags=true;lines=[[v.srsi.k,'#7cb4ff'],[v.srsi.d,'#ff9f43']];lvls=[80,20];legend=`Stoch RSI ${IND.srsi.n},${IND.srsi.st},${IND.srsi.k},${IND.srsi.d}  K ${isFinite(v.srsi.k[ci])?ff(v.srsi.k[ci].toFixed(1)):'–'}  D ${isFinite(v.srsi.d[ci])?ff(v.srsi.d[ci].toFixed(1)):'–'}`}
   else if(k==='atr'){lo=Infinity;hi=-Infinity;for(let i=a;i<=b;i++)if(isFinite(v.atr[i])){lo=Math.min(lo,v.atr[i]);hi=Math.max(hi,v.atr[i])}lines=[[v.atr,'#5ef0b4']];legend=`ATR ${IND.atr.n}  ${isFinite(v.atr[ci])?fmt(v.atr[ci]):'–'}`}
   else if(k==='macd'){lo=Infinity;hi=-Infinity;for(let i=a;i<=b;i++)[v.macd.m[i],v.macd.g[i],v.macd.h[i]].forEach(x=>{if(isFinite(x)){lo=Math.min(lo,x);hi=Math.max(hi,x)}});const m=Math.max(Math.abs(lo),Math.abs(hi))||1;lo=-m;hi=m;lines=[[v.macd.m,'#7cb4ff'],[v.macd.g,'#ff9f43']];lvls=[0];
    legend=`MACD ${IND.macd.f},${IND.macd.s},${IND.macd.g}  ${isFinite(v.macd.m[ci])?fmt(v.macd.m[ci]):'–'} / ${isFinite(v.macd.g[ci])?fmt(v.macd.g[ci]):'–'}`}
   else if(k==='fund'){lo=Infinity;hi=-Infinity;for(let i=a;i<=b;i++)if(isFinite(v.fund[i])){lo=Math.min(lo,v.fund[i]);hi=Math.max(hi,v.fund[i])}const m=Math.max(Math.abs(lo),Math.abs(hi))||1e-4;lo=-m;hi=m;lvls=[0];const lv=v.fund[ci];legend=isFinite(lv)?`Funding ${ff((lv*100).toFixed(4))} %  ${lv>0?'Longs zahlen':'Shorts zahlen'}`:'Funding – nur Binance-Coins live'}
   else if(k==='oi'){lo=Infinity;hi=-Infinity;for(let i=a;i<=b;i++)if(isFinite(v.oi[i])){lo=Math.min(lo,v.oi[i]);hi=Math.max(hi,v.oi[i])}lines=[[v.oi,'#ffd166']];const lv=v.oi[ci];legend=isFinite(lv)?`Open Interest $${fmtK(lv)}`:'Open Interest – nur Binance-Coins live (max. 30 Tage)'}
   if(!isFinite(lo)||!isFinite(hi)||hi<=lo){lo=0;hi=1}
-  {const z=(IND.pz&&IND.pz[k])||1;if(z!==1){const mid=k==='macd'?0:(k==='rsi'||k==='srsi')?50:(lo+hi)/2,half=Math.max(hi-mid,mid-lo)/z;lo=mid-half;hi=mid+half}}
+  {const z=(IND.pz&&IND.pz[k])||1;if(z!==1){const mid=k==='macd'?0:(k==='rsi'||k==='srsi'||k==='stoch')?50:(lo+hi)/2,half=Math.max(hi-mid,mid-lo)/z;lo=mid-half;hi=mid+half}}
   const Y=x=>y1-pad-(x-lo)/(hi-lo)*(ph-2*pad-14);
   ctx.font='9px system-ui,sans-serif';ctx.textBaseline='middle';ctx.textAlign='left';
-  lvls.forEach(l=>{const y=Math.round(Y(l))+.5;ctx.strokeStyle=TH.grid;ctx.setLineDash([3,3]);ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(PW,y);ctx.stroke();ctx.setLineDash([]);ctx.fillStyle=TH.mut;ctx.fillText(k==='macd'?'0':String(l),PW+5,y)});
-  if(k==='rsi'){ctx.fillStyle='rgba(183,156,255,.07)';ctx.fillRect(0,Y(IND.rsi.ob),PW,Y(IND.rsi.os)-Y(IND.rsi.ob))}
+  // Wert-Schilder rechts (Fadenkreuz oder letzte Kerze); liegen zwei übereinander, rücken sie auseinander
+  const TG=tags?lines.map(([arr,c])=>({v:arr[ci],c})).filter(t=>isFinite(t.v)).map(t=>({...t,y:clamp(Y(t.v),y0+9,y1-9)})).sort((p,q)=>p.y-q.y):[];
+  if(TG.length===2&&TG[1].y-TG[0].y<17){const m=clamp((TG[0].y+TG[1].y)/2,y0+17.5,y1-17.5);TG[0].y=m-8.5;TG[1].y=m+8.5}
+  lvls.forEach(l=>{const y=Math.round(Y(l))+.5;ctx.strokeStyle=TH.grid;ctx.setLineDash([3,3]);ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(PW,y);ctx.stroke();ctx.setLineDash([]);ctx.fillStyle=TH.mut;if(!TG.some(t=>Math.abs(t.y-y)<13))ctx.fillText(k==='macd'?'0':String(l),PW+5,y)});
+  if(k==='rsi'){ctx.fillStyle='rgba(183,156,255,.07)';ctx.fillRect(0,Y(IND.rsi.ob),PW,Y(IND.rsi.os)-Y(IND.rsi.ob));paneFill(v.rsi,a,b,Y,IND.rsi.ob,y0,true);paneFill(v.rsi,a,b,Y,IND.rsi.os,y1,false)}
+  if(k==='stoch'){ctx.fillStyle='rgba(76,154,255,.07)';ctx.fillRect(0,Y(IND.stoch.ob),PW,Y(IND.stoch.os)-Y(IND.stoch.ob))}
   if(k==='macd'){const bw=Math.max(1,S.bw*.6),z=Y(0);for(let i=a;i<=b;i++){const h=v.macd.h[i];if(!isFinite(h))continue;const pv=v.macd.h[i-1];ctx.fillStyle=h>=0?(h>=pv?TH.up:'rgba(94,240,180,.45)'):(h<=pv?TH.dn:'rgba(255,122,147,.45)');ctx.fillRect(xOf(i)-bw/2,Math.min(z,Y(h)),bw,Math.max(1,Math.abs(Y(h)-z)))}}
   if(k==='atr'){ctx.fillStyle=TH.mut;ctx.fillText(fmt(hi),PW+5,Y(hi));ctx.fillText(fmt(lo),PW+5,Y(lo))}
   if(k==='oi'&&isFinite(hi)&&hi>1){ctx.fillStyle=TH.mut;ctx.fillText(fmtK(hi),PW+5,Y(hi));ctx.fillText(fmtK(lo),PW+5,Y(lo))}
@@ -1056,19 +1070,21 @@ function indDrawPanes(a,b,ci){const HS=indPaneHs();if(!HS.length)return;const v=
   lines.forEach(([arr,c])=>{ctx.strokeStyle=c;ctx.lineWidth=1.3;ctx.beginPath();let st=false;for(let i=Math.max(0,a-1);i<=Math.min(arr.length-1,b+1);i++){const q=arr[i];if(!isFinite(q)){st=false;continue}const x=xOf(i),y=Y(q);st?ctx.lineTo(x,y):ctx.moveTo(x,y);st=true}ctx.stroke()});
   if(S.cross){ctx.strokeStyle='#6e7681';ctx.setLineDash([4,4]);ctx.beginPath();ctx.moveTo(S.cross.x,y0);ctx.lineTo(S.cross.x,y1);ctx.stroke();ctx.setLineDash([])}
   ctx.restore();
+  TG.forEach(t=>tag(PW+2,t.y,ff(t.v.toFixed(1)),t.c,'#0d1117'));
   ctx.font='10px system-ui,sans-serif';ctx.textBaseline='top';ctx.textAlign='left';const w=ctx.measureText(legend).width;ctx.fillStyle=TH.lbl;ctx.fillRect(4,y0+3,w+8,14);ctx.fillStyle=lines[0]?lines[0][1]:TH.txt;ctx.fillText(legend,8,y0+5);
   ctx.restore()})}
 // --- Auswahl-Fenster ---
 const INDL=[['ma','Gleitende Durchschnitte','EMA/SMA-Linien, z. B. 21 / 55 / 200','Kurs'],['bb','Bollinger-Bänder','Schwankungsband um den Durchschnitt','Kurs'],['vwap','VWAP','Volumengewichteter Ø-Preis (Tages-Start)','Kurs'],['pc','⛏ Produktionskosten (nur BTC)','Strom- & Gesamtkosten pro BTC als Band · Signale & Backtest','Kurs'],
  ['vol','Volumen','Balken unten im Chart + Durchschnitt','Kurs'],['vp','Volumen-Profil (seitlich)','Wo am meisten gehandelt wurde, mit POC & Value Area','Kurs'],
- ['rsi','RSI','Überkauft / überverkauft','Fenster'],['macd','MACD','Trend & Momentum mit Histogramm','Fenster'],['srsi','Stochastic RSI','Schnelle Wendepunkte','Fenster'],['atr','ATR','Durchschnittliche Schwankung – gut für Stop-Abstand','Fenster'],['fund','Funding-Rate','Wer zahlt wen? Stark positiv = viele Longs (Binance-Futures)','Fenster'],['oi','Open Interest','Offene Futures-Positionen in $ (Binance, max. 30 Tage)','Fenster']];
+ ['rsi','RSI','Überkauft / überverkauft','Fenster'],['stoch','Stochastic','%K / %D – Lage des Kurses in der letzten Spanne','Fenster'],['macd','MACD','Trend & Momentum mit Histogramm','Fenster'],['srsi','Stochastic RSI','Schnelle Wendepunkte','Fenster'],['atr','ATR','Durchschnittliche Schwankung – gut für Stop-Abstand','Fenster'],['fund','Funding-Rate','Wer zahlt wen? Stark positiv = viele Longs (Binance-Futures)','Fenster'],['oi','Open Interest','Offene Futures-Positionen in $ (Binance, max. 30 Tage)','Fenster']];
 let INDX=null;
 function indOpen(){renderInd();$('#mInd').classList.add('open')}
 function renderInd(){const nf=(k,f,l,mn,mx,st)=>`<label class="row" style="font-size:13px;margin:4px 0">${l}<input class="inp" data-ik="${k}" data-if="${f}" inputmode="decimal" value="${ff(String(IND[k][f]))}" style="width:74px;flex:none;margin-left:auto" data-mn="${mn}" data-mx="${mx}"></label>`;
  const cfg={ma:()=>IND.ma.l.map((m,i)=>`<div class="row" style="font-size:13px;margin:4px 0;gap:6px"><input type="checkbox" data-mai="${i}" data-maf="on" ${m.on?'checked':''}><span style="width:12px;height:12px;border-radius:6px;background:${m.c};display:inline-block"></span><span class="chips" style="margin:0">${['EMA','SMA'].map(t=>`<button data-mai="${i}" data-mat="${t}" class="${m.t===t?'on':''}" style="padding:4px 8px">${t}</button>`).join('')}</span><input class="inp" data-mai="${i}" data-maf="n" inputmode="numeric" value="${m.n}" style="width:62px;flex:none;margin-left:auto"></div>`).join('')+`<div class="row" style="gap:6px;margin-top:2px">${['#ffd166','#7cb4ff','#ff7a93','#5ef0b4','#e879f9','#ffffff'].map(c=>`<button data-mac="${c}" aria-label="Farbe" style="width:26px;height:26px;padding:0;border-radius:13px;background:${c}"></button>`).join('')}<small class="mut">Farbe für Linie ${(INDX&&INDX.mi||0)+1}</small></div>`,
   pc:()=>'<div class="mut" style="font-size:12px">Unteres Band = reine Stromkosten pro BTC, oberes = Gesamtkosten. Daten: mempool.space (Difficulty), Binance (Tageskurse).</div><div class="row"><button id="pcCfg" class="on">🎚 Regler & Backtest öffnen</button></div>',bb:()=>nf('bb','n','Länge',2,200)+nf('bb','k','Abweichung (σ)',.5,5),vwap:()=>'<div class="mut" style="font-size:12px">Startet bei Intraday jeden Tag neu, ab 1D jeden Monat.</div>',
   vol:()=>nf('vol','ma','Durchschnitt (Länge)',1,200),vp:()=>nf('vp','rows','Zeilen',10,120)+nf('vp','w','Breite (% vom Chart)',10,60)+nf('vp','va','Value Area (%)',50,95),
-  rsi:()=>nf('rsi','n','Länge',2,100)+nf('rsi','ob','Überkauft',50,95)+nf('rsi','os','Überverkauft',5,50),macd:()=>nf('macd','f','Schnell',2,100)+nf('macd','s','Langsam',3,200)+nf('macd','g','Signal',2,100),
+  rsi:()=>nf('rsi','n','Länge',2,100)+nf('rsi','ob','Überkauft',50,95)+nf('rsi','os','Überverkauft',5,50)+`<label class="row" style="font-size:13px;margin:4px 0"><input type="checkbox" data-ib="rsi" data-if="ma" ${IND.rsi.ma?'checked':''}> Gelbe Durchschnittslinie</label>`+nf('rsi','mn','Länge Durchschnitt',2,100),
+  stoch:()=>nf('stoch','n','%K-Länge',2,100)+nf('stoch','k','%K-Glättung',1,20)+nf('stoch','d','%D-Glättung',1,20)+nf('stoch','ob','Überkauft',50,95)+nf('stoch','os','Überverkauft',5,50),macd:()=>nf('macd','f','Schnell',2,100)+nf('macd','s','Langsam',3,200)+nf('macd','g','Signal',2,100),
   fund:()=>'<div class="mut" style="font-size:12px">Positiv = Longs zahlen Shorts (Markt gierig, Rücksetzer möglich). Negativ = Shorts zahlen (oft Short-Squeeze-Gefahr). Alle 8 Std. von Binance.</div>',oi:()=>'<div class="mut" style="font-size:12px">Steigt der Kurs und das OI → neues Geld, Trend stark. Steigt der Kurs, aber OI fällt → Shorts schließen, Trend schwächer. Daten max. 30 Tage.</div>',
   srsi:()=>nf('srsi','n','RSI-Länge',2,100)+nf('srsi','st','Stoch-Länge',2,100)+nf('srsi','k','K-Glättung',1,20)+nf('srsi','d','D-Glättung',1,20),atr:()=>nf('atr','n','Länge',2,100)};
  let h='',grp='';INDL.forEach(([k,n,d,g])=>{if(g!==grp){grp=g;h+=`<div class="mgt">${g==='Kurs'?'Im Kurs-Chart':'Eigenes Fenster unter dem Chart'}</div>`}
@@ -1078,6 +1094,7 @@ function renderInd(){const nf=(k,f,l,mn,mx,st)=>`<label class="row" style="font-
  el.querySelectorAll('[data-ie]').forEach(b=>b.onclick=()=>{INDX=INDX&&INDX.k===b.dataset.ie?null:{k:b.dataset.ie};renderInd()});
  {const pb=el.querySelector('#pcCfg');if(pb)pb.onclick=()=>{$('#mInd').classList.remove('open');pcOpen()}}
  el.querySelectorAll('[data-ir]').forEach(b=>b.onclick=()=>{const k=b.dataset.ir,on=IND[k].on;IND[k]=JSON.parse(JSON.stringify(IND_DEF[k]));IND[k].on=on;ch();renderInd()});
+ el.querySelectorAll('input[data-ib]').forEach(c=>c.onchange=()=>{IND[c.dataset.ib][c.dataset.if]=c.checked;ch();renderInd()});
  el.querySelectorAll('input[data-ik]').forEach(i=>i.onchange=()=>{let v=num(i.value);const mn=+i.dataset.mn,mx=+i.dataset.mx;if(!isFinite(v)){renderInd();return}v=Math.max(mn,Math.min(mx,v));if(!['k'].includes(i.dataset.if)||i.dataset.ik!=='bb')v=Math.round(v);IND[i.dataset.ik][i.dataset.if]=v;ch();renderInd()});
  el.querySelectorAll('input[data-maf="on"]').forEach(c=>c.onchange=()=>{IND.ma.l[+c.dataset.mai].on=c.checked;INDX={k:'ma',mi:+c.dataset.mai};ch();renderInd()});
  el.querySelectorAll('input[data-maf="n"]').forEach(c=>c.onchange=()=>{const v=Math.round(num(c.value));if(v>=2&&v<=500)IND.ma.l[+c.dataset.mai].n=v;INDX={k:'ma',mi:+c.dataset.mai};ch();renderInd()});
