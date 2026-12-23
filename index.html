@@ -3336,7 +3336,8 @@ let pfDlg=0;['confirm','alert','prompt'].forEach(k=>{const f=window[k];if(f)wind
 {let last=performance.now(),vis=0;const loop=n=>{const gap=n-last;last=n;if(gap>220&&gap<10000&&!document.hidden&&n-vis>1500&&n-pfDlg>500&&pfHidT<n-gap-50){ // > 10 s = iPhone hat die App angehalten (Sperre, Kontrollzentrum), kein Hänger
 const a=n-pfAct.t<4000?pfAct.a:'Hintergrund (Kurse/Bots/Daten)';PF.h.push({t:Date.now(),ms:Math.round(gap),a,tab:S.tab,sym:S.sym});pfSave()}requestAnimationFrame(loop)};requestAnimationFrame(loop);
  document.addEventListener('visibilitychange',()=>{vis=last=performance.now()})} // Bild-Lücke > 0,22 s = Hänger
-{const t0=performance.now(),iv=setInterval(()=>{if(S.bars&&S.bars.length){clearInterval(iv);PF.st.push({t:Date.now(),ms:Math.round(performance.now()),tab:S.tab});pfSave()}else if(performance.now()-t0>60000)clearInterval(iv)},100)}
+/* Start zählt nur, wenn die App die ganze Zeit sichtbar war (sonst hält iOS sie an → unechte Riesenzeiten) */
+{const t0=performance.now();let hid=document.hidden;const vh=()=>{if(document.hidden)hid=true};document.addEventListener('visibilitychange',vh);const iv=setInterval(()=>{if(S.bars&&S.bars.length){clearInterval(iv);document.removeEventListener('visibilitychange',vh);if(!hid){PF.st.push({t:Date.now(),ms:Math.round(performance.now()),tab:S.tab});pfSave()}}else if(performance.now()-t0>60000){clearInterval(iv);document.removeEventListener('visibilitychange',vh)}},100)}
 function pfSum(){const g={};PF.h.forEach(x=>{const k=x.a;const o=g[k]||(g[k]={a:k,n:0,max:0,sum:0});o.n++;o.max=Math.max(o.max,x.ms);o.sum+=x.ms});const H=Object.values(g).sort((a,b)=>b.sum-a.sum);
  const gn={};PF.n.forEach(x=>{const o=gn[x.u]||(gn[x.u]={u:x.u,n:0,max:0,sum:0});o.n++;o.max=Math.max(o.max,x.ms);o.sum+=x.ms});const N=Object.values(gn).sort((a,b)=>b.sum-a.sum);
  const st=PF.st.map(x=>x.ms).sort((a,b)=>a-b);return{H,N,st,stMed:st.length?st[st.length>>1]:null,stMax:st.length?st[st.length-1]:null}}

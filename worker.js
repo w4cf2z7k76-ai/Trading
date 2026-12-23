@@ -12,7 +12,7 @@
 //   ANTHROPIC_API_KEY  (Secret)  für die Claude-Analyse in der App (console.anthropic.com)
 //   ALLOWED_ORIGIN     (Text)    https://w4cf2z7k76-ai.github.io
 
-const VERSION = '4.61';
+const VERSION = '4.62';
 const LTF = { '15m': '5m', '1h': '15m', '4h': '1h', '1D': '4h' }; // feiner Einstieg: kleinere Zeiteinheit
 const HOSTS = { demo: 'https://api-demo.bybit.com', live: 'https://api.bybit.com' };
 const RECV = '10000';
@@ -1888,6 +1888,15 @@ async function tfRun(env, bx, cfg, tfc, equity, now, ev, log, bpos, dlb, calp, o
   // a) zurückgestellte Einstiege (Termin-Pause) nachholen – nur bis Ende der nächsten Kerze
   s.pend = (s.pend || []).filter(q => now < q.exp);
   if (s.pend.length && !calp && !block()) { for (const q of [...s.pend]) { s.pend = s.pend.filter(x => x !== q); await tfOpen(env, bx, s, tfc, q, now, ev, log, bpos, 'nach Termin-Pause'); } }
+  // a2) Münzen, deren Kerze Bybit zu spät geliefert hat: 15 Min. lang jede Minute nachholen
+  if (s.done === cand && s.lag && s.lag.cand === cand && s.lag.syms.length) {
+    const D2 = {}, miss = [];
+    await Promise.all(s.lag.syms.map(async y => { try { const b = opt.bars ? opt.bars(y) : await tfBars(y, now); const c = b && tfCalc(b); if (c && c.t === cand) D2[y] = c; else miss.push(y); } catch (e) { miss.push(y); } }));
+    s.lag.syms = miss.sort();
+    if (Object.keys(D2).length) await tfProc(D2, ' (nachgeholt)');
+    if (!miss.length || now - (cand + TF_H) > 15 * 60e3) { const bs = miss.join(', '); if (bs && bs !== s.bad) log(`Trendfolger: keine aktuelle 4h-Kerze für ${bs} – auch nach 15 Min. nicht, wird übersprungen (Meldung nur bei Änderung)`); s.bad = bs || undefined; s.lag = null; }
+    return;
+  }
   if (s.done === cand) return; // diese 4h-Kerze ist schon verarbeitet
   if (now - (cand + TF_H) < 60e3 && !opt.force) return; // Bybit 1 Min. Zeit geben, die Kerze abzuschließen
   // b) Kerzen aller Münzen holen (je 8 gleichzeitig)
@@ -1898,7 +1907,9 @@ async function tfRun(env, bx, cfg, tfc, equity, now, ev, log, bpos, dlb, calp, o
   // Aussetzer (Bybit bremst kurz) einzeln noch einmal versuchen – sonst würde ein Ausbruch verpasst
   if (bad.length && bad.length <= 12) { const again = bad.splice(0); for (const y of again) { await new Promise(r => setTimeout(r, opt.bars ? 0 : 700)); try { const b = opt.bars ? opt.bars(y) : await tfBars(y, now); const c = b && tfCalc(b); if (c && c.t === cand) D[y] = c; else bad.push(y); } catch (e) { bad.push(y); } } }
   if (Object.keys(D).length < TF_SYMS.length / 2) { setL(`⚠️ Kerzen ${tfDt(cand + TF_H)}: nur ${Object.keys(D).length} von ${TF_SYMS.length} Münzen geladen – nächste Minute neu`); if (now - (cand + TF_H) > 3 * 36e5) s.done = cand; return; }
-  s.done = cand; { const bs = bad.join(', '); if (bs && bs !== s.bad) log(`Trendfolger: keine aktuelle 4h-Kerze für ${bs} – wird übersprungen (Meldung nur bei Änderung)`); s.bad = bs || undefined; }
+  s.done = cand; if (bad.length) s.lag = { cand, syms: bad.sort() }; else { s.lag = null; s.bad = undefined; }
+  const sig = await tfProc(D, '');
+  async function tfProc(D, late) {
   // c) Ausstieg laufender Positionen: Schluss unter 20-Tage-Tief → schließen (Stop liegt ohnehin bei Bybit)
   for (const p of mine()) { const y = p.sym.split('/')[0], d = D[y]; if (d && d.out) { p.close = 'Ausstieg: Schluss unter 20-Tage-Tief'; ev.push({ title: `📈 Trendfolger: ${y} Ausstieg`, body: `4h-Schluss ${deNum(d.c)} unter 20-Tage-Tief ${deNum(d.lo)} – Position wird geschlossen`, sym: p.sym }); } }
   // d) Schatten-Trades mit denselben Regeln weiterführen
@@ -1918,11 +1929,13 @@ async function tfRun(env, bx, cfg, tfc, equity, now, ev, log, bpos, dlb, calp, o
   for (const g of sig) {
     const q = { sym: g.y, atr: g.d.atr, c: g.d.c, sigT: g.d.t, exp: cand + 2 * TF_H };
     let why = g.why;
-    if (g.go) { const b = block(); if (b) why = b; else if (mine().length >= tfc.max) why = `schon ${tfc.max} Positionen`; else if (calp) { s.pend = [...(s.pend || []), q]; why = `zurückgestellt: Termin-Pause bis ${calHM(calp.u)}`; } else { const r = await tfOpen(env, bx, s, tfc, q, now, ev, log, bpos, ''); if (r !== true) why = r; } }
-    S.unshift({ t: g.d.t + TF_H, sym: g.y, px: g.d.c, ok: !why, why: why || 'eröffnet' });
+    if (g.go) { const b = block(); if (b) why = b; else if (mine().length >= tfc.max) why = `schon ${tfc.max} Positionen`; else if (calp) { s.pend = [...(s.pend || []), q]; why = `zurückgestellt: Termin-Pause bis ${calHM(calp.u)}`; } else { const r = await tfOpen(env, bx, s, tfc, q, now, ev, log, bpos, late ? 'Kerze nachgeholt' : ''); if (r !== true) why = r; } }
+    S.unshift({ t: g.d.t + TF_H, sym: g.y, px: g.d.c, ok: !why, why: (why || 'eröffnet') + late });
     if (why && !/zurückgestellt|schon eine Position/.test(why) && sh.length < 40 && !sh.some(z => z.sym === g.y)) sh.push({ sym: g.y, e: g.d.c, sl: g.d.c - TF_K * g.d.atr, t: g.d.t, why });
   }
   s.sig = S.slice(0, 40); s.sh = sh; s.shh = shh.slice(0, 60);
+  return sig;
+  }
   // f) Verlauf inkl. offener Positionen (für den Rückgang), einmal je 4h-Kerze
   const booked = (s.pnl || 0), open = mine().reduce((a, p) => { const x = bpos[p.code]; return a + (x ? bxNum(x.unrealisedPnl, 0) : 0); }, 0), eq = booked + open;
   s.peak = Math.max(s.peak || 0, eq); s.dd = Math.min(s.dd || 0, eq - s.peak); s.eq = +eq.toFixed(2);
