@@ -12,7 +12,7 @@
 //   ANTHROPIC_API_KEY  (Secret)  für die Claude-Analyse in der App (console.anthropic.com)
 //   ALLOWED_ORIGIN     (Text)    https://w4cf2z7k76-ai.github.io
 
-const VERSION = '4.62';
+const VERSION = '4.63';
 const LTF = { '15m': '5m', '1h': '15m', '4h': '1h', '1D': '4h' }; // feiner Einstieg: kleinere Zeiteinheit
 const HOSTS = { demo: 'https://api-demo.bybit.com', live: 'https://api.bybit.com' };
 const RECV = '10000';
@@ -900,7 +900,7 @@ async function engRun(env, opt = {}) {
   const symOfK = k => k && k.startsWith('binance:') ? k.slice(8) : null;
   const actBot = b => !b.replay && b.ex !== 'bybit' && b.state !== 'stopped' && b.state !== 'done' && ['elliott', 'grid', 'channel'].includes(b.type);
   const syms = [...new Set([...(acct.bots || []).filter(actBot).map(b => symOfK(b.key)), ...(acct.pos || []).filter(p => !p.replay && p.bot != null).map(p => symOfK(p.key))].filter(y => y && map[y]))].slice(0, 12);
-  const LAs = jp(snap.data.wdesk_la) || [], laAct = LAs.filter(e => e.src === 'binance' && map[e.sym]).slice(0, 20);
+  const LAs = jp(snap.data.wdesk_la) || [], laAct = LAs.filter(e => (e.src === 'binance' || e.src === 'bybit') && map[e.sym]).slice(0, 20); // Bybit-Charts: Kerzen von Bybit Perpetual wie in der App
   if (!syms.length && !laAct.length) return { skip: 'nobots', w: eng.w || null };
   const data = { ...snap.data };
   // Fortschritt der Live-Analysen (welche Kerze schon gezählt ist) liegt im kleinen eng-Eintrag
@@ -963,14 +963,14 @@ async function engRun(env, opt = {}) {
     try {
       const ms = E.TFMS[e.tf]; if (!ms) continue;
       const since = e.chkT || 0, n = Math.min(1000, Math.max(3, Math.ceil((now - since) / ms) + 2));
-      const tl = await klines(map[e.sym], e.tf, n, pref); if (tl.err) { info.err = tl.err; laOut.push(info); continue; }
+      const lp = e.src === 'bybit' ? 'bybit' : pref, tl = await klines(map[e.sym], e.tf, n, lp); if (tl.err) { info.err = tl.err; laOut.push(info); continue; }
       const T = tl.bars; let hi = -Infinity, lo = Infinity;
       for (const b of T) { if (b.t < since) continue; if (b.t === e.chkT && e.bH != null) { if (b.h > e.bH) hi = Math.max(hi, b.h); if (b.l < e.bL) lo = Math.min(lo, b.l); } else { hi = Math.max(hi, b.h); lo = Math.min(lo, b.l); } }
       const trig = ['cur', 'skc'].some(f => { const c = e[f]; return c && !c.none && ((!c.dead && c.inv != null && (c.invUp ? hi > c.inv : lo < c.inv)) || (!c.hit && !c.dead && c.tgt != null && (c.tgtUp ? hi >= c.tgt : lo <= c.tgt))); });
       const closedT = T.length >= 2 ? T[T.length - 2].t : null;
       const due = closedT != null && e.lastT !== closedT;
       if ((trig || due) && budget > 0) {
-        const full = await klines(map[e.sym], e.tf, 1000, pref);
+        const full = await klines(map[e.sym], e.tf, 1000, lp);
         if (!full.err && full.bars.length > 60) {
           budget--; const msgs = [];
           E.laProc(e, full.bars, msgs);
