@@ -1295,7 +1295,7 @@ function drawSpecial(d,isCur){const P=d.pts;if(!P.length)return;ctx.save();ctx.f
  if(!isCur)drawSelExtra(d,d.type==='lpos'?'#26a69a':'#ef5350');ctx.restore()}
 function posToOrder(d){const c=posCalc(d);if(!c||!c.ok){toast('Stop/Ziel passen nicht zur Richtung');return}const lp=lastP();TK.mode='fut';TK.dir=c.dir;TK.strat=null;TK.type=Math.abs(c.e-lp)/lp<.0015?'market':'limit';
  $('#tkPrice').value=nstr(c.e);$('#tkSL').value=nstr(c.sl);[1,2,3].forEach(i=>{$('#tkTP'+i).value=i===1?nstr(c.tp):'';$('#tkTP'+i+'p').value=i===1?100:''});
- S.selD=null;selBar();try{setTab('fut')}catch(_){}tkOpen(true);req();toast('📝 Position ins Order-Formular übernommen – bitte prüfen und selbst absenden')}
+ S.selD=null;selBar();tkAdopt();try{setTab('fut')}catch(_){}tkOpen(true);req();toast('📝 Position ins Order-Formular übernommen – bitte prüfen und selbst absenden')}
 function renderDrawing(d,isCur){if(d.type==='meas'||d.type==='lpos'||d.type==='spos'){drawSpecial(d,isCur);return}
  const R=analyze(d),pts=d.pts,col=d.color||(d.type==='trend'?TH.txt:TOOLS[d.type].color);if(!pts.length)return;if(d.alt||d.sub){R.lines=[];R.zones=[]}if(d.auto&&d.st&&!d.sub)R.pattern=(d.alt?'Alt.: ':'')+(d.q!=null?d.q+' % · ':'')+d.st;ctx.save();if(d.alt)ctx.globalAlpha=.45;
  const complete=pts.length>=TOOLS[d.type].n;
@@ -1467,7 +1467,7 @@ function key(){return 'wdesk_'+(S.custom==='USDT.D'?'ud_'+S.tf:S.custom?'csv_'+S
 function save(){if(S.src==='binance'&&!S.custom&&!S.full&&S.bars&&S.bars.length){const B=S.bars,L=B.length-1;S.drawings.forEach(d=>(d.pts||[]).forEach(q=>{q.t=q.i>=0&&q.i<=L?B[q.i].t:B[L].t+(q.i-L)*S.tfms}))}store(key(),S.drawings)}
 function reAnchor(){if(S.src!=='binance'||S.custom||!S.bars||!S.bars.length)return;const B=S.bars,L=B.length-1;const f=t=>{let lo=0,hi=L;while(lo<=hi){const m=(lo+hi)>>1;if(B[m].t===t)return m;if(B[m].t<t)lo=m+1;else hi=m-1}return t>B[L].t?L+Math.round((t-B[L].t)/S.tfms):Math.round((t-B[0].t)/S.tfms)};S.drawings.forEach(d=>(d.pts||[]).forEach(q=>{if(q.t!=null)q.i=f(q.t)}))}
 async function loadData(){
- viewSave();stopWS();const tok=loadData.tok=(loadData.tok||0)+1;
+ viewSave();stopWS();const tok=loadData.tok=(loadData.tok||0)+1;tkSymStart();
  if(S.custom==='USDT.D'){try{const B=await udBars(S.tf,true);if(tok!==loadData.tok)return;S.bars=B.map(b=>({...b}))}catch(e){if(tok!==loadData.tok)return;toast('📊 USDT.D nicht ladbar: '+e.message);S.custom=null}}
  else if(S.custom){const c=(S.csvMem&&S.csvMem.name===S.custom)?S.csvMem:store('wdesk_csvdata');if(c&&c.name===S.custom){S.bars=c.bars.map(b=>({...b}))}else{S.custom=null}}
  if(!S.custom){let got=null;
@@ -1476,6 +1476,7 @@ async function loadData(){
   if(got&&got.length>50){S.bars=got;S.src='binance'}else{S.bars=genBars(S.sym,S.tf);S.src='demo'}
   S.tfms=TFMS[S.tf]}
  else{S.src='csv';const ds=[];for(let i=1;i<Math.min(S.bars.length,50);i++)ds.push(S.bars[i].t-S.bars[i-1].t);ds.sort((a,b)=>a-b);S.tfms=ds[ds.length>>1]||864e5}
+ S.bSym=S.custom||S.sym;/* Münze, zu der die geladenen Kerzen gehören */tkSymDone();
  S.drawings=store(key())||[];reAnchor();S.zz=null;S.btShow=null;$('#btOut')&&($('#btOut').innerHTML='');S.cur=null;S.cross=null;S.dev=nearestDev(defaultDev());
  S.heatC=null;S.tfData={};S.oi=null;resetView();updQuote();renderSheet();updHint();setTool('cursor');renderAcct();renderPanel();req();startWS();startLiqWS();loadOI();bgSync();m2Load(true);foLoad(true);setTimeout(divNotify,500);
 }
@@ -2899,7 +2900,7 @@ function aiOrder(k){const s=AIR&&aiNorm(AIR.res).szenarien[k];if(!s||s.einstieg=
  if(Math.abs(s.einstieg-lastP())/lastP()<.0015)TK.type='market';
  $('#tkPrice').value=nstr(s.einstieg);$('#tkSL').value=nstr(s.stop);const Z=(s.ziele||[]).slice(0,3),pc=Z.length===1?[100]:Z.length===2?[50,50]:[50,30,20];
  [0,1,2].forEach(i=>{$('#tkTP'+(i+1)).value=Z[i]!=null?nstr(Z[i]):'';$('#tkTP'+(i+1)+'p').value=Z[i]!=null?pc[i]:''});
- try{setTab('fut')}catch(_){}tkOpen(true);AIV={sym:AIR.sym,tf:AIR.tf,s};req();toast('🧠 Claude-Szenario ins Order-Formular übernommen – bitte prüfen und selbst absenden')}
+ tkAdopt();try{setTab('fut')}catch(_){}tkOpen(true);AIV={sym:AIR.sym,tf:AIR.tf,s};req();toast('🧠 Claude-Szenario ins Order-Formular übernommen – bitte prüfen und selbst absenden')}
 
 
 /* ---------- ✋ Hand-Orders an Bybit Demo (Futures + Spot) ---------- */
@@ -4094,9 +4095,17 @@ const RB=Object.assign({base:'total',budget:10000,cap:2},store('wdesk_rb')||{});
 function rBase(){const B=TKB();return RB.base==='free'?B.av:RB.base==='budget'?Math.min(Math.max(0,+RB.budget||0),B.bal):B.bal}
 function TKB(){return BYm()&&BXS&&BXS.equity!=null?{bal:BXS.equity,av:BXS.avail!=null?BXS.avail:BXS.equity}:{bal:AC.bal,av:avail()}}
 function tkChips(){if(!$('#tkRisk'))return;chipRow('#tkRisk',[.5,1,2,3],TK.risk,v=>`${ff(v)} %<br><small>${money(rBase()*v/100).replace(',00','').replace(/,\d\d$/,'')}</small>`,v=>{TK.risk=v;$('#tkStake').value='';$('#tkQty').value='';TK.pct=0});chipRow('#tkAmt',[10,25,50,100],TK.amt,v=>`${v} %<br><small>${money(Math.min(TKB().bal*v/100,TKB().av)).replace(',00','')}</small>`,v=>{TK.amt=v;$('#tkStake').value=''});chipRow('#tkLev',[1,3,5,10,20,50,100],TK.lev,v=>v+'×',v=>TK.lev=v);chipRow('#tkStrat',['–',...STRATS],TK.strat||'–',v=>v,v=>{TK.strat=v==='–'?null:v;stratApply(v)});}
-function tkOpen(keep){const inP=tkPlace();const symK=(S.custom||S.sym)+'|'+TK.mode;if(TK.symK!==symK){keep=false;TK.symK=symK;TK.tpl=null}
- if(!keep){TKV=null;['tkPrice','tkSL','tkTP1','tkTP2','tkTP3'].forEach(i=>$('#'+i).value='');$('#tkPrice').value=nstr(lastP())}
- if(!$('#tkPrice').value&&TK.type!=='trail')$('#tkPrice').value=nstr(lastP());if(TK.mode==='spot')TK.dir=1;
+// Münzwechsel bei offenem Formular: alte Werte sofort raus, bis der neue Kurs da ist keine Order
+const tkLoads=()=>S.bSym!==(S.custom||S.sym);
+const tkForm=()=>{const b=$('#tkBox');return !!(b&&b.offsetParent)};
+function tkSymStart(){if(S.bSym===undefined||!tkLoads())return;TK.symK=null;TK.tpl=null;TK.pct=0;TKV=null;['tkPrice','tkSL','tkTP1','tkTP2','tkTP3','tkQty'].forEach(i=>{$('#'+i).value=''});
+ if(!tkForm())return;$('#tkSym').textContent=(S.custom||S.sym)+' · lädt …';$('#tkHead').innerHTML='<b></b> <span class="mut">Kurs lädt …</span>';$('#tkHead').firstChild.textContent=S.custom||S.sym;const p=$('#tkPosI');if(p)p.innerHTML='';$('#tkCost').innerHTML='';req()}
+function tkSymDone(){if(tkForm()&&TK.symK!==(S.custom||S.sym)+'|'+TK.mode)tkOpen(false)}
+// Werte wurden gerade für die aktuelle Münze eingetragen (Positionswerkzeug, Claude) → nicht wieder leeren, nur alte Menge/Vorlage raus
+function tkAdopt(){const k=(S.custom||S.sym)+'|'+TK.mode;if(TK.symK!==k){TK.symK=k;TK.tpl=null;TK.pct=0;$('#tkQty').value=''}}
+function tkOpen(keep){const inP=tkPlace();const symK=(S.custom||S.sym)+'|'+TK.mode;if(TK.symK!==symK){keep=false;TK.symK=tkLoads()?null:symK;TK.tpl=null}
+ if(!keep){TKV=null;['tkPrice','tkSL','tkTP1','tkTP2','tkTP3'].forEach(i=>$('#'+i).value='');$('#tkPrice').value=tkLoads()?'':nstr(lastP())}
+ if(!$('#tkPrice').value&&TK.type!=='trail'&&!tkLoads())$('#tkPrice').value=nstr(lastP());if(TK.mode==='spot')TK.dir=1;
  $('#tkSym').textContent=(S.custom||S.sym)+(isRp()?' · Replay':S.src==='binance'?' · Live':' · Demo');
  $('#tkTitle').firstChild.textContent=inP?(TK.mode==='spot'?'🪙 Spot ':'📈 Futures '):'💼 Neue Order ';
  tkChips();if(BYm()&&(!BXS||Date.now()-BXS.t>20000))bxRefresh(true);
@@ -4198,7 +4207,7 @@ function tkPosDraw(){const el=$('#tkPosI');if(!el)return;let p=null;try{p=tkPosI
 async function tkClose(){const p=tkPos(),pc=Math.max(1,Math.min(100,TK.pct||0));if(!p){toast('Keine offene Position auf '+S.sym);return}
  if(p.bx){if(!confirm(`${pc} % der Position ${p.label} bei Bybit zum Marktpreis schließen?`))return;try{const r=await lvApi('/bx/hand',Object.assign(pc>=100?{op:'close'}:{op:'part',pct:pc/100},{id:p.id,code:(tkCode()||{}).c,mode:TK.mode==='spot'?'spot':'fut'}),30000);(r.events||[]).forEach(e=>{const[t,...b]=e.split(' · ');notify('trade',t,b.join(' · '),{tab:TK.mode==='spot'?'spot':'fut'})});toast(r.events&&r.events[0]?r.events[0]:'An Bybit gesendet');BXS=Object.assign(BXS||{},{t:0});bxRefresh(true)}catch(e){toast('Bybit: '+e.message)}return}
  const px=lastP();if(pc>=100)closePart(p,px,p.qty,'Von Hand geschlossen');else closePart(p,px,p.qty*pc/100,'Teil geschlossen');toast(pc>=100?'Position geschlossen':pc+' % geschlossen');TK.pct=0;renderPanel&&renderPanel();tkUpd();req()}
-function tkGo(dir){if(TK.oc==='close'){tkClose();return}if(TK.tpl&&TK.mode!=='spot'&&dir!==TK.dir){const t=TPL.find(x=>x.n===TK.tpl);if(t&&!t.sk){const q=$('#tkQty').value,pc=TK.pct;tplApply(t,dir);if(!(t.pct>0)){$('#tkQty').value=q;TK.pct=pc}}}if(TK.mode!=='spot'){TK.dir=dir;segSet('#tkDir',dir)}tkUpd();if(TK.err){toast(TK.err);return}$('#tkSend').onclick()}
+function tkGo(dir){if(tkLoads()){toast('⏳ Kurs von '+(S.custom||S.sym)+' lädt noch – gleich nochmal tippen');return}if(TK.oc==='close'){tkClose();return}if(TK.tpl&&TK.mode!=='spot'&&dir!==TK.dir){const t=TPL.find(x=>x.n===TK.tpl);if(t&&!t.sk){const q=$('#tkQty').value,pc=TK.pct;tplApply(t,dir);if(!(t.pct>0)){$('#tkQty').value=q;TK.pct=pc}}}if(TK.mode!=='spot'){TK.dir=dir;segSet('#tkDir',dir)}tkUpd();if(TK.err){toast(TK.err);return}$('#tkSend').onclick()}
 
 
 /* ---------- Konfluenz-Check ---------- */
@@ -4418,7 +4427,7 @@ function tkFromSK(){const d=[...S.drawings].reverse().find(x=>x.type==='sk'&&x.p
  if(TK.mode==='spot'&&dir<0){toast('Short-Setup – dafür in Futures wechseln');return}
  TK.dir=dir;TK.strat='SK';TK.type=dir*(entry-lastP())<0?'limit':'market';
  $('#tkPrice').value=nstr(entry);$('#tkSL').value=nstr(P[0]);[1,1.272,1.6].forEach((f,k)=>$('#tkTP'+(k+1)).value=nstr(base+a*f));
- $('#tkTP1p').value=50;$('#tkTP2p').value=30;$('#tkTP3p').value=20;tkOpen(true);req();toast(TK.type==='limit'?'SK-Setup übernommen: Limit an GKL 0,618':'Kurs ist schon in der Zone – Market-Einstieg vorgeschlagen')}
+ $('#tkTP1p').value=50;$('#tkTP2p').value=30;$('#tkTP3p').value=20;tkAdopt();tkOpen(true);req();toast(TK.type==='limit'?'SK-Setup übernommen: Limit an GKL 0,618':'Kurs ist schon in der Zone – Market-Einstieg vorgeschlagen')}
 
 /* position list html */
 function posHTML(p){const own=mine(p),bc=!own&&bgOf(p),m=own||!!bc,u=own?upnl(p):bc?inCtx(bc,()=>upnl(p)):0,fut=pmode(p)==='fut',cp=bc?bc.px:null;if(own)p.lpx=lastP();else if(cp)p.lpx=cp;const lp=p.lpx||p.entry,ou=(lp-p.entry)*p.dir*p.qty;
@@ -5253,7 +5262,7 @@ $('#tkGoL').onclick=()=>tkGo(1);$('#tkGoS').onclick=()=>tkGo(-1);
 $('#tkTpl').onchange=e=>{const t=TPL[+e.target.value];if(e.target.value===''){TK.tpl=null;return}tplApply(t,TK.dir);if(TK.tpl)toast('Vorlage „'+t.n+'“ geladen')};
 $('#tkTplS').onclick=()=>{const n=(prompt('Name der Vorlage (gleicher Name = überschreiben):',TK.tpl||'')||'').trim();if(!n)return;const t=tplFromForm(n),i=TPL.findIndex(x=>x.n===n);if(i>=0)TPL[i]=t;else TPL.push(t);TK.tpl=n;tplSave();tplFill();toast('Vorlage „'+n+'“ gespeichert'+(t.sl?'':' (ohne Stop – trag einen Stop ein, damit Abstände mitgespeichert werden)'))};
 $('#tkTplD').onclick=()=>{const i=+$('#tkTpl').value;if($('#tkTpl').value===''||!TPL[i]){toast('Erst eine Vorlage auswählen');return}if(!confirm('Vorlage „'+TPL[i].n+'“ löschen?'))return;TPL.splice(i,1);TK.tpl=null;tplSave();tplFill()};
-$('#tkSend').onclick=()=>{if(BYm()){bxTicket();return}if(LIVE.mode!=='app'){toast('Live-Handel ist gesperrt – unter Menü → Börse & Live-Konto mit Face ID freischalten');return}const o=tkRead();const err=tkCheck(o);if(err){toast(err);return}const go=()=>{$('#mTrade').classList.remove('open');TKV=null;placeOrder(o);req()};if(FEAT.check&&!isRp())ckOpen(o,go);else go()};
+$('#tkSend').onclick=()=>{if(tkLoads()){toast('⏳ Kurs von '+(S.custom||S.sym)+' lädt noch – gleich nochmal tippen');return}if(BYm()){bxTicket();return}if(LIVE.mode!=='app'){toast('Live-Handel ist gesperrt – unter Menü → Börse & Live-Konto mit Face ID freischalten');return}const o=tkRead();const err=tkCheck(o);if(err){toast(err);return}const go=()=>{$('#mTrade').classList.remove('open');TKV=null;placeOrder(o);req()};if(FEAT.check&&!isRp())ckOpen(o,go);else go()};
 $('#bType').onclick=e=>{const b=e.target.closest('button');if(!b)return;BT.type=b.dataset.v;renderBots()};
 $('#pBots').addEventListener('input',e=>{if(BT.type!=='elliott')botUpd()});$('#eTestB').onclick=()=>{$('#eRes').innerHTML='<div class="mut">Rechne …</div>';setTimeout(()=>eTest(),30)};$('#eMultiB').onclick=()=>eMultiPick();$('#eTP').onchange=e=>{EB.tp=e.target.checked};$('#eHtf').onchange=e=>{EB.htf=e.target.checked};$('#eTst').onclick=e=>{const b=e.target.closest('[data-tst]');if(!b)return;EB.tst=b.dataset.tst;$('#eTst').querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b))};$('#eUD').onchange=e=>{EB.ud=e.target.checked};$('#bStart').onclick=botStart;$('#bSug').onclick=botSuggest;
 $('#hPin').onchange=e=>{HM.pin=e.target.checked;store('wdesk_hm',HM);req()};$('#hCan').onchange=e=>{HM.candles=e.target.checked;store('wdesk_hm',HM);req()};$('#hOver').onchange=e=>{HM.over=e.target.checked;store('wdesk_hm',HM);req()};$('#hLiqOn').onchange=e=>{VIS.liq=e.target.checked;saveVis();req()};$('#hLqMin').onchange=e=>{HM.lqMin=+e.target.value;store('wdesk_hm',HM);req()};
