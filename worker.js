@@ -12,7 +12,7 @@
 //   ANTHROPIC_API_KEY  (Secret)  für die Claude-Analyse in der App (console.anthropic.com)
 //   ALLOWED_ORIGIN     (Text)    https://w4cf2z7k76-ai.github.io
 
-const VERSION = '4.63';
+const VERSION = '4.64';
 const LTF = { '15m': '5m', '1h': '15m', '4h': '1h', '1D': '4h' }; // feiner Einstieg: kleinere Zeiteinheit
 const HOSTS = { demo: 'https://api-demo.bybit.com', live: 'https://api.bybit.com' };
 const RECV = '10000';
@@ -1539,7 +1539,7 @@ async function bxRun(env, opt = {}) { const x = await withLock(env, opt, () => b
 // mehrere Aufgaben gleichzeitig, höchstens n auf einmal
 async function bxPool(items, n, fn) { let i = 0; await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => { while (i < items.length) { const it = items[i++]; await fn(it); } })); }
 async function bxRunSlow(env, T0, TS, live) { // Zeitpunkt des letzten Eintrags im Speicher – jede Server-Instanz sieht ihn
-  const ms = Date.now() - T0; if (ms < 4000) return; const KV = env.WDESK, k = live ? 'L:bxrs' : 'bxrs';
+  const ms = Date.now() - T0; if (ms < 8000) return; const KV = env.WDESK, k = live ? 'L:bxrs' : 'bxrs';
   try { const o = (await KV.get(k, 'json')) || {}; if (Date.now() - (o.t || 0) < 20 * 60e3) return; await KV.put(k, JSON.stringify({ t: Date.now() })); } catch (_) { return; }
   const m = { ms, TS, live }, f = v => (v / 1e3).toFixed(1).replace('.', ',') + ' s';
   elogPush('server', `Bot-Lauf${m.live ? ' (LIVE)' : ''} langsam: ${f(m.ms)} – ` + Object.entries(m.TS).filter(([, v]) => v >= 200).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${f(v)}`).join(' · '));
