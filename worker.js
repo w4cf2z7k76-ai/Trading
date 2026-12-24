@@ -12,7 +12,7 @@
 //   ANTHROPIC_API_KEY  (Secret)  für die Claude-Analyse in der App (console.anthropic.com)
 //   ALLOWED_ORIGIN     (Text)    https://w4cf2z7k76-ai.github.io
 
-const VERSION = '4.64';
+const VERSION = '4.65';
 const LTF = { '15m': '5m', '1h': '15m', '4h': '1h', '1D': '4h' }; // feiner Einstieg: kleinere Zeiteinheit
 const HOSTS = { demo: 'https://api-demo.bybit.com', live: 'https://api.bybit.com' };
 const RECV = '10000';
@@ -159,8 +159,9 @@ async function pushAll(env, msg, skipAlive) {
   for (const s of subs) {
     const host = (() => { try { return new URL(s.endpoint).host; } catch (_) { return '?'; } })();
     if (skipAlive && alive[s.dev] && Date.now() - alive[s.dev] < 6 * 60e3) { keep.push(s); res.push({ name: s.name, host, skip: 'App offen' }); continue; } // App ist offen → meldet selbst
-    try { const r = await sendPush(env, s, msg); res.push({ name: s.name, host, status: r.status, txt: r.txt }); if (r.status === 404 || r.status === 410) { gone = true; continue; } if (r.status < 300) sent++; }
-    catch (e) { res.push({ name: s.name, host, err: String(e && e.message || e) }); }
+    try { const r = await sendPush(env, s, msg); res.push({ name: s.name, host, status: r.status, txt: r.txt }); if (r.status === 404 || r.status === 410) { gone = true; elogPush('server', `Push-Abo von ${s.name || 'Gerät'} ist abgelaufen (Antwort ${r.status}) – App einmal öffnen, dann richtet sie es neu ein`); continue; }
+      if (r.status < 300) sent++; else elogPush('server', `Push an ${s.name || 'Gerät'} abgelehnt (Antwort ${r.status}${r.txt ? ' · ' + r.txt.slice(0, 80) : ''})`); }
+    catch (e) { const em = String(e && e.message || e); res.push({ name: s.name, host, err: em }); elogPush('server', `Push an ${s.name || 'Gerät'} nicht gesendet: ${em.slice(0, 100)}`); }
     keep.push(s);
   }
   if (gone) await KV.put('subs', JSON.stringify(keep));
@@ -2421,6 +2422,8 @@ export default {
           await KV.put('subs', JSON.stringify(subs.slice(-6)));
           return json(h, { ok: true, n: subs.length });
         }
+        // App fragt beim Öffnen: kennt der Server genau dieses Abo noch?
+        if (url.pathname === '/push/check') { const subs = (await KV.get('subs', 'json')) || []; return json(h, { ok: true, known: subs.some(s => s.dev === String(b.dev || '') && s.endpoint === b.ep) }); }
         if (url.pathname === '/push/unsub') { const subs = ((await KV.get('subs', 'json')) || []).filter(s => s.dev !== b.dev); await KV.put('subs', JSON.stringify(subs)); return json(h, { ok: true }); }
         if (url.pathname === '/push/test') { if (!j) return json(h, { error: 'novapid', msg: 'VAPID_JWK fehlt in Cloudflare' }, 400); return json(h, await pushAll(env, { title: '📲 Wellen-Desk', body: 'Push vom Server funktioniert ✅', tag: 'test' }, false)); }
         if (url.pathname === '/push/alive') { const a = (await KV.get('alive', 'json')) || {}, dk = String(b.dev || ''), nw = b.on === false ? 0 : Date.now(); if (nw ? (a[dk] && nw - a[dk] < 150e3) : !a[dk]) return json(h, { ok: true, same: true }); a[dk] = nw; await KV.put('alive', JSON.stringify(a)); return json(h, { ok: true }); }
