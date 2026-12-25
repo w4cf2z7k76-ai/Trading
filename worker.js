@@ -12,7 +12,7 @@
 //   ANTHROPIC_API_KEY  (Secret)  für die Claude-Analyse in der App (console.anthropic.com)
 //   ALLOWED_ORIGIN     (Text)    https://w4cf2z7k76-ai.github.io
 
-const VERSION = '4.65';
+const VERSION = '4.66';
 const LTF = { '15m': '5m', '1h': '15m', '4h': '1h', '1D': '4h' }; // feiner Einstieg: kleinere Zeiteinheit
 const HOSTS = { demo: 'https://api-demo.bybit.com', live: 'https://api.bybit.com' };
 const RECV = '10000';
@@ -1906,7 +1906,9 @@ async function tfRun(env, bx, cfg, tfc, equity, now, ev, log, bpos, dlb, calp, o
     await Promise.all(TF_SYMS.slice(i, i + 8).map(async y => { try { const b = opt.bars ? opt.bars(y) : await tfBars(y, now); const c = b && tfCalc(b); if (c && c.t === cand) D[y] = c; else bad.push(y); } catch (e) { bad.push(y); } }));
   }
   // Aussetzer (Bybit bremst kurz) einzeln noch einmal versuchen – sonst würde ein Ausbruch verpasst
-  if (bad.length && bad.length <= 12) { const again = bad.splice(0); for (const y of again) { await new Promise(r => setTimeout(r, opt.bars ? 0 : 700)); try { const b = opt.bars ? opt.bars(y) : await tfBars(y, now); const c = b && tfCalc(b); if (c && c.t === cand) D[y] = c; else bad.push(y); } catch (e) { bad.push(y); } } }
+  // Höchstens 4 gleichzeitig, nur ein zweiter Versuch; was dann fehlt, holt a2) ab der nächsten Minute nach
+  if (bad.length && bad.length <= 12) { const again = bad.splice(0); await new Promise(r => setTimeout(r, opt.bars ? 0 : 1000));
+    await bxPool(again, 4, async y => { try { const b = opt.bars ? opt.bars(y) : await tfBars(y, now); const c = b && tfCalc(b); if (c && c.t === cand) D[y] = c; else bad.push(y); } catch (e) { bad.push(y); } }); }
   if (Object.keys(D).length < TF_SYMS.length / 2) { setL(`⚠️ Kerzen ${tfDt(cand + TF_H)}: nur ${Object.keys(D).length} von ${TF_SYMS.length} Münzen geladen – nächste Minute neu`); if (now - (cand + TF_H) > 3 * 36e5) s.done = cand; return; }
   s.done = cand; if (bad.length) s.lag = { cand, syms: bad.sort() }; else { s.lag = null; s.bad = undefined; }
   const sig = await tfProc(D, '');
