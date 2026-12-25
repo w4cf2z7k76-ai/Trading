@@ -242,6 +242,10 @@ html[data-theme=bybit] .chips button[data-st].on,html[data-theme=bybit] button[d
 html[data-theme=bybit] .modal .row>button.on{background:var(--acc);color:#1a1200;font-weight:600;border-color:transparent}
 @media (max-width:350px){#symBtn .cd{display:none}}
 html[data-theme=bybit] button:disabled{opacity:.45}
+/* Fenster mit eigener Scroll-Liste: nur die Liste scrollt, die Zeilen und Tasten darunter bleiben immer ganz sichtbar */
+.modal .box:has(>[style*="vh;overflow"]){display:flex;flex-direction:column}
+.modal .box:has(>[style*="vh;overflow"])>*{flex:none}
+.modal .box>[style*="vh;overflow"]{flex:0 1 auto!important;max-height:none!important;min-height:80px}
 .mkr .bl:not(.on){filter:grayscale(1);opacity:.3}
 #calBar{display:flex;align-items:center;gap:7px;padding:4px 10px;font-size:12px;line-height:1.3;background:var(--panel,#101215);border-bottom:1px solid var(--line);color:var(--txt);cursor:pointer;min-height:26px}#calBar .d{flex:none;width:8px;height:8px;border-radius:4px}#calBar .t{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#calBar .t b{font-weight:600}#calBar .n{flex:none;color:var(--mut);font-size:11px}#calBar .x{flex:none;background:none;border:none;color:var(--mut);font-size:14px;padding:0 2px;min-height:0}
 #tkL #rRisk{margin:2px 0 6px}#tkL #rRisk .chips{display:flex;gap:3px;flex-wrap:nowrap}#tkL #rRisk .chips button{flex:1;min-width:0;padding:4px 1px;font-size:11px;line-height:1.15;border-radius:6px}#tkL #rRisk .chips button small{font-size:9.5px;color:var(--mut)}#tkL #rRisk .chips button.on small{color:inherit}#tkL #rRisk.off .chips button.on{background:none;border-color:var(--line);color:var(--txt)}#tkL #tkKelly button{width:100%;margin:3px 0 0!important;padding:4px;font-size:11px}#tkL #tkKelly small{font-size:10px}
