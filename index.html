@@ -242,6 +242,11 @@ html[data-theme=bybit] .chips button[data-st].on,html[data-theme=bybit] button[d
 html[data-theme=bybit] .modal .row>button.on{background:var(--acc);color:#1a1200;font-weight:600;border-color:transparent}
 @media (max-width:350px){#symBtn .cd{display:none}}
 html[data-theme=bybit] button:disabled{opacity:.45}
+#zapBtn{position:absolute;left:90px;top:44px;z-index:3;width:36px;min-width:36px;height:32px;padding:0;border-radius:11px;border:none;background:rgba(27,33,45,.88);color:var(--acc);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px)}
+#zapBtn svg{width:17px;height:17px}
+#zapBtn.has-n::after,html[data-theme=bybit] #bMenu.has-n::after{content:attr(data-n);position:absolute;top:-5px;right:-5px;min-width:15px;height:15px;padding:0 3px;box-sizing:border-box;border-radius:8px;font:700 9px/15px system-ui,sans-serif;text-align:center;box-shadow:0 0 0 2px var(--bg);pointer-events:none}
+#zapBtn.has-n::after{background:var(--up);color:#06150e}
+html[data-theme=bybit] #bMenu.has-e::before{left:-3px;bottom:-3px;width:8px;height:8px}
 /* Fenster mit eigener Scroll-Liste: nur die Liste scrollt, die Zeilen und Tasten darunter bleiben immer ganz sichtbar */
 .modal .box:has(>[style*="vh;overflow"]){display:flex;flex-direction:column}
 .modal .box:has(>[style*="vh;overflow"])>*{flex:none}
@@ -293,6 +298,7 @@ html.compact h4{margin:4px 0}
   <div id="wrap">
     <button id="indBtn" aria-label="Indikatoren" data-ic="sliders-horizontal"></button>
     <button id="aiBtn" aria-label="Claude-Analyse" data-ic="sparkles"></button>
+    <button id="zapBtn" aria-label="Automatische Analyse" data-ic="zap"></button>
     <div id="trBar" style="display:none"></div>
     <canvas id="cv"></canvas>
     <div id="hint"><span id="hintT"></span><button id="hUndo">↶</button><button id="hCancel">✕</button></div>
@@ -395,7 +401,7 @@ html.compact h4{margin:4px 0}
   <label class="row"><input type="checkbox" id="oZZ" checked> ZigZag anzeigen</label>
   <label class="row"><input type="checkbox" id="oEW" checked> Elliott-Wellen suchen (1–5, ABC, Dreieck)</label>
   <label class="row"><input type="checkbox" id="oSK" checked> SK-Setup (0-A-B) suchen</label>
-  <div class="row" style="flex-wrap:wrap"><button id="aRun" class="on">Analyse starten</button><button id="aNB">📊 Noten testen</button><button id="aClear">Auto entfernen</button><button data-close>Schließen</button></div>
+  <div class="row" style="flex-wrap:wrap"><button id="aRun" class="on">Analyse starten</button><button id="aLA" style="display:none"></button><button id="aNB">📊 Noten testen</button><button id="aClear">Auto entfernen</button><button data-close>Schließen</button></div>
 </div></div>
 
 <div class="modal" id="mBT"><div class="box" style="width:min(96%,540px)">
@@ -1068,7 +1074,7 @@ function indLegend(y0,ci){const v=indCalc(),it=[],f=x=>isFinite(x)?fmt(x):'–';
  if(IND.pc.on&&pcIsBTC()&&PC.diff){const t=S.bars[ci]?S.bars[ci].t:Date.now(),e=pcElec(t);if(isFinite(e))it.push([`⛏ ${fmtK(e)}–${fmtK(e*IND.pc.tot)}`,'#ffb74d'])}
  if(IND.vol.on)it.push([`Vol ${S.bars[ci]&&S.bars[ci].v?fmtK(S.bars[ci].v):'–'}`,TH.mut]);if(IND.vp.on)it.push(['Vol-Profil',TH.mut]);
  if(!it.length)return;ctx.font='10px system-ui,sans-serif';ctx.textBaseline='top';ctx.textAlign='left';let x=8;it.forEach(([t,c])=>{const w=ctx.measureText(t).width;if(x+w>PW-8)return;ctx.fillStyle=TH.lbl;ctx.fillRect(x-3,y0,w+6,14);ctx.fillStyle=c;ctx.fillText(t,x,y0+2);x+=w+10});return true}
-let FBT=-1;const fbTop=y=>{if(y===FBT)return;FBT=y;['#indBtn','#aiBtn'].forEach(q=>{const b=$(q);if(b)b.style.top=y+'px'})};
+let FBT=-1;const fbTop=y=>{if(y===FBT)return;FBT=y;['#indBtn','#aiBtn','#zapBtn'].forEach(q=>{const b=$(q);if(b)b.style.top=y+'px'})};
 const fmtK=n=>n>=1e9?ff((n/1e9).toFixed(2))+' Mrd':n>=1e6?ff((n/1e6).toFixed(2))+' Mio':n>=1e3?ff((n/1e3).toFixed(1))+'k':ff(n.toFixed(2));
 // --- Unter-Fenster (RSI, MACD, Stoch RSI, ATR) ---
 // Fläche zwischen Linie und Grenze füllen (RSI: grün über „überkauft“, rot unter „überverkauft“)
@@ -2203,6 +2209,9 @@ async function laKick(reason){if(laBusy||!LA.length||SY.ro||((document.hidden||S
 setInterval(()=>laKick('tick'),60000);setTimeout(()=>laKick('open'),4000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)setTimeout(()=>laKick('open'),2500)});
 function laAgo(t){const m=Math.round((Date.now()-t)/6e4);return m<1?'gerade':m<60?'vor '+m+' Min.':'vor '+Math.round(m/60)+' Std.'}
+/* ⚡ im Chart: Zahl = laufende Live-Analysen */
+function laBadge(){const n=LA.length,z=$('#zapBtn'),a=$('#aLA');if(z&&z.dataset.n!==String(n)){z.dataset.n=String(n);z.classList.toggle('has-n',n>0)}
+ const t='Live-Analysen ansehen ('+n+')';if(a&&a.textContent!==t){a.textContent=t;a.style.display=n?'':'none'}}
 function laOpen(){const el=$('#laOut');
  el.innerHTML=LA.length?LA.map(e=>{const c=e.cur||{};return `<div class="pos" data-la="${e.id}"><b>${e.sym}</b> ${e.tf}${e.src==='demo'?' <small class="mut">Demo – nur bei offenem Chart</small>':''}<br>
   <span style="font-size:13px">${c.none?'<span class="mut">keine gültige Zählung</span>':`${c.dead?'<s>':''}${c.st}${c.dead?'</s> <span class="bad">ungültig</span>':''} · <b>${c.q} %</b>`}${e.skc?` · SK ${e.skc.q} %`:''}</span><br>
@@ -5330,7 +5339,7 @@ $('#file').onchange=e=>{const f=e.target.files[0];if(!f)return;const rd=new File
   const name=f.name.replace(/\.(csv|txt)$/i,'');S.custom=name;S.csvMem={name,bars};store('wdesk_csvdata',{name,bars});S.bars=bars;buildSym();$('#sym').value='__csv';loadData();toast(bars.length+' Kerzen geladen: '+name)}
  catch(err){toast('Import fehlgeschlagen: '+err)}e.target.value=''};rd.readAsText(f)};
 $('#bHelp').onclick=()=>$('#mHelp').classList.add('open');$('#bDesign').onclick=()=>{renderDesign();$('#mDesign').classList.add('open')};
-$('#bOV').onclick=ovOpen;$('#bAI').onclick=aiOpen;$('#aiBtn').onclick=aiOpen;
+$('#bOV').onclick=ovOpen;$('#bAI').onclick=aiOpen;$('#aiBtn').onclick=aiOpen;$('#zapBtn').onclick=()=>$('#bAuto').click();$('#aLA').onclick=()=>{$('#mAuto').classList.remove('open');laOpen()};laBadge();setInterval(laBadge,3000);
 $('#bAuto').onclick=()=>{const c=$('#devChips');const inf=()=>{$('#devInfo').textContent=S.devAuto?'Auto = '+ewaLevels(S.bars).map(v=>ff((v*100).toFixed(1))).join(' / ')+' %':'nur '+ff(S.dev*100)+' %'};
  c.innerHTML=`<button data-dev="auto" class="${S.devAuto?'on':''}">✨ Auto</button>`+DEVS.map(v=>`<button data-dev="${v}" class="${!S.devAuto&&v===S.dev?'on':''}">${ff(v*100)} %</button>`).join('');inf();
  c.querySelectorAll('[data-dev]').forEach(b=>b.onclick=()=>{if(b.dataset.dev==='auto')S.devAuto=true;else{S.devAuto=false;S.dev=+b.dataset.dev}store('wdesk_devauto',S.devAuto);c.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));inf()});
