@@ -2163,7 +2163,7 @@ function udDir(B,tf){if(!B||B.length<80)return{d:0,why:'zu wenig Daten'};B=B.sli
  const c=res.R&&res.R.best?laInfo(res.R.best,B):null,k=res.k?laInfo(res.k,B,'sk'):null;
  const d1=c&&!c.dead&&c.q>=35&&c.tgt!=null?(c.tgtUp?1:-1):0,d2=k&&!k.dead&&k.q>=50&&k.tgt!=null?(k.tgtUp?1:-1):0,d=d1&&d2?(d1===d2?d1:0):(d1||d2);
  const w=v=>v>0?'steigt':'fällt';return{d,why:[d1?`Welle (${c.st}) ${w(d1)}`:'',d2?`SK ${w(d2)}`:''].filter(Boolean).join(' · ')||'keine klare Zählung',t:B[B.length-1].t}}
-function laInfo(c,B,kind){return laConf(laInfo0(c,B,kind),c,B)}
+function laInfo(c,B,kind){const o=laInfo0(c,B,kind);o.dir=laDir(o);return laConf(o,c,B)}
 function laInfo0(c,B,kind){const P=c.pts.map(q=>q.p),T=c.pts.map(q=>B[q.i]?B[q.i].t:null),n=P.length,o={type:kind==='sk'?'sk':c.type,st:kind==='sk'?'SK-Setup':c.status,q:c.score,t0:T[0],n,inv:null,invUp:false,tgt:null,tgtUp:false,tl:''};
  if(kind==='sk'){const d=Math.sign(P[1]-P[0]);o.inv=P[0];o.invUp=d<0;o.tgt=P[2]+(P[1]-P[0]);o.tgtUp=d>0;o.tl='SK-Ziel';return o}
  const d=Math.sign(P[1]-P[0])||1,w1=Math.abs(P[1]-P[0]);
@@ -2175,8 +2175,8 @@ function laInfo0(c,B,kind){const P=c.pts.map(q=>q.p),T=c.pts.map(q=>B[q.i]?B[q.i
 function laNew(R,k,B){return{cur:R&&R.best?laInfo(R.best,B):{none:true},skc:k?laInfo(k,B,'sk'):null}}
 function laUpsert(R,k){if(S.tf==='1W'||S.tf==='1M'){toast('Live-Analyse gibt es für 15m bis 1D – Wochen-/Monatskerzen sind dafür zu träge');return false}const key=laCurKey();if(!key)return false;let e=LA.find(x=>laKeyOf(x)===key);
  if(!e){if(LA.length>=20){toast('Maximal 20 Live-Analysen – unter ☰ › Live-Analysen eine beenden');return false}e={id:Date.now().toString(36),src:S.src,sym:S.sym,tf:S.tf,created:Date.now(),hist:[]};LA.push(e)}
- const B=S.bars,L=B.length-1;Object.assign(e,{ew:!!S.optEW,sk:!!S.optSK,devAuto:S.devAuto,dev:S.dev,lastT:B[L-1].t,chkT:B[L].t,bH:B[L].h,bL:B[L].l,ts:Date.now()},laNew(R,k,B));
- e.hist.unshift({t:Date.now(),m:'Gestartet: '+(e.cur.none?'keine Zählung':e.cur.st+' · '+e.cur.q+' %')});if(e.hist.length>30)e.hist.length=30;laSave();return true}
+ const B=S.bars,L=B.length-1;Object.assign(e,{ew:!!S.optEW,sk:!!S.optSK,devAuto:S.devAuto,dev:S.dev,lastT:B[L-1].t,chkT:B[L].t,bH:B[L].h,bL:B[L].l,ts:Date.now()},laNew(R,k,B));laInit(e);
+ e.hist.unshift({t:Date.now(),m:'Gestartet: '+(e.cur.none?'keine Zählung':laTxt(e.cur)+' · '+e.cur.q+' %')});if(e.hist.length>30)e.hist.length=30;laSave();return true}
 function laRemove(e){const i=LA.indexOf(e);if(i>=0)LA.splice(i,1);delete LAB[e.id];try{const T=laTombs();T[e.id]=Date.now();localStorage.setItem('wdx_ladel',JSON.stringify(T))}catch(_){}laSave();syNudge()}
 async function laBars(e){if(laIsOpen(e))return S.bars;if(e.src!=='binance'||!BIN[e.sym])return null;let c=LAB[e.id];
  if(!c||Date.now()-c.full>6*36e5){try{c=LAB[e.id]={bars:await fetchBinance(e.sym,e.tf),full:Date.now()}}catch(_){return c?c.bars:null}return c.bars}
@@ -2187,21 +2187,37 @@ function laApply(e,B,draws){draws.forEach(d=>d.pts.forEach(q=>{q.t=B[q.i]?B[q.i]
  const merge=arr=>{const hid=new Set(arr.filter(d=>d.auto&&d.hidden).map(d=>d.type+(d.alt?'*':'')));draws.forEach(d=>{if(hid.has(d.type+(d.alt?'*':'')))d.hidden=true});return arr.filter(d=>!d.auto).concat(draws)};
  if(laIsOpen(e)){S.drawings=merge(S.drawings);save();req();if($('#sheet')&&$('#sheet').classList.contains('open'))renderSheet()}
  else{const k='wdesk_'+(e.src==='binance'?'live_':'')+e.sym+'_'+e.tf;store(k,merge(store(k)||[]))}}
+/* Meldungen der Live-Analyse: laDir = Richtung (1 auf, -1 ab, 0 offen), laTxt = Text mit Richtung, laKey = „was gilt gerade“.
+   e.ann = zuletzt gemeldeter Stand, e.pend = Wechsel, der noch eine zweite Kerze halten muss, e.skA = gemeldete SK-Setups */
+function laDir(c){return!c||c.none?0:c.dir!=null?c.dir:c.tgt!=null?(c.tgtUp?1:-1):c.inv!=null?(c.invUp?-1:1):0}
+function laTxt(c){const u=laDir(c),st=c&&c.st||'';if(!u)return st;const w=u>0?'Long':'Short';if(/Welle [35] (erwartet|läuft)/.test(st))return st.replace(/Welle ([35]) (erwartet|läuft)/,`Welle $1 ${w} $2`);return c.type==='sk'?st+' '+w:st.trim()+(u>0?' (aufwärts)':' (abwärts)')}
+function laKey(c){return!c||c.none||c.q<35?'none':c.st+'|'+laDir(c)}
+function laNear(a,b){return!!a&&!!b&&a.tgt!=null&&b.tgt!=null&&laDir(a)===laDir(b)&&Math.abs(a.tgt/b.tgt-1)<.003}
+function laInit(e){e.ann=e.cur&&e.cur.dead?{k:'x',s:''}:{k:laKey(e.cur),s:laTxt(e.cur)};e.pend=null;e.skA=e.skc&&e.skc.q>=50?[{tgt:e.skc.tgt,dir:laDir(e.skc),t:e.lastT||0}]:[]}
 function laProc(e,B,msgs){const L=B.length-1;if(L<60)return;const nm=`${e.sym.replace(/\/USDT?$/,'')} ${e.tf}`,add=(title,body)=>{msgs.push({e,title:`🔴 ${nm}: ${title}`,body,short:`${nm} – ${title}`});e.hist.unshift({t:Date.now(),m:title+(body?' · '+body:'')});if(e.hist.length>30)e.hist.length=30};
  let hi=-Infinity,lo=Infinity;for(let i=L;i>=0&&(i===L||B[i].t>=(e.chkT||B[L].t));i--){const b=B[i];if(b.t===e.chkT&&e.bH!=null){if(b.h>e.bH)hi=Math.max(hi,b.h);if(b.l<e.bL)lo=Math.min(lo,b.l)}else{hi=Math.max(hi,b.h);lo=Math.min(lo,b.l)}}e.chkT=B[L].t;e.bH=B[L].h;e.bL=B[L].l;
  const closedT=B[L-1].t;let rerun=e.lastT!==closedT;
- const chk=(c,lab)=>{if(!c||c.none)return;if(!c.dead&&c.inv!=null&&(c.invUp?hi>c.inv:lo<c.inv)){c.dead=true;rerun=true;add(`${lab} ungültig`,`${c.st} – Marke ${fmt(c.inv)} gebrochen`)}
-  if(!c.hit&&!c.dead&&c.tgt!=null&&(c.tgtUp?hi>=c.tgt:lo<=c.tgt)){c.hit=true;add(`${c.tl} erreicht`,`${fmt(c.tgt)} · ${c.st}`)}};
- chk(e.cur,'Zählung');chk(e.skc,'SK-Setup');e.ts=Date.now();if(!rerun)return;
+ const chk=(c,lab)=>{if(!c||c.none)return;if(!c.dead&&c.inv!=null&&(c.invUp?hi>c.inv:lo<c.inv)){c.dead=true;rerun=true;add(`${lab} ungültig`,`${laTxt(c)} – Marke ${fmt(c.inv)} gebrochen`)}
+  if(!c.hit&&!c.dead&&c.tgt!=null&&(c.tgtUp?hi>=c.tgt:lo<=c.tgt)){c.hit=true;add(`${c.tl} erreicht`,`${fmt(c.tgt)} · ${laTxt(c)}`)}};
+ if(!e.ann&&e.cur)laInit(e);
+ chk(e.cur,'Zählung');chk(e.skc,'SK-Setup');if(e.cur&&e.cur.dead){e.ann={k:'x',s:''};e.pend=null}e.ts=Date.now();if(!rerun)return;
  const res=laCtx(e,B,()=>autoCompute(B,{ew:e.ew,sk:e.sk})),nw=laNew(res.R,res.k,B);e.lastT=closedT;
- if(e.ew){const o=e.cur,n=nw.cur;
-  const weak=!n.none&&n.q<35;
-  if(n.none||weak){if(o&&!o.none&&(o.dead||o.q>=35))add('keine starke Zählung mehr','Analyse läuft weiter')}
-  else if(!o||o.none||o.q<35)add('neue Zählung',`${n.st} · ${n.q} %`);
-  else if(o.type===n.type&&o.t0===n.t0){if(o.st!==n.st)add(n.st,`${n.q} %${n.tgt!=null?' · '+n.tl+' '+fmt(n.tgt):''}`);if(o.hit)n.hit=true}
-  else add(o.dead?'neue Zählung':'Zählung gewechselt',`${n.st} · ${n.q} %${o.dead?'':' (vorher: '+o.st+')'}`);
+ if(e.ew){const o=e.cur,n=nw.cur,K=laKey(n),A=e.ann,same=!!o&&!o.none&&!n.none&&o.type===n.type&&o.t0===n.t0,say=()=>{e.ann={k:K,s:laTxt(n)};e.pend=null};
+  if(same?o.hit:o&&o.hit&&laKey(o)===K&&laNear(o,n))n.hit=true;
+  if(!A){if(K!=='none')add('neue Zählung',`${laTxt(n)} · ${n.q} %`);say()}
+  else if(K===A.k)e.pend=null; // gleiche Welle, gleiche Richtung → still
+  else if(K==='none'&&A.k==='x')say(); // „ungültig“ wurde schon gemeldet
+  else if(same&&K!=='none'&&laKey(o)===A.k){add(laTxt(n),`${n.q} %${n.tgt!=null?' · '+n.tl+' '+fmt(n.tgt):''}`);say()} // dieselbe Zählung läuft weiter
+  else if(!e.pend||e.pend.k!==K)e.pend={k:K,t:closedT}; // Wechsel muss eine zweite Kerze halten
+  else if(closedT>e.pend.t){if(K==='none')add('keine starke Zählung mehr','Analyse läuft weiter');
+   else if(A.k==='x'||A.k==='none')add('neue Zählung',`${laTxt(n)} · ${n.q} %`);
+   else add('Zählung gewechselt',`${laTxt(n)} · ${n.q} % (vorher: ${A.s})`);say()}
   e.cur=n}
- if(e.sk){const o=e.skc,n=nw.skc;if(n&&n.q>=50&&(!o||o.t0!==n.t0))add('neues SK-Setup',`${n.q} % · Ziel ${fmt(n.tgt)}`);if(n&&o&&o.t0===n.t0&&o.hit)n.hit=true;e.skc=n}
+ if(e.sk){const o=e.skc,n=nw.skc;if(n&&o&&o.hit&&(o.t0===n.t0||laNear(o,n)))n.hit=true;
+  if(n&&n.q>=50){const ms=B[L].t-B[L-1].t,SA=(e.skA||[]).filter(x=>closedT-x.t<=24*ms),old=SA.find(x=>laNear(x,n));
+   if(old)old.t=closedT;else{if(!o||o.t0!==n.t0)add('neues SK-Setup '+(laDir(n)>0?'Long':'Short'),`${n.q} % · Ziel ${fmt(n.tgt)}`);SA.push({tgt:n.tgt,dir:laDir(n),t:closedT})}
+   e.skA=SA.slice(-12)}
+  e.skc=n}
  laApply(e,B,res.draws)}
 async function laKick(reason){if(laBusy||!LA.length||SY.ro||((document.hidden||SV.wait)&&svAct()))return;laBusy=true;const msgs=[];
  try{for(const e of LA.slice()){try{const B=await laBars(e);if(B&&B.length>60)laProc(e,B,msgs)}catch(_){}}}finally{laBusy=false}laSave();
@@ -2216,7 +2232,7 @@ function laBadge(){const n=LA.length,z=$('#zapBtn'),a=$('#aLA');if(z&&z.dataset.
  const t='Live-Analysen ansehen ('+n+')';if(a&&a.textContent!==t){a.textContent=t;a.style.display=n?'':'none'}}
 function laOpen(){const el=$('#laOut');
  el.innerHTML=LA.length?LA.map(e=>{const c=e.cur||{};return `<div class="pos" data-la="${e.id}"><b>${e.sym}</b> ${e.tf}${e.src==='demo'?' <small class="mut">Demo – nur bei offenem Chart</small>':''}<br>
-  <span style="font-size:13px">${c.none?'<span class="mut">keine gültige Zählung</span>':`${c.dead?'<s>':''}${c.st}${c.dead?'</s> <span class="bad">ungültig</span>':''} · <b>${c.q} %</b>`}${e.skc?` · SK ${e.skc.q} %`:''}</span><br>
+  <span style="font-size:13px">${c.none?'<span class="mut">keine gültige Zählung</span>':`${c.dead?'<s>':''}${laTxt(c)}${c.dead?'</s> <span class="bad">ungültig</span>':''} · <b>${c.q} %</b>`}${e.skc?` · SK ${e.skc.q} %`:''}</span><br>
   <span class="mut" style="font-size:11px">${c.inv!=null&&!c.dead?'Ungültig bei '+fmt(c.inv)+' · ':''}${c.tgt!=null&&!c.hit?c.tl+' '+fmt(c.tgt)+' · ':''}geprüft ${laAgo(e.ts||e.created)}</span>
   ${e.hist&&e.hist.length?`<details style="font-size:12px;margin-top:2px"><summary class="mut">Verlauf (${e.hist.length})</summary>${e.hist.slice(0,10).map(h=>`<div>${new Date(h.t).toLocaleString('de-DE',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})} · ${h.m}</div>`).join('')}</details>`:''}
   <div class="row"><button data-lao="${e.id}" class="on">Chart öffnen</button><button data-lax="${e.id}" class="danger">Beenden</button></div></div>`}).join('')
@@ -3330,8 +3346,8 @@ function puItems(){const it=[...maItems()],add=(id,y,cond,p,title,body,tf)=>{con
  AC.ord.filter(o=>!o.replay&&o.type!=='trail').forEach(o=>{const s=symOf(o.key);if(!s||!fin(o.price))return;const up=o.type==='stop'?o.dir>0:o.dir<0;
   add(`or:${o.id}:${o.price}`,s.y,up?'above':'below',o.price,`📥 ${o.label}: ${TYPN[o.type]} ${o.dir>0?'Long':'Short'} @ ${fmt(o.price)} ausgelöst`,'wird beim Öffnen der App ausgeführt')});
  LA.filter(e=>e.src==='binance'&&!svAct()).forEach(e=>{[['cur','Zählung'],['skc','SK-Setup']].forEach(([f,lab])=>{const c=e[f];if(!c||c.none)return;const nm=`🔴 ${e.sym.replace(/\/USDT?$/,'')} ${e.tf}`;
-  if(!c.dead&&c.inv!=null)add(`la:${e.id}:${f}:inv:${c.inv}`,e.sym,c.invUp?'above':'below',c.inv,`${nm}: ${lab} ungültig`,`${c.st} – Marke ${fmt(c.inv)} gebrochen`,e.tf);
-  if(!c.hit&&!c.dead&&c.tgt!=null)add(`la:${e.id}:${f}:tgt:${c.tgt}`,e.sym,c.tgtUp?'above':'below',c.tgt,`${nm}: ${c.tl} erreicht`,c.st,e.tf)})});
+  if(!c.dead&&c.inv!=null)add(`la:${e.id}:${f}:inv:${c.inv}`,e.sym,c.invUp?'above':'below',c.inv,`${nm}: ${lab} ungültig`,`${laTxt(c)} – Marke ${fmt(c.inv)} gebrochen`,e.tf);
+  if(!c.hit&&!c.dead&&c.tgt!=null)add(`la:${e.id}:${f}:tgt:${c.tgt}`,e.sym,c.tgtUp?'above':'below',c.tgt,`${nm}: ${c.tl} erreicht`,laTxt(c),e.tf)})});
  return it}
 let puT=null;function puSched(){clearTimeout(puT);puT=setTimeout(puSync,4000)}
 async function puSync(){if(!PU.on||!lvTokOK()||SY.ro)return;const items=puItems(),h=syHash(JSON.stringify(items));if(h===PU.wh&&Date.now()-PU.wt<6*36e5)return;

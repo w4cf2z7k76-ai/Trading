@@ -12,7 +12,7 @@
 //   ANTHROPIC_API_KEY  (Secret)  für die Claude-Analyse in der App (console.anthropic.com)
 //   ALLOWED_ORIGIN     (Text)    https://w4cf2z7k76-ai.github.io
 
-const VERSION = '4.66';
+const VERSION = '4.67';
 const LTF = { '15m': '5m', '1h': '15m', '4h': '1h', '1D': '4h' }; // feiner Einstieg: kleinere Zeiteinheit
 const HOSTS = { demo: 'https://api-demo.bybit.com', live: 'https://api.bybit.com' };
 const RECV = '10000';
@@ -740,7 +740,7 @@ function htfTrend(B,f){const a=[];for(let i=B.length-1;i>=0;i-=f)a.unshift(B[i].
  const c=res.R&&res.R.best?laInfo(res.R.best,B):null,k=res.k?laInfo(res.k,B,'sk'):null;
  const d1=c&&!c.dead&&c.q>=35&&c.tgt!=null?(c.tgtUp?1:-1):0,d2=k&&!k.dead&&k.q>=50&&k.tgt!=null?(k.tgtUp?1:-1):0,d=d1&&d2?(d1===d2?d1:0):(d1||d2);
  const w=v=>v>0?'steigt':'fällt';return{d,why:[d1?`Welle (${c.st}) ${w(d1)}`:'',d2?`SK ${w(d2)}`:''].filter(Boolean).join(' · ')||'keine klare Zählung',t:B[B.length-1].t}}
-  function laInfo(c,B,kind){return laConf(laInfo0(c,B,kind),c,B)}
+  function laInfo(c,B,kind){const o=laInfo0(c,B,kind);o.dir=laDir(o);return laConf(o,c,B)}
   function laInfo0(c,B,kind){const P=c.pts.map(q=>q.p),T=c.pts.map(q=>B[q.i]?B[q.i].t:null),n=P.length,o={type:kind==='sk'?'sk':c.type,st:kind==='sk'?'SK-Setup':c.status,q:c.score,t0:T[0],n,inv:null,invUp:false,tgt:null,tgtUp:false,tl:''};
  if(kind==='sk'){const d=Math.sign(P[1]-P[0]);o.inv=P[0];o.invUp=d<0;o.tgt=P[2]+(P[1]-P[0]);o.tgtUp=d>0;o.tl='SK-Ziel';return o}
  const d=Math.sign(P[1]-P[0])||1,w1=Math.abs(P[1]-P[0]);
@@ -754,21 +754,37 @@ function htfTrend(B,f){const a=[];for(let i=B.length-1;i>=0;i-=f)a.unshift(B[i].
  const merge=arr=>{const hid=new Set(arr.filter(d=>d.auto&&d.hidden).map(d=>d.type+(d.alt?'*':'')));draws.forEach(d=>{if(hid.has(d.type+(d.alt?'*':'')))d.hidden=true});return arr.filter(d=>!d.auto).concat(draws)};
  if(laIsOpen(e)){S.drawings=merge(S.drawings);save();req();if($('#sheet')&&$('#sheet').classList.contains('open'))renderSheet()}
  else{const k='wdesk_'+(e.src==='binance'?'live_':'')+e.sym+'_'+e.tf;store(k,merge(store(k)||[]))}}
+  /* Meldungen der Live-Analyse: laDir = Richtung (1 auf, -1 ab, 0 offen), laTxt = Text mit Richtung, laKey = „was gilt gerade“.
+     e.ann = zuletzt gemeldeter Stand, e.pend = Wechsel, der noch eine zweite Kerze halten muss, e.skA = gemeldete SK-Setups */
+  function laDir(c){return!c||c.none?0:c.dir!=null?c.dir:c.tgt!=null?(c.tgtUp?1:-1):c.inv!=null?(c.invUp?-1:1):0}
+  function laTxt(c){const u=laDir(c),st=c&&c.st||'';if(!u)return st;const w=u>0?'Long':'Short';if(/Welle [35] (erwartet|läuft)/.test(st))return st.replace(/Welle ([35]) (erwartet|läuft)/,`Welle $1 ${w} $2`);return c.type==='sk'?st+' '+w:st.trim()+(u>0?' (aufwärts)':' (abwärts)')}
+  function laKey(c){return!c||c.none||c.q<35?'none':c.st+'|'+laDir(c)}
+  function laNear(a,b){return!!a&&!!b&&a.tgt!=null&&b.tgt!=null&&laDir(a)===laDir(b)&&Math.abs(a.tgt/b.tgt-1)<.003}
+  function laInit(e){e.ann=e.cur&&e.cur.dead?{k:'x',s:''}:{k:laKey(e.cur),s:laTxt(e.cur)};e.pend=null;e.skA=e.skc&&e.skc.q>=50?[{tgt:e.skc.tgt,dir:laDir(e.skc),t:e.lastT||0}]:[]}
   function laProc(e,B,msgs){const L=B.length-1;if(L<60)return;const nm=`${e.sym.replace(/\/USDT?$/,'')} ${e.tf}`,add=(title,body)=>{msgs.push({e,title:`🔴 ${nm}: ${title}`,body,short:`${nm} – ${title}`});e.hist.unshift({t:Date.now(),m:title+(body?' · '+body:'')});if(e.hist.length>30)e.hist.length=30};
  let hi=-Infinity,lo=Infinity;for(let i=L;i>=0&&(i===L||B[i].t>=(e.chkT||B[L].t));i--){const b=B[i];if(b.t===e.chkT&&e.bH!=null){if(b.h>e.bH)hi=Math.max(hi,b.h);if(b.l<e.bL)lo=Math.min(lo,b.l)}else{hi=Math.max(hi,b.h);lo=Math.min(lo,b.l)}}e.chkT=B[L].t;e.bH=B[L].h;e.bL=B[L].l;
  const closedT=B[L-1].t;let rerun=e.lastT!==closedT;
- const chk=(c,lab)=>{if(!c||c.none)return;if(!c.dead&&c.inv!=null&&(c.invUp?hi>c.inv:lo<c.inv)){c.dead=true;rerun=true;add(`${lab} ungültig`,`${c.st} – Marke ${fmt(c.inv)} gebrochen`)}
-  if(!c.hit&&!c.dead&&c.tgt!=null&&(c.tgtUp?hi>=c.tgt:lo<=c.tgt)){c.hit=true;add(`${c.tl} erreicht`,`${fmt(c.tgt)} · ${c.st}`)}};
- chk(e.cur,'Zählung');chk(e.skc,'SK-Setup');e.ts=Date.now();if(!rerun)return;
+ const chk=(c,lab)=>{if(!c||c.none)return;if(!c.dead&&c.inv!=null&&(c.invUp?hi>c.inv:lo<c.inv)){c.dead=true;rerun=true;add(`${lab} ungültig`,`${laTxt(c)} – Marke ${fmt(c.inv)} gebrochen`)}
+  if(!c.hit&&!c.dead&&c.tgt!=null&&(c.tgtUp?hi>=c.tgt:lo<=c.tgt)){c.hit=true;add(`${c.tl} erreicht`,`${fmt(c.tgt)} · ${laTxt(c)}`)}};
+ if(!e.ann&&e.cur)laInit(e);
+ chk(e.cur,'Zählung');chk(e.skc,'SK-Setup');if(e.cur&&e.cur.dead){e.ann={k:'x',s:''};e.pend=null}e.ts=Date.now();if(!rerun)return;
  const res=laCtx(e,B,()=>autoCompute(B,{ew:e.ew,sk:e.sk})),nw=laNew(res.R,res.k,B);e.lastT=closedT;
- if(e.ew){const o=e.cur,n=nw.cur;
-  const weak=!n.none&&n.q<35;
-  if(n.none||weak){if(o&&!o.none&&(o.dead||o.q>=35))add('keine starke Zählung mehr','Analyse läuft weiter')}
-  else if(!o||o.none||o.q<35)add('neue Zählung',`${n.st} · ${n.q} %`);
-  else if(o.type===n.type&&o.t0===n.t0){if(o.st!==n.st)add(n.st,`${n.q} %${n.tgt!=null?' · '+n.tl+' '+fmt(n.tgt):''}`);if(o.hit)n.hit=true}
-  else add(o.dead?'neue Zählung':'Zählung gewechselt',`${n.st} · ${n.q} %${o.dead?'':' (vorher: '+o.st+')'}`);
+ if(e.ew){const o=e.cur,n=nw.cur,K=laKey(n),A=e.ann,same=!!o&&!o.none&&!n.none&&o.type===n.type&&o.t0===n.t0,say=()=>{e.ann={k:K,s:laTxt(n)};e.pend=null};
+  if(same?o.hit:o&&o.hit&&laKey(o)===K&&laNear(o,n))n.hit=true;
+  if(!A){if(K!=='none')add('neue Zählung',`${laTxt(n)} · ${n.q} %`);say()}
+  else if(K===A.k)e.pend=null; // gleiche Welle, gleiche Richtung → still
+  else if(K==='none'&&A.k==='x')say(); // „ungültig“ wurde schon gemeldet
+  else if(same&&K!=='none'&&laKey(o)===A.k){add(laTxt(n),`${n.q} %${n.tgt!=null?' · '+n.tl+' '+fmt(n.tgt):''}`);say()} // dieselbe Zählung läuft weiter
+  else if(!e.pend||e.pend.k!==K)e.pend={k:K,t:closedT}; // Wechsel muss eine zweite Kerze halten
+  else if(closedT>e.pend.t){if(K==='none')add('keine starke Zählung mehr','Analyse läuft weiter');
+   else if(A.k==='x'||A.k==='none')add('neue Zählung',`${laTxt(n)} · ${n.q} %`);
+   else add('Zählung gewechselt',`${laTxt(n)} · ${n.q} % (vorher: ${A.s})`);say()}
   e.cur=n}
- if(e.sk){const o=e.skc,n=nw.skc;if(n&&n.q>=50&&(!o||o.t0!==n.t0))add('neues SK-Setup',`${n.q} % · Ziel ${fmt(n.tgt)}`);if(n&&o&&o.t0===n.t0&&o.hit)n.hit=true;e.skc=n}
+ if(e.sk){const o=e.skc,n=nw.skc;if(n&&o&&o.hit&&(o.t0===n.t0||laNear(o,n)))n.hit=true;
+  if(n&&n.q>=50){const ms=B[L].t-B[L-1].t,SA=(e.skA||[]).filter(x=>closedT-x.t<=24*ms),old=SA.find(x=>laNear(x,n));
+   if(old)old.t=closedT;else{if(!o||o.t0!==n.t0)add('neues SK-Setup '+(laDir(n)>0?'Long':'Short'),`${n.q} % · Ziel ${fmt(n.tgt)}`);SA.push({tgt:n.tgt,dir:laDir(n),t:closedT})}
+   e.skA=SA.slice(-12)}
+  e.skc=n}
  laApply(e,B,res.draws)}
   function eBotPnl(bt){return AC.hist.filter(t=>t.bot===bt.id).reduce((s,t)=>s+t.pnl,0)}
   function botDayHit(){const mx=+AC.gdb||0;if(!(mx>0))return null;const d0=new Date();d0.setHours(0,0,0,0);const T=AC.hist.filter(t=>!t.replay&&!t.ex&&t.t1>=d0.getTime()),pl=T.filter(t=>t.bot!=null).reduce((x,t)=>x+t.pnl,0),base=AC.bal-T.reduce((x,t)=>x+t.pnl,0),pc=base>0?pl/base*100:0;return pc<=-mx?{pc,mx,d:d0.getTime()}:null}
@@ -906,7 +922,7 @@ async function engRun(env, opt = {}) {
   const data = { ...snap.data };
   // Fortschritt der Live-Analysen (welche Kerze schon gezählt ist) liegt im kleinen eng-Eintrag
   if (eng.v === head.v && eng.la) LAs.forEach(e => { const g = eng.la[e.id]; if (g) Object.assign(e, g); });
-  const laCur = () => JSON.stringify(LAs.map(e => [e.id, e.cur, e.skc])), laCurBefore = laCur();
+  const laCur = () => JSON.stringify(LAs.map(e => [e.id, e.cur, e.skc, e.ann, e.pend, e.skA])), laCurBefore = laCur();
   // Fortschritt gilt nur für denselben Stand; hat die App inzwischen gespeichert, ab ihrem Zeitpunkt weiterrechnen
   const same = eng.v === head.v, prog = same ? (eng.t || {}) : {}, seen = same ? (eng.b || {}) : {};
   const before = JSON.stringify(acct, (k, v) => k === 'lpx' ? undefined : v);
