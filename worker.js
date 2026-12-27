@@ -12,7 +12,7 @@
 //   ANTHROPIC_API_KEY  (Secret)  für die Claude-Analyse in der App (console.anthropic.com)
 //   ALLOWED_ORIGIN     (Text)    https://w4cf2z7k76-ai.github.io
 
-const VERSION = '4.67';
+const VERSION = '4.68';
 const LTF = { '15m': '5m', '1h': '15m', '4h': '1h', '1D': '4h' }; // feiner Einstieg: kleinere Zeiteinheit
 const HOSTS = { demo: 'https://api-demo.bybit.com', live: 'https://api.bybit.com' };
 const RECV = '10000';
@@ -190,7 +190,7 @@ let CALC = { t: 0, ev: null };
 async function calEv() {
   if (CALC.ev && Date.now() - CALC.t < 36e5) return CALC.ev;
   try {
-    const r = await fetch(CAL_URL, { cf: { cacheTtl: 900 } }); if (!r.ok) throw new Error('HTTP ' + r.status);
+    const r = await fetch(CAL_URL, { cf: { cacheTtl: 900 }, signal: AbortSignal.timeout(6000) }); if (!r.ok) throw new Error('HTTP ' + r.status);
     const j = await r.json();
     CALC = { t: Date.now(), ev: (j.events || []).map(e => ({ t: Date.parse(e.date), title: e.title || '', cc: e.country || '', s: e.impact === 'High' ? 3 : e.impact === 'Medium' ? 2 : 1 })).filter(e => isFinite(e.t)) };
   } catch (e) { elogPush('server', 'Kalender für die Bot-Pause nicht ladbar: ' + (e.message || e), false); CALC = { t: Date.now() - 36e5 + 10 * 60e3, ev: CALC.ev || [] }; }
@@ -854,7 +854,10 @@ const ITV = { '1m': ['1', '1m', '1m'], '5m': ['5', '5m', '5m'], '15m': ['15', '1
 // Kerzen (aufsteigend, {t,o,h,l,c,v}); gleiche Quelle wie die App, mit Ersatzquellen
 // Kursdaten ebenfalls über den Europa-Baustein (Fallback: direkt)
 let KENV = null;
-async function kFetch(url) { if (KENV && KENV.BYEU) { try { const x = await bxFetch(KENV, url, {}); return new Response(x.txt, { status: x.status }); } catch (_) {} } return fetch(url); }
+// Kurse lesen: höchstens KTMO warten, dann nächste Quelle bzw. nächste Minute. Sonst hält eine hängende Abfrage den ganzen Bot-Lauf
+// (und damit auch Hand-Orders) auf. Nur für Lese-Abfragen – Orders laufen über bybit() und werden nie abgebrochen.
+const KTMO = 4000, isTmo = e => !!e && (e.tmo || e.name === 'TimeoutError');
+async function kFetch(url) { if (KENV && KENV.BYEU) { try { const x = await bxFetch(KENV, url, {}, KTMO); return new Response(x.txt, { status: x.status }); } catch (e) { if (isTmo(e)) throw e; } } return fetch(url, { signal: AbortSignal.timeout(KTMO) }); }
 async function klines(sym, tf, limit, pref) {
   const [by, bn, ok] = ITV[tf]; const alt = { XAUUSDT: 'PAXGUSDT', XAUTUSDT: 'PAXGUSDT', EURUSDUSDT: 'EURUSDT' }[sym] || sym;
   const row = k => ({ t: +k[0], o: +k[1], h: +k[2], l: +k[3], c: +k[4], v: +k[5] });
@@ -865,9 +868,10 @@ async function klines(sym, tf, limit, pref) {
     okx: async () => { const r = await kFetch(`https://www.okx.com/api/v5/market/candles?instId=${okxId(alt)}&bar=${ok}&limit=${Math.min(limit, 300)}`); if (!r.ok) return null; const j = await r.json(); return j && Array.isArray(j.data) && j.data.length ? j.data.map(row).reverse() : null; },
   };
   const order = pref === 'binance' ? ['binance-vision', 'binance', 'bybit', 'okx'] : ['bybit', 'binance-vision', 'binance', 'okx'];
-  for (const n of order) { try { const b = await tries[n](); if (b && b.length && b.every(x => isFinite(x.c))) return { bars: b, src: n }; } catch (_) {} }
+  const T0 = Date.now(), late = () => Date.now() - T0 > 7000; // zusammen höchstens rund 11 s
+  for (const n of order) { if (late()) break; try { const b = await tries[n](); if (b && b.length && b.every(x => isFinite(x.c))) return { bars: b, src: n }; } catch (_) {} }
   // alles ausgefallen (z. B. Silber/Gold/Aktien gibt es nur bei Bybit): Bybit noch 2× mit kurzer Pause
-  for (const ms of [800, 1600]) { await new Promise(r => setTimeout(r, ms)); try { const b = await tries.bybit(); if (b && b.length && b.every(x => isFinite(x.c))) return { bars: b, src: 'bybit' }; } catch (_) {} }
+  for (const ms of [800, 1600]) { if (late()) break; await new Promise(r => setTimeout(r, ms)); try { const b = await tries.bybit(); if (b && b.length && b.every(x => isFinite(x.c))) return { bars: b, src: 'bybit' }; } catch (_) {} }
   return { err: 'keine Kursquelle erreichbar' };
 }
 const ENG_WRITE = 15 * 60e3; // Zwischenstände spätestens alle 15 Min. speichern (KV-Schreiblimit schonen)
@@ -877,7 +881,7 @@ const UD_TF = { '5m': 3e5, '15m': 9e5, '1h': 36e5, '4h': 144e5, '1D': 864e5 };
 async function udSup(KV) {
   const c = await KV.get('udsup', 'json'); if (c && Date.now() - c.t < 864e5) return c;
   try {
-    const G = 'bitcoin,ethereum,ripple,binancecoin,solana,dogecoin,tron,cardano,chainlink,avalanche-2', hd = { headers: { 'Accept': 'application/json', 'User-Agent': 'wellen-desk' } };
+    const G = 'bitcoin,ethereum,ripple,binancecoin,solana,dogecoin,tron,cardano,chainlink,avalanche-2', hd = { headers: { 'Accept': 'application/json', 'User-Agent': 'wellen-desk' }, signal: AbortSignal.timeout(6000) };
     const [mk, gl] = await Promise.all([fetch(`https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&ids=${G},tether,usd-coin`, hd).then(r => r.json()), fetch('https://api.coingecko.com/api/v3/global', hd).then(r => r.json())]);
     const by = {}; (mk || []).forEach(x => by[x.id] = x); const s = G.split(',').map(id => by[id] ? +by[id].circulating_supply : 0); if (s.some(v => !(v > 0))) throw 0;
     const usdt = +(by.tether || {}).market_cap, stab = usdt + (+(by['usd-coin'] || {}).market_cap || 0), total = +(((gl || {}).data || {}).total_market_cap || {}).usd; if (!(usdt > 0 && total > 0)) throw 0;
@@ -1746,8 +1750,8 @@ const OPMON = { JAN: 0, FEB: 1, MAR: 2, APR: 3, MAY: 4, JUN: 5, JUL: 6, AUG: 7, 
 const OEU = /^https:\/\/(www\.deribit\.com|api\.bybit\.com|api\.bytick\.com|fapi\.binance\.com)\//;
 async function oJ(u) {
   const init = { headers: { 'Accept': 'application/json', 'User-Agent': 'wellen-desk' } };
-  if (OEU.test(u) && KENV && KENV.BYEU) { const x = await bxFetch(KENV, u, init); if (!(x.status >= 200 && x.status < 300)) throw new Error('HTTP ' + x.status); return JSON.parse(x.txt); }
-  const r = await fetch(u, init); if (!r.ok) throw new Error('HTTP ' + r.status); return r.json();
+  if (OEU.test(u) && KENV && KENV.BYEU) { const x = await bxFetch(KENV, u, init, 6000); if (!(x.status >= 200 && x.status < 300)) throw new Error('HTTP ' + x.status); return JSON.parse(x.txt); }
+  const r = await fetch(u, { ...init, signal: AbortSignal.timeout(6000) }); if (!r.ok) throw new Error('HTTP ' + r.status); return r.json();
 }
 // Deribit lehnt Rechenzentren oft ab (403) → einmal nach 3 s nachfassen; sonst die letzten guten Daten (max. 6 Std.) nehmen
 async function oDeribit(cur, now) {
@@ -1890,7 +1894,7 @@ async function tfPro(sym) {
 }
 async function tfProB(sym) {
   const B = 'https://fapi.binance.com/futures/data/', q = `?symbol=${sym}USDT&period=5m&limit=1`;
-  const g = async u => { const r = await fetch(B + u + q); if (!r.ok) throw new Error('Binance HTTP ' + r.status); const j = await r.json(); if (!Array.isArray(j) || !j.length) throw new Error('Binance leer'); return j[0]; };
+  const g = async u => { const r = await fetch(B + u + q, { signal: AbortSignal.timeout(6000) }); if (!r.ok) throw new Error('Binance HTTP ' + r.status); const j = await r.json(); if (!Array.isArray(j) || !j.length) throw new Error('Binance leer'); return j[0]; };
   const [tp, tk] = await Promise.all([g('topLongShortPositionRatio'), g('takerlongshortRatio')]);
   const ls = +tp.longShortRatio, bs = +tk.buySellRatio; if (!isFinite(ls) || !isFinite(bs)) throw new Error('Binance-Daten unvollständig');
   return { ok: ls < 1.9 && bs > 0.8, ls, bs };
@@ -2153,17 +2157,20 @@ async function aiRun(env, b) {
 
 // Bybit sperrt manche Cloudflare-Standorte (HTTP 403). Darum laufen alle
 // Bybit-Aufrufe über einen kleinen Baustein, der fest in Westeuropa steht.
-async function bxFetch(env, url, init) {
+async function bxFetch(env, url, init, tmo) { // tmo (ms) nur bei Lese-Abfragen
+  const te = () => Object.assign(new Error('keine Antwort in ' + tmo / 1000 + ' s'), { tmo: true });
   if (env.BYEU) {
+    let tid;
     try {
       const stub = env.BYEU.get(env.BYEU.idFromName('eu1'), { locationHint: 'weur' });
-      const r = await stub.fetch('https://eu/proxy', { method: 'POST', body: JSON.stringify({ url, init }) });
-      const j = await r.json();
+      const go = (async () => { const r = await stub.fetch('https://eu/proxy', { method: 'POST', body: JSON.stringify({ url, init, tmo }) }); return r.json(); })();
+      const j = tmo ? await Promise.race([go, new Promise((_, no) => { tid = setTimeout(() => no(te()), tmo + 1500); })]) : await go;
       if (j && j.ok) { BXVIA.eu = j.colo || 'eu'; return { status: j.status, txt: j.txt }; }
-    } catch (_) {}
+      if (tmo && j && j.tmo) throw te();
+    } catch (e) { if (isTmo(e)) throw e; } finally { if (tid) clearTimeout(tid); }
   }
   BXVIA.eu = null;
-  const r = await fetch(url, init); return { status: r.status, txt: await r.text() };
+  const r = await fetch(url, tmo ? { ...init, signal: AbortSignal.timeout(tmo) } : init); return { status: r.status, txt: await r.text() };
 }
 const BXVIA = { eu: null };
 export class BybitEU {
@@ -2175,9 +2182,9 @@ export class BybitEU {
         if (op === 'get') return Response.json({ ok: lockGet(L, k, own, now, Math.min(120e3, +ttl || 55e3), !!prio) });
         if (c && c.own === own) delete L[k]; return Response.json({ ok: true });
       }
-      const { url, init } = await req.json();
+      const { url, init, tmo } = await req.json();
       if (!/^https:\/\/(api(-demo)?\.bybit\.com|api\.bytick\.com|data-api\.binance\.vision|api\.binance\.com|fapi\.binance\.com|www\.okx\.com|www\.deribit\.com)\//.test(url)) return Response.json({ ok: false, error: 'url' });
-      const r = await fetch(url, init); const txt = await r.text();
+      let r, txt; try { r = await fetch(url, tmo ? { ...init, signal: AbortSignal.timeout(tmo) } : init); txt = await r.text(); } catch (e) { if (tmo && isTmo(e)) return Response.json({ ok: false, tmo: true, error: 'timeout' }); throw e; }
       if (!this.colo) { try { const t = await (await fetch('https://www.cloudflare.com/cdn-cgi/trace')).text(); this.colo = (t.match(/colo=(\w+)/) || [])[1] || 'eu'; } catch (_) { this.colo = 'eu'; } }
       return Response.json({ ok: true, status: r.status, txt, colo: this.colo });
     } catch (e) { return Response.json({ ok: false, error: String(e && e.message || e) }); }
@@ -2487,7 +2494,7 @@ export default {
         else if (op === 'unkill') { const t = Date.now(); Object.values(cfg.bots).forEach(o => { o.resumeT = t; }); if (cfg.lock) { cfg.lockSkip = cfg.lock.d; cfg.lock = null; } await saveCfg(); }
         else if (op === 'daylim') { const v = +b.pct; cfg.dayLim = isFinite(v) ? (env.__live ? Math.max(0.5, Math.min(LIVE_CAP.day, v)) : Math.max(0, Math.min(50, v))) : 3; await saveCfg(); }
         else if (op === 'lim') { if (!env.__live) return json(h, { error: 'notfound' }, 404); const L = b.lim || {}; cfg.lim = { usd: +L.usd || null, lev: +L.lev || null, pos: +L.pos || null }; await saveCfg(); }
-        else if (op === 'hand') { try { const tm = { t0: Date.now() }; const r = await bxHand(env, b, { tm }); TM['Warten auf Bot-Lauf'] = tm.wait || 0; TM['Bybit-Order'] = Date.now() - tm.t0 - (tm.wait || 0); TM._ = Date.now(); bxSlow(env, ctx, op, T0, TM, b.act || b.op || ''); const { bx } = await bxLoad(KV); if (env.__live && r.events) r.events = r.events.map(lvTxt); return json(h, { ...r, hist: bx.hist.slice(0, 100), acc: env.__live ? 'live' : 'demo', srv: Date.now() - T0 }); } catch (e) { return json(h, { error: 'bybit', msg: e.message }, 400); } }
+        else if (op === 'hand') { const tm = { t0: Date.now() }; try { const r = await bxHand(env, b, { tm }); TM['Warten auf Bot-Lauf'] = tm.wait || 0; TM['Bybit-Order'] = Date.now() - tm.t0 - (tm.wait || 0); TM._ = Date.now(); bxSlow(env, ctx, op, T0, TM, b.act || b.op || ''); const { bx } = await bxLoad(KV); if (env.__live && r.events) r.events = r.events.map(lvTxt); return json(h, { ...r, hist: bx.hist.slice(0, 100), acc: env.__live ? 'live' : 'demo', srv: Date.now() - T0 }); } catch (e) { const el = Date.now() - tm.t0; TM['Warten auf Bot-Lauf'] = tm.wait == null ? el : tm.wait; TM['Bybit-Order'] = tm.wait == null ? 0 : el - tm.wait; bxSlow(env, ctx, op, T0, TM, `${b.act || b.op || ''} – nicht ausgeführt: ${e.message}`); return json(h, { error: 'bybit', msg: e.message }, 400); } }
         else if (op === 'mmode') { // Margin-Modus des Kontos lesen / setzen (Cross = REGULAR_MARGIN, Isoliert = ISOLATED_MARGIN)
           try {
             if (b.set === 'ISOLATED_MARGIN' || b.set === 'REGULAR_MARGIN') {
