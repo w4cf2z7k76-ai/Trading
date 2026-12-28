@@ -242,6 +242,7 @@ html[data-theme=bybit] .chips button[data-st].on,html[data-theme=bybit] button[d
 html[data-theme=bybit] .modal .row>button.on{background:var(--acc);color:#1a1200;font-weight:600;border-color:transparent}
 @media (max-width:350px){#symBtn .cd{display:none}}
 html[data-theme=bybit] button:disabled{opacity:.45}
+.slb{font-size:12px;white-space:nowrap}.pc button.beok{opacity:.55;color:var(--up)}
 @media (min-width:760px){html[data-theme=bybit] #tools button{flex:1 1 auto;min-width:max-content;padding-left:4px;padding-right:4px}}
 #zapBtn{position:absolute;left:90px;top:44px;z-index:3;width:36px;min-width:36px;height:32px;padding:0;border-radius:11px;border:none;background:rgba(27,33,45,.88);color:var(--acc);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px)}
 #zapBtn svg{width:17px;height:17px}
@@ -3034,6 +3035,9 @@ function bxHandHTML(m){if(!BXS||!BXS.hand)return '';const L=BXS.hand.filter(x=>(
 /* ---------- Positions-Karten im Bybit-Stil (Bybit-Demo + App-Demo) ---------- */
 const PCK={};let pcN=0;const PCF=Object.assign({only:false},store('wdesk_pcf')||{});
 const pnum=(v,c)=>`<b class="${c||''}">${v}</b>`;
+// Stop am Einstand? (bis 0,06 % Abstand – Bybit rundet auf die Preisstufe) · sonst: wie viel der Stop schon sichert (vor Gebühren)
+const pcAtBe=d=>fin(d.sl)&&d.sl>0&&d.entry>0&&(fmt(d.sl)===fmt(d.entry)||Math.abs(d.sl/d.entry-1)<=.0006);
+function pcSlTxt(d){if(!(fin(d.sl)&&d.sl>0&&d.entry>0))return'';if(pcAtBe(d))return' <span class="ok slb">am Einstand ✓</span>';const g=(d.sl-d.entry)*(d.dir||1)*d.qty;return g>0?` <span class="ok slb">sichert +${money(g)}</span>`:''}
 function pcHTML(d){const k='k'+(++pcN);PCK[k]=d;const up=d.up,mg=d.margin,roi=fin(up)&&mg>0?up/mg*100:null,L=d.dir>0,bt=(op,t,c)=>`<button data-pa="${op}" data-pk="${k}" ${c?`class="${c}"`:''}>${t}</button>`;
  if(d.pend){return `<div class="pc pos ${d.bx?'bx':''}" ${d.pid?`data-oid="${d.pid}"`:''} ${d.fk?`data-fk="${k}"`:''}><div class="hd">${d.bx?'🟠':''}⏳ <b>${d.sym}</b><span class="tg ${d.spot?'':L?'l':'s'}">${d.spot?'Spot-Kauf':L?'Long':'Short'}</span><span class="tg">${d.typ}</span></div>
   <div class="gr" style="margin-top:7px"><div><span>${d.typ==='Limit'?'Preis':'Auslöser'}</span>${fin(d.price)?fmt(d.price):'–'}</div><div><span>Menge</span>${fin(d.qty)&&d.qty>0?ff(+(+d.qty).toPrecision(6)):'<small class="mut">bei Ausführung</small>'}</div><div><span>Wert</span>${fin(d.qty)&&d.qty>0&&fin(d.price)?money(d.qty*d.price):'–'}</div></div>
@@ -3041,13 +3045,13 @@ function pcHTML(d){const k='k'+(++pcN);PCK[k]=d;const up=d.up,mg=d.margin,roi=fi
   <div class="bb">${d.canAmend?bt('amend','✏️ Preis ändern'):''}${bt('cancel','✕ Stornieren','danger')}</div>${d.note?`<div class="nt">${d.note}</div>`:''}${d.fk?'<div class="nt dt">👆👆 Doppelt tippen → Chart mit Einstieg, Zielen und Stop</div>':''}</div>`}
  const grid=[['Größe',ff(+(+d.qty).toPrecision(6))+(d.spot&&d.base?' '+d.base:'')],['Einstieg',fmt(d.entry)],[d.spot?'Kurs':'Markpreis',fin(d.mark)?fmt(d.mark):'–']];
  if(!d.spot)grid.push(['Liq.-Preis',fin(d.liq)&&d.liq>0?`<b style="color:#ffa657;font-weight:500">${fmt(d.liq)}</b>`:'–'],['Margin',fin(mg)?money(mg):'–'],['Wert',money(d.qty*(d.mark||d.entry))]);else grid.push(['Einsatz',money(d.qty*d.entry)],['Wert jetzt',fin(d.mark)?money(d.qty*d.mark):'–'],['',''] );
- const tps=(d.tps||[]),tsl=`<span class="mut">TP</span> ${tps.length?tps.map(t=>(t.hit?'✅':t.miss?'⏳':'')+fmt(t.p)).join(' / ')+(tps.some(t=>t.miss&&!t.hit)?' <span class="mut" style="font-size:11px">(⏳ wartet – Bybit nimmt es erst näher am Kurs)</span>':''):'<span class="warn">keins</span>'} <span class="mut">· SL</span> ${fin(d.sl)&&d.sl>0?`<b class="bad" style="font-weight:500">${fmt(d.sl)}</b>`:'<span class="warn">keiner</span>'}`;
+ const tps=(d.tps||[]),tsl=`<span class="mut">TP</span> ${tps.length?tps.map(t=>(t.hit?'✅':t.miss?'⏳':'')+fmt(t.p)).join(' / ')+(tps.some(t=>t.miss&&!t.hit)?' <span class="mut" style="font-size:11px">(⏳ wartet – Bybit nimmt es erst näher am Kurs)</span>':''):'<span class="warn">keins</span>'} <span class="mut">· SL</span> ${fin(d.sl)&&d.sl>0?`<b class="bad" style="font-weight:500">${fmt(d.sl)}</b>${pcSlTxt(d)}`:'<span class="warn">keiner</span>'}`;
  const lcs=(d.lcs||[]).map(o=>`<div class="lc">⏳ Limit-Schließen ${ff(+(+o.q).toPrecision(6))} @ ${fmt(o.p)}<button data-pa="lcx" data-pk="${k}" data-po="${o.oid}">✕</button></div>`).join('');
  return `<div class="pc pos ${d.bx?'bx':''}" data-fk="${k}"><div class="hd">${d.icon||''} <b>${d.sym}</b><span class="tg ${d.spot?'':L?'l':'s'}">${d.spot?'Spot':L?'Long':'Short'}</span>${d.spot?'':`<span class="tg">${d.bx&&BX.mm==='ISOLATED_MARGIN'?'Isoliert':'Cross'} ${ff(d.lev||1)}×</span>`}${d.extra||''}</div>
  <div class="pl"><div><span>Unreal. G/V</span>${fin(up)?pnum((up>=0?'+':'')+money(up),up>=0?'ok':'bad'):'–'}</div><div style="text-align:right"><span>ROI</span>${roi!=null?pnum((roi>=0?'+':'')+ff(roi.toFixed(2))+' %',roi>=0?'ok':'bad'):'–'}</div></div>
  <div class="gr">${grid.map(([a,b])=>`<div><span>${a}</span>${b}</div>`).join('')}</div>
  <div class="ts">${tsl}${d.can.tpsl?`<button class="ed" data-pa="tpsl" data-pk="${k}">✏️</button>`:''}</div>${lcs}
- <div class="bb">${d.can.tpsl?bt('tpsl','TP/SL'):''}${d.can.lclose?bt('lclose','Limit-Schließen'):''}${bt('mclose',d.spot?'Market-Verkauf':'Market-Schließen','danger')}${d.can.be?bt('be','Stop → Einstand'):''}${bt('half','½ schließen')}${d.can.flip?bt('flip','⇅ Flip'):''}</div>${d.note?`<div class="nt">${d.note}</div>`:''}<div class="nt dt">👆👆 Doppelt tippen → Chart mit Einstieg, Zielen und Stop</div></div>`}
+ <div class="bb">${d.can.tpsl?bt('tpsl','TP/SL'):''}${d.can.lclose?bt('lclose','Limit-Schließen'):''}${bt('mclose',d.spot?'Market-Verkauf':'Market-Schließen','danger')}${d.can.be?(pcAtBe(d)?bt('be','Einstand ✓','beok'):bt('be','Stop → Einstand')):''}${bt('half','½ schließen')}${d.can.flip?bt('flip','⇅ Flip'):''}</div>${d.note?`<div class="nt">${d.note}</div>`:''}<div class="nt dt">👆👆 Doppelt tippen → Chart mit Einstieg, Zielen und Stop</div></div>`}
 // Bybit-Demo: Hand-Positionen/Orders → Karte
 function pcBxHand(x){const sp=x.mode==='spot',pos=!sp&&(LVD.pos||[]).find(p=>p.symbol===x.code),cur=pos?+pos.markPrice:(x.lastPx||lastPOf(x.sym));
  if(!x.filled)return pcHTML({bx:true,pend:true,fk:'h'+x.id,entry:x.entry,id:x.id,code:x.code,mode:x.mode,sym:x.sym,spot:sp,dir:x.dir,typ:x.type==='stop'?'Conditional':'Limit',price:x.entry,qty:x.qty,sl:x.sl,tps:x.tps,canAmend:true});
@@ -3068,7 +3072,7 @@ function pcApp(p){const own=mine(p),bc=!own&&bgOf(p),m=own||!!bc,fut=pmode(p)===
 function pcAppOrd(o){return pcHTML({app:true,pend:true,o,p:o,fk:'o'+o.id,entry:o.price,pid:o.id,sym:o.label+(o.replay?' (Replay)':''),spot:o.mode==='spot',dir:o.dir,typ:o.type==='limit'?'Limit':o.type==='stop'?'Conditional':(TYPN[o.type]||o.type),price:o.price,qty:o.qty,sl:o.sl,tps:o.tps,canAmend:o.type!=='trail'})}
 function pcBind(el){el.querySelectorAll('.pc[data-fk]').forEach(c=>c.addEventListener('click',e=>{if(e.target.closest('button,input,a'))return;const k=c.dataset.fk,now=Date.now();if(posTap.id===k&&now-posTap.t<400){posTap={id:null,t:0};pcGoChart(PCK[k])}else posTap={id:k,t:now}}));
  el.querySelectorAll('[data-pa]').forEach(b=>b.onclick=e=>{e.stopPropagation();const d=PCK[b.dataset.pk];if(!d)return;pcOp(d,b.dataset.pa,b)})}
-function pcOp(d,op,b){
+function pcOp(d,op,b){if(op==='be'&&pcAtBe(d)){toast('Stop liegt schon am Einstand ('+fmt(d.sl)+')');return}
  if(op==='tpsl')return peOpen(d);if(op==='lclose')return lcOpen(d);
  if(d.bx){const base={id:d.id,code:d.code,mode:d.mode};
   if(op==='mclose'){if(!confirm(`${d.sym}: ganze Position bei Bybit zum Marktpreis ${d.spot?'verkaufen':'schließen'}?`))return;return bxAct({...base,op:'close'})}
@@ -3110,7 +3114,8 @@ function peOpen(d){const dir=d.dir||1,q=+d.qty,e=+d.entry,lev=d.spot?1:(+d.lev||
   if(!d.spot&&!fin(sl)){toast('Bei Futures bleibt ein Stop Pflicht');return}const ref=d.mark||e;if(fin(sl)&&dir*(ref-sl)<=0){toast(dir>0?'Stop muss unter dem Kurs liegen':'Stop muss über dem Kurs liegen');return}
   for(const t of tps)if(dir*(t.p-ref)<=0){toast('Ziele müssen '+(dir>0?'über':'unter')+' dem Kurs liegen');return}
   $('#mPE').classList.remove('open');
-  if(d.bx){const base={id:d.id,code:d.code,mode:d.mode};if(fin(sl)&&sl!==d.sl)await bxAct({...base,op:'sl',price:sl});const old=un.map(t=>+t.p).join(),nw=tps.map(t=>t.p).join();if(nw!==old&&tps.length)await bxAct({...base,op:'tp',tps});return}
+  if(d.bx){const base={id:d.id,code:d.code,mode:d.mode};const old=un.map(t=>+t.p).join(),nw=tps.map(t=>t.p).join(),cs=fin(sl)&&sl!==d.sl,ct=nw!==old&&tps.length;if(!cs&&!ct){toast(nw!==old?'Nichts geändert – Ziele lassen sich hier nur ändern, nicht löschen':'Nichts geändert'+(fin(d.sl)&&d.sl>0?' – Stop liegt schon bei '+fmt(d.sl):''));return}
+   if(cs)await bxAct({...base,op:'sl',price:sl});if(ct)await bxAct({...base,op:'tp',tps});return}
   const p=d.p;if(!p)return;p.sl=fin(sl)?sl:null;const hit=p.tps.filter(t=>t.hit);p.tps=hit.concat(tps.map(t=>({...t,hit:false})));after();toast('TP/SL geändert')};
  $('#mPE').classList.add('open')}
 // Limit-Schließen
