@@ -12,7 +12,7 @@
 //   ANTHROPIC_API_KEY  (Secret)  für die Claude-Analyse in der App (console.anthropic.com)
 //   ALLOWED_ORIGIN     (Text)    https://w4cf2z7k76-ai.github.io
 
-const VERSION = '4.68';
+const VERSION = '4.69';
 const LTF = { '15m': '5m', '1h': '15m', '4h': '1h', '1D': '4h' }; // feiner Einstieg: kleinere Zeiteinheit
 const HOSTS = { demo: 'https://api-demo.bybit.com', live: 'https://api.bybit.com' };
 const RECV = '10000';
@@ -121,7 +121,7 @@ function kvFullNote(env) { elogPush('server', 'Server-Speicher voll / nicht besc
 async function kvOK(env, cache) { if (cache && cache.v != null) return cache.v; const K = env.__KV0 || env.WDESK; let ok = true; try { await K.put('kvt', String(Date.now())); } catch (e) { ok = false; elogPush('server', 'KV-Schreibprüfung fehlgeschlagen – keine neuen Trades: ' + String((e && e.message) || e).slice(0, 120), true); } if (cache) cache.v = ok; return ok; }
 // 🩺 Fehler-Protokoll: Fehler aus allen Server-Läufen sammeln (gleiche zusammengefasst), 7 Tage / max. 300 Einträge
 let ELOG = [];
-const ELOG_KNOWN = /Deribit.*(403|gesperrt)|^(BTC|ETH) Bybit: HTTP 403|Binance.*(403|451|gesperrt)|Positionierung: keine Daten|HTTP 429/i;
+const ELOG_KNOWN = /Deribit.*(403|gesperrt)|^(BTC|ETH) Bybit: HTTP 403|Binance.*(403|451|gesperrt)|Positionierung: keine Daten|HTTP 429|nutzt die gespeicherten Termine/i;
 function elogPush(a, m, imp) { ELOG.push({ a, m: String(m || '').replace(/(token|secret|key|sign|password)=?[^\s&,]*/gi, '$1=…').slice(0, 300), imp: !!imp, t: Date.now() }); }
 // 📦 Größe der wichtigsten Server-Speicher (stündlich, nacheinander) → Fehler-Protokoll
 const SZK = ['snap', 'bx', 'bxcfg', 'eng', 'osnap:BTC', 'osnap:ETH', 'eqh', 'elog', 'whinb', 'L:bx', 'hlw'];
@@ -186,14 +186,20 @@ async function hbCheck(env, now = Date.now()) {
 }
 // 📅 Bot-Pause um ★★★-Termine (USD): Kalender kommt stündlich als calendar.json aus dem GitHub-Repo
 const CAL_URL = 'https://raw.githubusercontent.com/w4cf2z7k76-ai/Trading/main/calendar.json';
-let CALC = { t: 0, ev: null };
+let CALC = { t: 0, ev: null }, CALSV = 0; // CALSV: wann diese Instanz zuletzt die Sicherheitskopie geprüft hat
 async function calEv() {
   if (CALC.ev && Date.now() - CALC.t < 36e5) return CALC.ev;
   try {
     const r = await fetch(CAL_URL, { cf: { cacheTtl: 900 }, signal: AbortSignal.timeout(6000) }); if (!r.ok) throw new Error('HTTP ' + r.status);
     const j = await r.json();
     CALC = { t: Date.now(), ev: (j.events || []).map(e => ({ t: Date.parse(e.date), title: e.title || '', cc: e.country || '', s: e.impact === 'High' ? 3 : e.impact === 'Medium' ? 2 : 1 })).filter(e => isFinite(e.t)) };
-  } catch (e) { elogPush('server', 'Kalender für die Bot-Pause nicht ladbar: ' + (e.message || e), false); CALC = { t: Date.now() - 36e5 + 10 * 60e3, ev: CALC.ev || [] }; }
+    // letzte gute Liste im Server-Speicher merken (höchstens alle 6 Std.) – für den Fall, dass GitHub gerade nicht antwortet
+    const KV = KENV && KENV.WDESK; if (KV && CALC.ev.length && Date.now() - CALSV > 6 * 36e5) { CALSV = Date.now(); try { const o = await KV.get('calok', 'json'); if (!o || Date.now() - o.t > 6 * 36e5) await KV.put('calok', JSON.stringify({ t: Date.now(), ev: CALC.ev })); } catch (_) {} }
+  } catch (e) {
+    let ev = CALC.ev && CALC.ev.length ? CALC.ev : null; const KV = KENV && KENV.WDESK;
+    if (!ev && KV) { try { const o = await KV.get('calok', 'json'); if (o && Array.isArray(o.ev) && o.ev.length) ev = o.ev; } catch (_) {} }
+    elogPush('server', `Kalender gerade nicht ladbar (${e.name === 'TimeoutError' ? 'GitHub antwortet nicht' : e.message || e}) – ` + (ev ? 'Termin-Pause nutzt die gespeicherten Termine' : 'Termin-Pause hat gerade keine Termine'), false);
+    CALC = { t: Date.now() - 36e5 + (ev ? 10 : 2) * 60e3, ev: ev || [] }; }
   return CALC.ev;
 }
 // gleiche Regel wie in der App: ★★★ USD, von „b“ Min. vorher bis „a“ Min. nachher
