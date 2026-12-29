@@ -242,6 +242,8 @@ html[data-theme=bybit] .chips button[data-st].on,html[data-theme=bybit] button[d
 html[data-theme=bybit] .modal .row>button.on{background:var(--acc);color:#1a1200;font-weight:600;border-color:transparent}
 @media (max-width:350px){#symBtn .cd{display:none}}
 html[data-theme=bybit] button:disabled{opacity:.45}
+.ovg{display:flex;justify-content:space-between;gap:8px;margin:12px 2px 4px}.ovg.mut{margin:8px 2px}
+html[data-theme=bybit] .card .ovp{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:5px 0;line-height:1.4}.ovp>div{min-width:0}.ovp>b{white-space:nowrap}.ovp .mut{font-size:12px}
 .slb{font-size:12px;white-space:nowrap}.pc button.beok{opacity:.55;color:var(--up)}
 @media (min-width:760px){html[data-theme=bybit] #tools button{flex:1 1 auto;min-width:max-content;padding-left:4px;padding-right:4px}}
 #zapBtn{position:absolute;left:90px;top:44px;z-index:3;width:36px;min-width:36px;height:32px;padding:0;border-radius:11px;border:none;background:rgba(27,33,45,.88);color:var(--acc);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px)}
@@ -3282,6 +3284,29 @@ function bxLimR(){const el=$('#bxLim');if(!el)return;const cur=BXS&&BXS.day?BXS.
  el.querySelectorAll('button').forEach(b=>b.onclick=async()=>{try{BXS=await lvApi('/bx/daylim',{pct:+b.dataset.c});BXS.t=Date.now();$('#bxOut').innerHTML=bxOutHTML();bxLimR();toast(+b.dataset.c?'Tagesgrenze −'+b.dataset.c+' %':'Tagesgrenze aus')}catch(e){toast(e.message)}})}
 /* ---------- 🏠 Übersicht: Positionen, Bots, heutiges Ergebnis, nächste Termine ---------- */
 const OV=Object.assign({start:true},store('wdesk_ov')||{});
+// Kurse für Spielgeld-Positionen, deren Coin gerade nicht im Chart ist (je Coin ein kleiner Abruf, 20 s gemerkt)
+const OVP={};const ovpK=p=>(pmode(p)==='spot'?'spot':'linear')+':'+(p.key||'').replace(/^binance:/,'');
+async function ovPrices(){const L=[...new Set(AC.pos.filter(p=>!p.replay&&(p.key||'').startsWith('binance:')&&!mine(p)).map(ovpK))].filter(k=>!OVP[k]||Date.now()-OVP[k].t>20000).slice(0,20);
+ await Promise.all(L.map(async k=>{const [c,y]=k.split(':'),q=c==='spot'?spCode(y):BIN[y];if(!q)return;try{const j=await getJ(`https://api.bybit.com/v5/market/tickers?category=${c}&symbol=${q}`),x=((j&&j.result&&j.result.list)||[])[0];if(x&&+x.lastPrice>0)OVP[k]={p:+x.lastPrice,t:Date.now()}}catch(_){}}))}
+function ovAppPx(p){if(mine(p)&&!isRp())return lastP();const b=bgOf(p);if(b&&b.px)return b.px;const o=OVP[ovpK(p)];return o&&Date.now()-o.t<3e5?o.p:null}
+// Offene Positionen, getrennt nach Konto (Bybit / Spielgeld) und Herkunft (Hand, Wallet-Kopie, Bots, Spot)
+function ovPosHTML(){const sg=v=>(v>=0?'+':'')+money(v),nq=q=>ff(+(+q).toPrecision(6));
+ const row=x=>`<div class="pos ovp" data-ovs="${x.sym||''}"><div><div>${x.spot?'<b class="ok">Spot</b>':x.dir>0?'<b class="ok">Long</b>':'<b class="bad">Short</b>'} <b>${x.name}</b>${x.tag?` <span class="mut">${x.tag}</span>`:''}</div><div class="mut">${x.spot?nq(x.qty)+' · ':''}Einstieg ${fmt(x.entry)} · Stop ${x.sl>0?fmt(x.sl):'<span class="warn">keiner</span>'}${pcSlTxt(x)}</div></div><b class="${x.up==null?'mut':x.up>=0?'ok':'bad'}">${x.up==null?'–':sg(x.up)}</b></div>`;
+ const grp=(t,L,none,extra)=>{const k=L.filter(x=>x.up!=null),sm=k.reduce((a,x)=>a+x.up,0);if(!L.length&&!extra)return`<div class="ovg mut"><span>${t}</span><span>${none||'keine'}</span></div>`;return`<div class="ovg"><b>${t}${L.length?` (${L.length})`:''}</b>${k.length?`<b class="${sm>=0?'ok':'bad'}">${sg(sm)}${k.length<L.length?' *':''}</b>`:''}</div>${L.map(row).join('')}${extra||''}`};
+ const card=(t,L,b)=>{const k=L.filter(x=>x.up!=null),sm=k.reduce((a,x)=>a+x.up,0);return`<div class="card" style="font-size:13px"><h4><span>${t} · ${L.length} offen</span>${k.length?`<b class="${sm>=0?'ok':'bad'}">${sg(sm)}</b>`:''}</h4>${b}${k.length<L.length?'<div class="mut" style="font-size:11px;margin-top:6px">* ohne Positionen, für die gerade kein Kurs da ist</div>':''}</div>`};
+ let h='';
+ if(BXS||BYm()){const nm=isLvT()?'🔴 Bybit LIVE':'🟠 Bybit Demo';
+  if(!BXS)h+=`<div class="card" style="font-size:13px"><h4><span>${nm}</span></h4><span class="mut">${lvTokOK()?'Positionen werden geladen …':'Nicht angemeldet – Menü → Börse & Live-Konto'}</span></div>`;
+  else{const F=(BXS.pos||[]).map(p=>({g:p.hand?'hand':p.strat==='cp'?'cp':p.id==null?'ext':'bot',sym:p.sym,name:(p.sym||p.code||'').replace(/\/USDT$/,'/USDT'),dir:p.dir,entry:+p.entry,sl:+p.sl||0,qty:+p.size||0,up:p.upnl!=null?+p.upnl:null,
+     tag:p.strat==='cp'?(/🐋\s*(.+)$/.exec(p.label||'')||[])[1]||'':p.hand||p.id==null?'':(p.strat==='tf'?'Trendfolger':p.strat==='mp'?'Max-Pain':'Elliott'+(p.tf?' '+tfName(p.tf):''))+(p.manual?' ✋':'')})),by=g=>F.filter(x=>x.g===g);
+   const H=(BXS.hand||[]).filter(x=>x.mode==='spot'&&x.filled),SP=H.map(x=>{const px=+x.lastPx||lastPOf(x.sym),q=+x.qty||0;return{spot:true,sym:x.sym,name:x.sym||x.code,dir:1,entry:+x.entry,sl:+x.sl||0,qty:q,up:px>0?(px-x.entry)*q:null}});
+   // Coins im Bybit-Konto, die nicht über die App gekauft wurden: nur Menge und Wert
+   const W=(LVD.w&&LVD.w.coin)||[],CO=W.filter(c=>!/^(USDT|USDC|USD|EUR|USDE)$/.test(c.coin)).map(c=>{const q=+c.walletBalance||0,own=H.filter(x=>String(x.base||x.sym).split('/')[0]===c.coin).reduce((a,x)=>a+(+x.qty||0),0),r=q-own;return{c:c.coin,q:r,v:q>0?(+c.usdValue||0)*r/q:0}}).filter(c=>c.q>0&&c.v>=1);
+   const ex=CO.length?`<div class="mut" style="margin:4px 2px">Weitere Coins im Konto (nicht über die App gekauft): ${CO.map(c=>`${nq(c.q)} ${c.c} ≈ ${money(c.v)}`).join(' · ')}</div>`:'';
+   h+=card(nm,F.concat(SP),grp('Futures · Von Hand',by('hand'))+grp('Futures · Wallet-Kopien',by('cp'))+grp('Futures · Bots',by('bot'),'keine (Elliott, Trendfolger, Max-Pain)')+(by('ext').length?grp('Futures · nicht aus der App',by('ext')):'')+grp('Spot',SP,'keine',ex))}}
+ const A=AC.pos.filter(p=>!p.replay).map(p=>{const px=ovAppPx(p),sp=pmode(p)==='spot';return{g:sp?'spot':p.copy?'cp':p.bot?'bot':'hand',spot:sp,sym:(p.key||'').replace(/^binance:/,''),name:String(p.label||'').replace(/\s*[🐋🤖].*$/u,''),dir:p.dir,entry:p.entry,sl:p.sl||0,qty:p.qty,up:px>0?(px-p.entry)*p.dir*p.qty:null,tag:p.copy?p.copyN||'':p.bot?'Elliott'+(p.btf?' '+tfName(p.btf):''):''}}),ab=g=>A.filter(x=>x.g===g);
+ if(A.length||LIVE.mode==='app')h+=card('🎮 Spielgeld (App-Demo)',A,A.length?[['hand','Futures · Von Hand'],['cp','Futures · Trader-Kopien'],['bot','Futures · Bots'],['spot','Spot']].filter(([g])=>ab(g).length).map(([g,t])=>grp(t,ab(g))).join(''):'<span class="mut">Keine offene Position</span>');
+ return h}
 function ovHTML(){const d0=new Date();d0.setHours(0,0,0,0);const T0=d0.getTime(),sec=(t,b)=>`<div class="card" style="font-size:13px"><h4><span>${t}</span></h4>${b}</div>`,row=(a,b,c)=>`<tr><td>${a}</td><td style="text-align:right"${c?` class="${c}"`:''}>${b}</td></tr>`;
  let h='';
  // heutiges Ergebnis
@@ -3291,11 +3316,7 @@ function ovHTML(){const d0=new Date();d0.setHours(0,0,0,0);const T0=d0.getTime()
   b+=row('App-Demo-Konto',money(AC.bal))+(BXS&&BXS.equity!=null?row('🟠 Bybit-Guthaben',money(BXS.equity)):'')+'</table>';h+=sec('📅 Heute',b)}
  if(AC.ch)h+=sec('🏆 Prop-Challenge',chHTML(true));
  if(ETF.d&&ETF.d.days&&ETF.d.days.length)h+=sec('🏦 BTC-ETF-Zuflüsse',`<div>${etfLine()}</div>`);
- // offene Positionen
- {const P=AC.pos.filter(p=>!p.replay),B=(BXS&&BXS.pos)||[],k=pkey();let b='';
-  P.forEach(p=>{const cur=p.key===k&&!isRp(),u=cur?upnl(p):null;b+=`<div class="pos" data-ovs="${p.key.replace(/^binance:/,'')}" style="padding:6px;margin:4px 0">${p.dir>0?'<b class="ok">Long</b>':'<b class="bad">Short</b>'} ${p.label} @ ${fmt(p.entry)}${p.sl!=null?' · Stop '+fmt(p.sl):''}${u!=null?` · <span class="${u>=0?'ok':'bad'}">${money(u)}</span>`:''}${p.bot?' · 🤖':''}</div>`});
-  B.forEach(p=>{b+=`<div class="pos" data-ovs="${p.sym||''}" style="padding:6px;margin:4px 0">🟠 ${p.dir>0?'<b class="ok">Long</b>':'<b class="bad">Short</b>'} ${p.label} @ ${fmt(p.entry)} · Stop ${p.sl?fmt(p.sl):'–'} · <span class="${p.upnl>=0?'ok':'bad'}">${money(p.upnl)}</span></div>`});
-  h+=sec(`💼 Offene Positionen (${P.length+B.length})`,b||'<span class="mut">Keine offene Position</span>')}
+ h+=ovPosHTML();
  // Bots
  {const R=AC.bots.filter(b=>b.state==='run'),bb=R.filter(b=>b.ex==='bybit').length;let b=R.length?R.map(x=>`<div>🤖 ${x.label||x.type}${x.ex==='bybit'?' · 🟠 Bybit':''}</div>`).join(''):'<span class="mut">Kein Bot aktiv</span>';
   let srv='';try{srv=bb===R.length?'☁️ Bybit-Bots laufen immer auf dem Server':svAct()?'☁️ Server übernimmt bei geschlossener App':'<span class="warn">Server-Betrieb aus – App-Demo-Bots laufen nur bei offener App</span>'}catch(_){}
@@ -3310,7 +3331,7 @@ function ovRender(){const el=$('#ovOut');if(!el)return;el.innerHTML=ovHTML();
  el.querySelectorAll('[data-ovs]').forEach(d=>d.onclick=()=>{const y=d.dataset.ovs;$('#mOV').classList.remove('open');if(y&&BIN[y]&&(y!==S.sym||S.custom))openSymTf(y,S.tf);setTab('chart')});
  const ib=$('#ovInb');if(ib)ib.onclick=()=>{$('#mOV').classList.remove('open');inbOpen()}}
 function ovOpen(){$('#mOV').classList.add('open');const c=$('#ovStart');c.checked=!!OV.start;c.onchange=()=>{OV.start=c.checked;store('wdesk_ov',OV)};ovRender();
- Promise.all([calLoad().catch(()=>{}),etfLoad().catch(()=>{}),(lvTokOK()&&(AC.bots.some(b=>b.ex==='bybit')||BYm()))?bxRefresh(true).catch(()=>{}):null]).then(()=>{if($('#mOV').classList.contains('open'))ovRender()})}
+ Promise.all([calLoad().catch(()=>{}),etfLoad().catch(()=>{}),(lvTokOK()&&(AC.bots.some(b=>b.ex==='bybit')||BYm()))?bxRefresh(true).catch(()=>{}):null,ovPrices().catch(()=>{}),BYm()?lvRefresh(true).catch(()=>{}):null]).then(()=>{if($('#mOV').classList.contains('open'))ovRender()})}
 function bxCard(){return `<div class="card"><h4><span>🟠 Bybit Demo · Bots</span></h4>
  <div class="mut" style="font-size:12px">Bots mit Ausführung „Bybit Demo“ handeln über deinen Server im Bybit-Demo-Konto – auch bei geschlossener App. Stop und Ziele liegen direkt bei Bybit.</div>
  <div id="bxOut" style="font-size:13px;margin-top:6px">${bxOutHTML()}</div>
