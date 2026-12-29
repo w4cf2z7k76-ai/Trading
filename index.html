@@ -287,6 +287,7 @@ html[data-theme=bybit] #app.optFull #panel{grid-column:2/-1;width:auto;padding-l
 html:not(.uiz) #panel>.psec,html:not(.uiz) .modal .box>*{zoom:1.07}
 #mOV .box{width:min(94vw,1120px)!important}
 #mOV #ovOut{columns:2;column-gap:14px}#mOV #ovOut>*{break-inside:avoid}#mOV #ovOut>.card:first-child{margin-top:0}
+#puBar,#syBar{top:auto!important;bottom:36px;left:176px!important;right:auto!important;max-width:560px}#syBar{bottom:96px}
 header .pci{display:inline-flex!important;align-items:center;gap:6px}header .pci svg.ic{width:16px;height:16px;margin:0}
 }
 /* schmales PC-Fenster: Tasten oben nur als Symbol; flacher Laptop: Werkzeuge ohne Beschriftung (Name erscheint beim Darüberfahren) */
@@ -2828,7 +2829,7 @@ Object.assign(SY,{on:false,v:0,h:null,pushT:0,last:null,err:null},store('wdesk_s
 const syMeta=()=>store('wdesk_sync',{on:SY.on,v:SY.v,h:SY.h,pushT:SY.pushT,last:SY.last});
 const DEVID=store('wdesk_devid')||(()=>{const d=Math.random().toString(36).slice(2,10);store('wdesk_devid',d);return d})();
 const DEVN=/iPhone/.test(navigator.userAgent)?'iPhone':/iPad/.test(navigator.userAgent)?'iPad':/Android/.test(navigator.userAgent)?'Android':'PC';
-const SYEX=new Set(['wdesk_sync','wdesk_devid','wdesk_lvtok','wdesk_live','wdesk_seen','wdesk_view','wdesk_ui','wdesk_etf']);
+const SYEX=new Set(['wdesk_sync','wdesk_devid','wdesk_lvtok','wdesk_live','wdesk_seen','wdesk_view','wdesk_ui','wdesk_etf','wdesk_pudev']);
 const syKeys=()=>Object.keys(localStorage).filter(k=>k.startsWith('wdesk_')&&!SYEX.has(k)&&!k.startsWith('wdesk_lq_')&&k!=='wdesk_bylist'&&!k.startsWith('wdesk_lvrem')&&!k.startsWith('wdesk_pc_')&&!k.startsWith('wdesk_xc_'));
 function syHash(s){let h=5381;for(let i=0;i<s.length;i++)h=(h*33)^s.charCodeAt(i);return(h>>>0).toString(36)+s.length}
 function svMap(){const m={},add=k=>{const y=bgSym(k);if(y&&BIN[y])m[y]=BIN[y]};AC.bots.forEach(b=>{if(!b.replay&&b.state!=='stopped'&&b.state!=='done')add(b.key)});AC.pos.forEach(p=>{if(!p.replay&&p.bot!=null)add(p.key)});LA.forEach(e=>{if(e.src==='binance')add('binance:'+e.sym)});return m}
@@ -3408,6 +3409,16 @@ function svBind(){const t=$('#svTog');if(t)t.onclick=async()=>{SV.on=!SV.on;svSa
 
 /* ---------- 📲 Push vom Server (Meldungen auch bei geschlossener App) ---------- */
 const PU=Object.assign({on:false,wh:null,wt:0},store('wdesk_push')||{});const puSave=()=>store('wdesk_push',{on:PU.on,wh:PU.wh,wt:PU.wt});
+/* PU.on (wandert mit dem Abgleich) = irgendein Gerät bekommt Push → Wachliste für den Server pflegen.
+   PD.on (nur dieses Gerät, nie abgeglichen) = Push ist HIER eingerichtet. */
+const PD=Object.assign({on:null},store('wdesk_pudev')||{}),pdSet=v=>{PD.on=v;store('wdesk_pudev',{on:v})};
+const puHere=()=>PD.on!=null?PD.on:PU.on&&DEVN!=='PC';
+if(PD.on==null&&PU.on&&DEVN!=='PC')pdSet(true);
+// PC: Schalter kam bisher vom iPhone mit – nur ein echtes Abo in diesem Browser zählt
+async function pdInit(){if(PD.on==null&&PU.on&&puOK())try{const g=await navigator.serviceWorker.getRegistration(),b=g&&await g.pushManager.getSubscription();if(b&&PD.on==null)pdSet(true)}catch(_){}
+ if(PD.on&&!PU.on){PU.on=true;puSave()}}
+const puDeny=()=>DEVN==='PC'?'Mitteilungen sind im Browser gesperrt: links neben der Adresse auf das Symbol klicken und Mitteilungen erlauben':'Bitte erlauben: iPhone-Einstellungen › Mitteilungen › Wellen-Desk';
+const puErr=e=>{const m=String(e&&e.message||e);if(!/push service/i.test(m))return m;return navigator.brave?'Brave sperrt Mitteilungen. In die Adresszeile brave://settings/privacy eingeben, „Google-Dienste für Push-Nachrichten verwenden“ einschalten, Brave neu starten – dann nochmal versuchen.':'Dein Browser erreicht seinen eigenen Mitteilungsdienst nicht (z. B. wegen VPN oder Firewall). Die App selbst ist in Ordnung.'};
 const puOK=()=>'serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window;
 const symOf=key=>{const m=/^binance:(.+)$/.exec(key||'');return m&&BIN[m[1]]?{y:m[1],b:BIN[m[1]]}:null};
 function puItems(){const it=[...maItems()],add=(id,y,cond,p,title,body,tf)=>{const s=BIN[y];if(!s||!fin(p))return;it.push({id,sym:s,cond,p:+p,title,body:body||'',nav:{sym:y,tf:tf||null}})};
@@ -3432,33 +3443,33 @@ async function puCatchUp(){if(!PU.on||!lvTokOK()||SY.ro)return;try{const r=await
 async function puAlive(on){if(!(PU.on||svAct())||!lvTokOK())return;try{await lvApi0('/push/alive',{dev:DEVID,on})}catch(e){if(!on)return;/* nach dem Entsperren ist das Netz oft noch nicht da → einmal nach 4 s nachfassen, erst dann ins Protokoll */await new Promise(r=>setTimeout(r,4000));if(document.hidden)return;try{await lvApi('/push/alive',{dev:DEVID,on})}catch(_){}}}/* beim Wegschalten kappt das iPhone die Verbindung oft → kein Eintrag im Fehler-Protokoll */
 setInterval(()=>{if(!document.hidden){puAlive(true);if(PU.on)puSched()}},3*6e4);
 document.addEventListener('visibilitychange',()=>{if(document.hidden){puSync();puAlive(false)}else{puAlive(true);puCatchUp();setTimeout(puCheck,3000)}});
-setTimeout(()=>{puAlive(true);if(PU.on){puCatchUp().then(puSched);setTimeout(puCheck,2000)}},3000);
+setTimeout(async()=>{await pdInit();puAlive(true);if(PU.on){puCatchUp().then(puSched);setTimeout(puCheck,2000)}},3000);
 // 🔧 Push-Abo beim Öffnen prüfen: iOS löscht es manchmal still. Fehlt es → selbst neu einrichten; geht das nur per Antippen → Hinweis mit Taste
 let puCkT=0,puCkB=false,puBarX=false;
 async function puRenew(){const k=await lvApi0('/push/key'),reg=await navigator.serviceWorker.ready;let sub=await reg.pushManager.getSubscription();
  if(!sub)sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:ub64u(k.pub)});
- await lvApi0('/push/sub',{sub:sub.toJSON(),dev:DEVID,name:DEVN})}
-async function puCheck(){if(!PU.on||!lvTokOK()||!puOK()||puCkB||document.hidden||Date.now()-puCkT<10*6e4)return;puCkB=true;
+ await lvApi0('/push/sub',{sub:sub.toJSON(),dev:DEVID,name:DEVN});pdSet(true)}
+async function puCheck(){if(!puHere()||!lvTokOK()||!puOK()||puCkB||document.hidden||Date.now()-puCkT<10*6e4)return;puCkB=true;
  try{if(Notification.permission!=='granted'){puCkT=Date.now();puBar(true);return}
   const reg=await navigator.serviceWorker.ready,sub=await reg.pushManager.getSubscription();let why='auf dem Gerät';
   if(sub){const r=await lvApi0('/push/check',{dev:DEVID,ep:sub.endpoint});if(r.known!==false){puCkT=Date.now();puBar(false);return}why='auf dem Server'}
   else await lvApi0('/push/key');/* Server erreichbar? sonst beim nächsten Öffnen */
-  if(!PU.on)return;puCkT=Date.now();
+  if(!puHere())return;puCkT=Date.now();
   try{await puRenew();puBar(false);elogApp('app',`Push-Abo fehlte ${why} – automatisch neu eingerichtet`);toast('📲 Push war weg – neu eingerichtet ✅')}
   catch(e){elogApp('app',`Push-Abo fehlt ${why} – automatisch einrichten ging nicht: ${e.message}`);puBar(true)}
  }catch(_){}finally{puCkB=false}}
 function puBar(on){let el=$('#puBar');if(!on||puBarX){if(el)el.style.display='none';return}
  if(!el){el=document.createElement('div');el.id='puBar';el.style.cssText='position:fixed;left:8px;right:8px;top:calc(env(safe-area-inset-top,0px) + 6px);z-index:45;display:flex;gap:8px;align-items:center;padding:8px 10px;border-radius:12px;background:#3a2a08;border:1px solid #f0a020;color:#fff;font-size:13px';
-  el.innerHTML='<span style="flex:1">📲 Mitteilungen kommen gerade nicht an</span><button id="puBarGo" class="on">Reparieren</button><button id="puBarX">✕</button>';document.body.appendChild(el);
+  el.innerHTML='<span id="puBarT" style="flex:1">📲 Mitteilungen kommen gerade nicht an</span><button id="puBarGo" class="on">Reparieren</button><button id="puBarX">✕</button>';document.body.appendChild(el);
   $('#puBarX').onclick=()=>{puBarX=true;puBar(false)};
-  $('#puBarGo').onclick=async()=>{try{const perm=await Notification.requestPermission();if(perm!=='granted'){toast('Bitte erlauben: iPhone-Einstellungen › Mitteilungen › Wellen-Desk');return}await puRenew();puBar(false);toast('📲 Push ist wieder an ✅')}catch(e){toast('Push einrichten fehlgeschlagen: '+e.message)}}}
+  $('#puBarGo').onclick=async()=>{try{const perm=await Notification.requestPermission();if(perm!=='granted'){$('#puBarT').textContent='⚠️ '+puDeny();return}await puRenew();puBar(false);toast('📲 Push ist wieder an ✅')}catch(e){elogApp('app','Push einrichten fehlgeschlagen: '+e.message);$('#puBarT').textContent='⚠️ '+puErr(e)}}}
  el.style.display='flex'}
 async function puEnable(){const msg=t=>{$('#puMsg').innerHTML=t};if(!puOK()){msg('<span class="bad">Push geht nur in der installierten App (iPhone: Safari › Teilen › Zum Home-Bildschirm, iOS 16.4+).</span>');return}
  try{msg('Prüfe Server …');let k;try{k=await lvApi('/push/key')}catch(e){if(e.code==='novapid'){msg('<span class="warn">Auf dem Server fehlt noch der Push-Schlüssel. Unten „VAPID_JWK erzeugen“ und in Cloudflare eintragen.</span>');return}throw e}
-  const perm=await Notification.requestPermission();if(perm!=='granted'){msg('<span class="bad">Mitteilungen wurden nicht erlaubt (iPhone: Einstellungen › Mitteilungen › Wellen-Desk).</span>');return}
+  const perm=await Notification.requestPermission();if(perm!=='granted'){msg('<span class="bad">'+puDeny()+'</span>');return}
   const reg=await navigator.serviceWorker.ready;let sub=await reg.pushManager.getSubscription();if(sub)await sub.unsubscribe().catch(()=>{});
   sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:ub64u(k.pub)});await lvApi('/push/sub',{sub:sub.toJSON(),dev:DEVID,name:DEVN});
-  PU.on=true;PU.wh=null;puSave();puCkT=Date.now();puBar(false);await puSync();msg('<span class="ok">✅ Push eingerichtet – Test unten möglich.</span>');lvOpen()}catch(e){msg('<span class="bad">'+e.message+'</span>')}}
+  PU.on=true;pdSet(true);PU.wh=null;puSave();puCkT=Date.now();puBar(false);await puSync();msg('<span class="ok">✅ Push eingerichtet – Test unten möglich.</span>');lvOpen()}catch(e){msg('<span class="bad">'+puErr(e)+'</span>')}}
 async function puDiag(){const el=$('#puMsg'),L=[],ok=(b,t,x)=>L.push(`<div class="chk ${b?'ok':b===null?'warn':'bad'}" style="font-size:12px">${b?'✅':b===null?'⚠️':'❌'} ${t}${x?` <span class="mut">· ${x}</span>`:''}</div>`);el.innerHTML='<span class="mut">Prüfe …</span>';
  const sa=navigator.standalone===true||matchMedia('(display-mode: standalone)').matches;ok(sa,'Als App vom Home-Bildschirm geöffnet',sa?'':'in Safari geöffnet – Push geht nur in der installierten App');
  ok(puOK(),'Push wird unterstützt',puOK()?'':'iOS 16.4 oder neuer nötig');
@@ -3482,7 +3493,7 @@ async function puDiag(){const el=$('#puMsg'),L=[],ok=(b,t,x)=>L.push(`<div class
 /* ☀️ Morgen-Bericht (Server-Push) */
 const MR={c:null,busy:false};
 async function mrLoad(){if(!lvTokOK())return;try{const r=await lvApi('/mr/cfg');MR.c=r.cfg}catch(_){}}
-function mrHtml(){const c=MR.c;if(!c){mrLoad().then(()=>{const el=$('#mrBox');if(el){el.outerHTML=mrHtml();mrBind()}});return '<div id="mrBox" class="mut" style="font-size:12px;margin-top:8px">Morgen-Bericht: lade …</div>'}
+function mrHtml(){const c=MR.c;if(!c){mrLoad().then(()=>{const el=$('#mrBox');if(el){if(!MR.c){el.textContent='Morgen-Bericht gerade nicht ladbar – Fenster später nochmal öffnen';return}el.outerHTML=mrHtml();mrBind()}});return '<div id="mrBox" class="mut" style="font-size:12px;margin-top:8px">Morgen-Bericht: lade …</div>'}
  return`<div id="mrBox" style="margin-top:10px;border-top:1px solid var(--line);padding-top:8px"><label class="row"><input type="checkbox" id="mrOn" ${c.on!==false?'checked':''}> ☀️ Morgen-Bericht jeden Tag</label>
  <div class="row">Uhrzeit <span class="chips" id="mrH" style="margin:0">${[6,7,8,9,10].map(v=>`<button data-h="${v}" class="${v===(+c.h||8)?'on':''}">${v}:00</button>`).join('')}</span></div>
  <div class="row"><button id="mrTest">Jetzt einen Bericht senden</button></div>
@@ -3490,13 +3501,14 @@ function mrHtml(){const c=MR.c;if(!c){mrLoad().then(()=>{const el=$('#mrBox');if
 async function mrSet(o){if(MR.busy)return;MR.busy=true;try{const c=Object.assign({},MR.c||{on:true,h:8},o);const r=await lvApi('/mr/cfg',c);MR.c=r.cfg;toast(MR.c.on!==false?`☀️ Morgen-Bericht um ${MR.c.h}:00`:'Morgen-Bericht aus')}catch(e){toast('Server: '+e.message)}MR.busy=false;const el=$('#mrBox');if(el){el.outerHTML=mrHtml();mrBind()}}
 function mrBind(){const o=$('#mrOn');if(!o)return;o.onchange=e=>mrSet({on:e.target.checked});document.querySelectorAll('#mrH [data-h]').forEach(b=>b.onclick=()=>mrSet({h:+b.dataset.h}));
  $('#mrTest').onclick=async()=>{try{const r=await lvApi('/mr/cfg',{test:true});toast(r&&r.ok?'☀️ Bericht gesendet':'Kein Bericht')}catch(e){toast('Server: '+e.message)}}}
-function puCard(){return `<div class="card"><h4><span>Push vom Server</span>${PU.on?'<span class="ok" style="font-size:12px">an</span>':''}</h4>
- ${!lvTokOK()?'<div class="mut" style="font-size:12px">Erst oben am Server anmelden.</div>':`<div class="row" style="flex-wrap:wrap">${PU.on?'<button id="puTest">Test-Push senden</button><button id="puOff">Ausschalten</button>':'<button id="puOn" class="on">Einrichten</button>'}<button id="puDia">🔍 Diagnose</button><button id="puGen">VAPID_JWK erzeugen</button></div>`}
+function puCard(){return `<div class="card"><h4><span>Push vom Server</span>${puHere()?'<span class="ok" style="font-size:12px">auf diesem Gerät an</span>':'<span class="mut" style="font-size:12px">auf diesem Gerät aus</span>'}</h4>
+ ${!lvTokOK()?'<div class="mut" style="font-size:12px">Erst oben am Server anmelden.</div>':`<div class="row" style="flex-wrap:wrap">${puHere()?'<button id="puTest">Test-Push senden</button><button id="puOff">Ausschalten</button>':'<button id="puOn" class="on">Einrichten</button>'}<button id="puDia">🔍 Diagnose</button><button id="puGen">VAPID_JWK erzeugen</button></div>`}
  <div id="puMsg" style="font-size:13px"></div><div id="puGenOut" style="font-size:11px;word-break:break-all"></div>
  ${PU.on&&lvTokOK()?mrHtml():''}
  <div class="mut" style="font-size:11px">Dein Server prüft jede Minute Preis-Alarme, Stops/Ziele, ausgelöste Orders und Live-Analyse-Marken und meldet sie – auch wenn die App zu ist. Bot-Trades und Live-Analysen rechnet der Server selbst, Hand-Trades werden beim Öffnen der App gebucht.</div></div>`}
 function puBind(){mrBind();const o=$('#puOn');if(o)o.onclick=puEnable;const dg=$('#puDia');if(dg)dg.onclick=puDiag;const t=$('#puTest');if(t)t.onclick=async()=>{try{const r=await lvApi('/push/test',{});$('#puMsg').innerHTML=(r.sent?'<span class="ok">Gesendet ✅ – App jetzt schließen, kommt in Sekunden</span>':'<span class="warn">Nicht zugestellt – „🔍 Diagnose“ antippen</span>')+(r.res&&r.res.length?'<br><span class="mut" style="font-size:11px">'+r.res.map(x=>`${x.name} (${x.host}): ${x.status||x.err||x.skip}${x.txt?' · '+x.txt:''}`).join('<br>')+'</span>':'')}catch(e){$('#puMsg').innerHTML='<span class="bad">'+e.message+'</span>'}};
- const f=$('#puOff');if(f)f.onclick=async()=>{PU.on=false;puBar(false);try{await lvApi('/push/unsub',{dev:DEVID});const reg=await navigator.serviceWorker.ready;const s=await reg.pushManager.getSubscription();if(s)await s.unsubscribe()}catch(_){}PU.on=false;puSave();lvOpen()};
+ const f=$('#puOff');if(f)f.onclick=async()=>{pdSet(false);puBar(false);try{await lvApi('/push/unsub',{dev:DEVID})}catch(_){}try{const reg=await navigator.serviceWorker.ready;const s=await reg.pushManager.getSubscription();if(s)await s.unsubscribe()}catch(_){}
+  /* erst wenn KEIN Gerät mehr Push hat, ruht auch die Wachliste – andere Geräte bleiben an */try{const d=await lvApi('/push/diag');if(d&&Array.isArray(d.subs)&&!d.subs.some(x=>x.dev!==DEVID)){PU.on=false;puSave()}}catch(_){}lvOpen()};
  const g=$('#puGen');if(g)g.onclick=async()=>{const kp=await crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},true,['sign','verify']);const j=await crypto.subtle.exportKey('jwk',kp.privateKey);const s=JSON.stringify({kty:j.kty,crv:j.crv,x:j.x,y:j.y,d:j.d});
   $('#puGenOut').innerHTML=`In Cloudflare als Secret <b>VAPID_JWK</b> eintragen (nur einmal nötig):<br><code>${s}</code><br><button id="puCp" style="margin-top:4px">Kopieren</button>`;$('#puCp').onclick=()=>{navigator.clipboard&&navigator.clipboard.writeText(s).then(()=>toast('Kopiert ✅'),()=>toast('Bitte markieren und kopieren'))}}}
 
