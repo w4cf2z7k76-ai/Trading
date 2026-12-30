@@ -2378,7 +2378,7 @@ function renderWL(){renderUD();{const f=$('#fgOut');if(f)f.innerHTML=fgHTML()}if
 $('#bWL').onclick=()=>{$('#mWL').classList.add('open');if(FEAT.fng)fgLoad().then(()=>{const f=$('#fgOut');if(f)f.innerHTML=fgHTML()});if(!UD.last||Date.now()-UD.last.t>9e4)udLoad();renderWL();if(WLM==='list')wlLoad()};$('#wlR').onclick=wlLoad;
 
 /* ---------- Einstellungen: Benachrichtigungen & Sicherung ---------- */
-const BKX=k=>k.startsWith('wdesk')&&!k.startsWith('wdesk_liq_')&&!k.startsWith('wdesk_oi');
+const BKX=k=>k!=='wdesk_lvtok'&&k!=='wdesk_live'&&k.startsWith('wdesk')&&!k.startsWith('wdesk_liq_')&&!k.startsWith('wdesk_oi');
 let bkPend=null;
 function renderSet(){const el=$('#setOut'),ok=ntOK(),lb=store('wdesk_lastbk');const days=lb?Math.floor((Date.now()-lb)/864e5):null;
  const cb=(k,t)=>`<label class="row" style="margin:4px 0"><input type="checkbox" data-nt="${k}" ${NT[k]?'checked':''}> ${t}</label>`;
@@ -2411,7 +2411,7 @@ async function bkExport(){const d={};Object.keys(localStorage).filter(BKX).forEa
  if(f&&navigator.canShare&&navigator.canShare({files:[f]})){navigator.share({files:[f],title:'Wellen-Desk Sicherung'}).then(done).catch(()=>{});return}
  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([txt],{type:'application/json'}));a.download=name;document.body.appendChild(a);a.click();a.remove();done()}
 $('#bkFile').onchange=e=>{const f=e.target.files&&e.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{try{const j=JSON.parse(r.result);if(j.app!=='wellen-desk'||!j.data)throw 0;bkPend=j;renderSet()}catch(_){toast('Keine gültige Wellen-Desk-Sicherung')}};r.readAsText(f)};
-async function bkApply(){if(!bkPend)return;try{await shotClear();for(const [k,v] of Object.entries(bkPend.shots||{}))await shotPut(k,v)}catch(e){}Object.keys(localStorage).filter(BKX).forEach(k=>localStorage.removeItem(k));Object.entries(bkPend.data).forEach(([k,v])=>{try{localStorage.setItem(k,v)}catch(_){}});
+async function bkApply(){if(!bkPend)return;try{await shotClear();for(const [k,v] of Object.entries(bkPend.shots||{}))await shotPut(k,v)}catch(e){}Object.keys(localStorage).filter(BKX).forEach(k=>localStorage.removeItem(k));Object.entries(bkPend.data).forEach(([k,v])=>{if(!BKX(k))return;try{localStorage.setItem(k,v)}catch(_){}});
  try{localStorage.setItem('wdesk_lastbk',JSON.stringify(bkPend.t))}catch(_){}toast('Wiederhergestellt – App lädt neu');setTimeout(()=>location.reload(),600)}
 $('#bSet').onclick=()=>{renderSet();$('#mSet').classList.add('open')};
 
@@ -3216,9 +3216,9 @@ function bxHandBind(el){el.querySelectorAll('[data-bxa]').forEach(b=>b.onclick=(
   if(e.op==='sl'){const p=num(v);if(!fin(p)){toast('Preis eingeben');return}bxAct({op:'sl',id:e.id,code:e.code,mode:e.code?'fut':undefined,price:p})}
   else{const Z=v.split(/[;\s]+/).map(num).filter(fin).slice(0,3);if(!Z.length){toast('Mind. ein Ziel eingeben');return}const pc=Z.length===1?[100]:Z.length===2?[50,50]:[50,30,20];bxAct({op:'tp',id:e.id,code:e.code,mode:e.code?'fut':undefined,tps:Z.map((p,i)=>({p,pct:pc[i]}))})}};
  const no=el.querySelector('#bxeNo');if(no)no.onclick=()=>{BXE=null;renderPanel()}}
-async function bxAct(b){toast('Sende an Bybit …');try{const r=await lvApi('/bx/hand',b,30000);if(b.op==='cancel'&&BXS&&BXS.hand){BXS.hand=BXS.hand.filter(x=>x.id!==b.id);if(S.tab==='spot'||S.tab==='fut')renderPanel()}toast((r.events&&r.events[0])||({be:'Stop auf Einstand gesetzt',sl:'Stop geändert',tp:'Ziele neu gelegt',part:'Teil geschlossen'})[b.op]||'Erledigt');
+async function bxAct(b){let accepted=false;toast('Sende an Bybit …');try{const r=await lvApi('/bx/hand',b,30000);accepted=r.ok===true;if(b.op==='cancel'&&BXS&&BXS.hand){BXS.hand=BXS.hand.filter(x=>x.id!==b.id);if(S.tab==='spot'||S.tab==='fut')renderPanel()}toast((r.events&&r.events[0])||({be:'Stop auf Einstand gesetzt',sl:'Stop geändert',tp:'Ziele neu gelegt',part:'Teil geschlossen'})[b.op]||'Erledigt');
   (r.events||[]).forEach(e=>{const[t,...x]=e.split(' · ');notify('trade',t,x.join(' · '),{tab:S.tab})});if(r.warn&&r.warn.length)setTimeout(()=>toast('⚠️ '+r.warn.join(' · ')),2500);if(r.hist){BXS=Object.assign(BXS||{},{hist:r.hist});bxMerge()}}
- catch(e){toast('Bybit: '+e.message)}LVD.ts=0;lvRefresh(true);bxRefresh(true)}
+ catch(e){toast('Bybit: '+e.message)}LVD.ts=0;lvRefresh(true);bxRefresh(true);return accepted}
 // Bybit-Trades (Bots + Hand) ins Trade-Tagebuch, mit 🟠 markiert
 function bxInbMerge(){if(!BXS||!Array.isArray(BXS.inb))return;const k='wdesk_bxinb_'+(BXS.acc==='live'?'l':'d'),t0=+store(k)||0;let mx=t0,n=0;
  BXS.inb.forEach(e=>{if(!(e.t>t0)||INB.some(x=>x.id===e.id))return;mx=Math.max(mx,e.t);n++;INB.push({id:e.id,t:e.t,kind:'bot',title:e.title,body:(e.body||'')+' · ☁️ Server',nav:{sym:e.sym||null,tab:'bots'},read:false})});
@@ -3240,7 +3240,7 @@ function bxCfg(){if(!lvTokOK())return Promise.resolve();syNudge();const L=AC.bot
  return lvApi('/bx/cfg',{bots:L.map(b=>{const{st,...r}=b;return r}),map,dlb:FEAT.guard&&GD.bmax>0?GD.bmax:0,rmax:FEAT.guard&&GD.rmax>0?GD.rmax:0,dmax:FEAT.guard&&GD.dmax>0?GD.dmax:0,cal:gdCal()}).then(r=>{if(!isLvT()){BXS=r;BXS.t=Date.now()}if(S.tab==='bots')renderBots()}).catch(e=>toast('Bybit: '+(e.code==='notfound'?'Server ist noch alt – worker.js (v1.7) einspielen':e.message)))}
 let bxBusy=false;
 async function bxRefresh(force){if(bxBusy&&force){BX.again=true;return}if(bxBusy||!lvTokOK()||!(AC.bots.some(b=>b.ex==='bybit')||BYm()))return;if(!force&&BXS&&Date.now()-BXS.t<20000)return;bxBusy=true;
- try{const r0=await lvApi('/bx/state',{});if((r0.acc==='live')!==isLvT())return;BXS=r0;BXS.t=Date.now();bxMerge();if(S.tab==='bots'&&!document.hidden)renderBots();if(S.tab==='spot'||S.tab==='fut')renderPanel();try{if($('#mAcct').classList.contains('open'))renderAcct();tkChips()}catch(_){}if($('#mLive').classList.contains('open')){const o=$('#bxOut');if(o)o.innerHTML=bxOutHTML()}}catch(_){}finally{bxBusy=false;if(BX.again){BX.again=false;setTimeout(()=>bxRefresh(true),50)}}}
+ try{const rev=BX.stateRev,r0=await lvApi('/bx/state',{});if(rev!==BX.stateRev||(r0.acc==='live')!==isLvT())return;BXS=r0;BXS.t=Date.now();bxMerge();if(S.tab==='bots'&&!document.hidden)renderBots();if(S.tab==='spot'||S.tab==='fut')renderPanel();try{if($('#mAcct').classList.contains('open'))renderAcct();tkChips()}catch(_){}if($('#mLive').classList.contains('open')){const o=$('#bxOut');if(o)o.innerHTML=bxOutHTML()}}catch(_){}finally{bxBusy=false;if(BX.again){BX.again=false;setTimeout(()=>bxRefresh(true),50)}}}
 function bxAuto(){if(!BXS||Date.now()-BXS.t>20000)setTimeout(()=>bxRefresh(),50)}
 setInterval(()=>{if(!document.hidden&&S.tab==='bots')bxRefresh()},20000);
 /* 🎲 Kelly-Bot: Anzeige, Gewinn entnehmen, Budget ändern */
@@ -3299,13 +3299,16 @@ function bxOutHTML(){if(!BXS)return '<span class="mut">Noch nicht geladen</span>
  {const d=BXS.day;if(d&&d.lock)L.push(`<span class="bad">🛑 Tagesverlust-Grenze erreicht (−${String(d.lock.loss).replace('.',',')} %) – Bybit-Bots gestoppt, keine neuen Orders bis Mitternacht. <a href="#" id="bxUnlock">Trotzdem freigeben</a></span>`);
   else if(d&&d.eq0&&BXS.equity!=null){const pl=BXS.equity-d.eq0,pc=pl/d.eq0*100;L.push(`<span style="font-size:12px">Heute <span class="${pl>=0?'ok':'bad'}">${money(pl)} (${pc>=0?'+':''}${pc.toFixed(2).replace('.',',')} %)</span>${d.lim>0?` · Grenze −${String(d.lim).replace('.',',')} %`:' · <span class="mut">keine Tagesgrenze</span>'}</span>`)}}
  (BXS.pos||[]).forEach(p=>L.push(`${p.dir>0?'<b class="ok">Long</b>':'<b class="bad">Short</b>'} ${p.label} ${ff(p.size)} @ ${fmt(p.entry)} · Stop ${p.sl?fmt(p.sl):'–'} · <span class="${p.upnl>=0?'ok':'bad'}">${money(p.upnl)}</span>`));
- if(!(BXS.pos||[]).length)L.push('<span class="mut">Keine offene Position bei Bybit</span>');
+ if(!BXS.positionsChecked||BXS.bybitErr)L.push('<span class="warn">Positionen unklar – bei Bybit prüfen.</span>');
+ else if(!(BXS.pos||[]).length)L.push('<span class="mut">Keine offene USDT-Futures-Position gemeldet</span>');
  (BXS.hist||[]).slice(0,5).forEach(t=>L.push(`<span class="mut" style="font-size:12px">${new Date(t.t1).toLocaleString('de-DE',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})} · ${t.label} ${t.dir>0?'Long':'Short'} · ${t.why} · <span class="${t.pnl>=0?'ok':'bad'}">${money(t.pnl)}</span></span>`));
  {const c=BXS.conn||{},sx=srvStale();if(sx)L.push(`<span class="bad" style="font-size:12px">${srvStaleTxt(sx)}</span>`);else if(c.down)L.push(`<span class="bad" style="font-size:12px">❌ Hintergrund-Läufe erreichen Bybit seit ${c.okT?laAgo(c.okT).replace(/^vor /,''):'längerem'} nicht (${/403/.test(c.failMsg||'')?'Rechenzentrum von Bybit gesperrt':c.failMsg||'Fehler'}) – Stop und Ziele liegen weiter bei Bybit.</span>`);
   else if(c.okT)L.push(`<span class="mut" style="font-size:12px">☁️ Hintergrund-Verbindung zu Bybit ok${BXS.via?' · über Europa ('+BXS.via+')':''}${c.failT&&Date.now()-c.failT<36e5?` · einzelne Aussetzer (zuletzt ${laAgo(c.failT)}${/403/.test(c.failMsg||'')?', 403 – Cloudflare-Rechenzentrum von Bybit gesperrt':''}) – wird jede Minute neu versucht, kein Signal geht verloren`:''}</span>`)}
  if(BXS.calp&&BXS.calp.u>Date.now())L.push(`<span class="warn" style="font-size:12px">⏸ Termin-Pause bis ${calHM(BXS.calp.u)} (${calName(BXS.calp.n)||BXS.calp.n}) – Bybit-Bots eröffnen nichts Neues</span>`);
  (BXS.err||[]).filter(e=>!/HTTP 403/.test(e.m)).slice(0,3).forEach(e=>L.push(`<span class="warn" style="font-size:12px">⚠️ ${laAgo(e.t)}: ${e.m}</span>`));
- if(BXS.kill&&AC.bots.some(b=>b.ex==='bybit'&&b.state==='run'))L.push(`<span class="warn" style="font-size:12px">⛔ Not-Aus war aktiv – Bybit-Bots sind pausiert. <a href="#" id="bxUnkill">Wieder freigeben</a></span>`);
+ if(BXS.stopActive===true)L.push('<span class="warn">⛔ Not-Aus aktiv: Demo-Bots gesperrt. Offene Orders und Positionen bei Bybit prüfen. Handpositionen bleiben offen. <a href="#" id="bxUnkill">Not-Aus aufheben</a></span>');
+ else if(BXS.acc!=='live'&&BXS.stopActive!==false)L.push('<span class="warn">Not-Aus-Status unklar – Server prüfen.</span>');
+ else if(BXS.kill&&!BXS.day?.lock&&BXS.legacyPause)L.push('<span class="warn">Frühere Bot-Pause. <a href="#" id="bxUnkill">Pause aufheben</a></span>');
  return L.join('<br>')}
 function bxLimR(){const el=$('#bxLim');if(!el)return;const cur=BXS&&BXS.day?BXS.day.lim:3;
  el.innerHTML=[0,2,3,5,10].map(v=>`<button data-c="${v}" class="${+cur===v?'on':''}">${v?'−'+v+' %':'Aus'}</button>`).join('');
@@ -3353,7 +3356,7 @@ function ovHTML(){const d0=new Date();d0.setHours(0,0,0,0);const T0=d0.getTime()
  {const R=AC.bots.filter(b=>b.state==='run'),bb=R.filter(b=>b.ex==='bybit').length;let b=R.length?R.map(x=>`<div>🤖 ${x.label||x.type}${x.ex==='bybit'?' · 🟠 Bybit':''}</div>`).join(''):'<span class="mut">Kein Bot aktiv</span>';
   let srv='';try{srv=bb===R.length?'☁️ Bybit-Bots laufen immer auf dem Server':svAct()?'☁️ Server übernimmt bei geschlossener App':'<span class="warn">Server-Betrieb aus – App-Demo-Bots laufen nur bei offener App</span>'}catch(_){}
   {const sx=srvStale();if(sx)b+=`<div class="bad" style="font-size:12px;margin-top:4px">${srvStaleTxt(sx)}</div>`;const cp=calPauseNow()||(BXS&&BXS.calp&&BXS.calp.u>Date.now()?{...BXS.calp,n:calName(BXS.calp.n)||BXS.calp.n}:null);if(R.length&&cp)b+=`<div class="warn" style="font-size:12px;margin-top:4px">⏸ Termin-Pause bis ${calHM(cp.u)} (${cp.n}) – keine neuen Bot-Trades</div>`}
-  if(R.length)b+=`<div class="mut" style="font-size:12px;margin-top:4px">${srv}${bb&&BXS&&BXS.kill?' · ⛔ Not-Aus war aktiv':''}</div>`;h+=sec(`🤖 Bots (${R.length} aktiv)`,b)}
+  if(R.length)b+=`<div class="mut" style="font-size:12px;margin-top:4px">${srv}${bb&&BXS&&BXS.stopActive?' · ⛔ Not-Aus aktiv':''}</div>`;h+=sec(`🤖 Bots (${R.length} aktiv)`,b)}
  // Termine
  {const now=Date.now(),E=(CAL.ev||[]).filter(e=>e.t>now&&e.s>=2&&(!CAL.cc||!CAL.cc.length||CAL.cc.includes(e.cc))).slice(0,4);
   h+=sec('🗓️ Nächste Termine',E.length?E.map(e=>`<div>${'★'.repeat(e.s)} <b>${new Date(e.t).toLocaleString('de-DE',{weekday:'short',hour:'2-digit',minute:'2-digit'})}</b> · ${e.cc} ${e.title} <span class="mut">(in ${calIn(e.t-now)})</span></div>`).join(''):`<span class="mut">${CAL.ev?'Keine wichtigen Termine in Sicht':'Kalender lädt …'}</span>`)}
@@ -3385,10 +3388,22 @@ function bxCard(){return `<div class="card"><h4><span>🟠 Bybit Demo · Bots</s
  <div style="font-size:12px;margin-top:8px">Tagesverlust-Grenze <span class="mut">(stoppt Bybit-Bots + Handorders bis Mitternacht)</span></div>
  <span class="chips" id="bxLim" style="margin:4px 0 0"></span>
  <div class="row"><button id="bxRef">🔄 Aktualisieren</button><button id="bxKill" class="danger">⛔ Not-Aus</button></div></div>`}
-function bxBind(){const r=$('#bxRef');if(!r)return;const out=()=>{$('#bxOut').innerHTML=bxOutHTML();bxLimR();const ul=$('#bxUnlock');if(ul)ul.onclick=async e=>{e.preventDefault();if(Date.now()-(BX.uT||0)>2500){BX.uT=Date.now();toast('Nochmal tippen: Sperre für heute aufheben');return}BX.uT=0;try{BXS=await lvApi('/bx/unkill',{});BXS.t=Date.now();out();toast('Sperre für heute aufgehoben')}catch(er){toast(er.message)}};const u=$('#bxUnkill');if(u)u.onclick=async e=>{e.preventDefault();try{BXS=await lvApi('/bx/unkill',{});BXS.t=Date.now();out();toast('Bybit-Bots freigegeben')}catch(er){toast(er.message)}}};
- r.onclick=async()=>{$('#bxOut').innerHTML='<span class="mut">Lädt …</span>';try{BXS=await lvApi('/bx/state',{});BXS.t=Date.now()}catch(e){$('#bxOut').innerHTML=`<span class="bad">${e.code==='notfound'?'Server ist noch alt – worker.js (v1.7) einspielen':e.message}</span>`;return}out()};
- $('#bxKill').onclick=async()=>{if(Date.now()-(BX.kT||0)>2500){BX.kT=Date.now();toast('Nochmal tippen: ALLE Bybit-Bot-Positionen schließen und Bots pausieren');return}BX.kT=0;
-  $('#bxOut').innerHTML='<span class="mut">Schließe alles …</span>';try{BXS=await lvApi('/bx/kill',{});BXS.t=Date.now();toast('⛔ Not-Aus: Bybit-Bot-Positionen geschlossen, Bots pausiert')}catch(e){toast('Bybit: '+e.message)}out()};
+function bxBind(){const r=$('#bxRef');if(!r)return;
+ // Auch schon laufende Statusabfragen dürfen den alten Stand nicht zurückbringen.
+ const unknown=()=>{BX.stateRev=(BX.stateRev||0)+1;BXS=null;OVG=null;const el=$('#bxOut');if(el)el.textContent='⚠️ Not-Aus und Positionen unklar – bei Bybit prüfen und hier aktualisieren.'};
+ const out=()=>{$('#bxOut').innerHTML=bxOutHTML();bxLimR();const ul=$('#bxUnlock');if(ul)ul.onclick=async e=>{e.preventDefault();if(Date.now()-(BX.uT||0)>2500){BX.uT=Date.now();toast('Nochmal tippen: Sperre für heute aufheben');return}BX.uT=0;try{BXS=await lvApi('/bx/unkill',{dayOnly:true});BX.stateRev=(BX.stateRev||0)+1;BXS.t=Date.now();out();toast('Sperre für heute aufgehoben')}catch(er){unknown();toast(er.message)}};const u=$('#bxUnkill'),epoch=BXS?.stopActive?BXS.stopEpoch:null;
+ if(u)u.onclick=async e=>{e.preventDefault();if(!confirm('Demo-Bots wieder freigeben? Neue Einstiege sind möglich.'))return;
+  try{BXS=await lvApi('/bx/unkill',epoch==null?{legacy:true}:{stopEpoch:epoch});BX.stateRev=(BX.stateRev||0)+1;BXS.t=Date.now();out();
+   toast(BXS.stopActive===false&&!BXS.legacyPause?'Bot-Pause aufgehoben. Tagesgrenzen bleiben bestehen.':'Freigabe nicht bestätigt – Status prüfen')}
+  catch(er){unknown();toast(er.message)}}};
+ r.onclick=async()=>{const rev=BX.stateRev;$('#bxOut').innerHTML='<span class="mut">Lädt …</span>';
+  try{const state=await lvApi('/bx/state',{});if(rev!==BX.stateRev)return;BXS=state;BXS.t=Date.now()}
+  catch(e){if(rev!==BX.stateRev)return;unknown();toast(e.code==='notfound'?'Server ist noch alt – worker.js (v1.7) einspielen':e.message);return}out()};
+ $('#bxKill').onclick=async()=>{if(Date.now()-(BX.kT||0)>2500){BX.kT=Date.now();toast('Nochmal tippen: Bybit-Demo-Bots sperren und Schließen anfordern. Handpositionen bleiben offen.');return}BX.kT=0;
+  $('#bxOut').textContent='Not-Aus wird angefordert …';
+  try{BXS=await lvApi('/bx/kill',{statusV:1},35000);BX.stateRev=(BX.stateRev||0)+1;BXS.t=Date.now();
+   toast(BXS.stopActive===true&&BXS.ok===true?'⛔ Demo-Bots gesperrt. Schließung bei Bybit prüfen.':'⚠️ Not-Aus nicht vollständig bestätigt. Bybit prüfen!')}
+  catch(e){unknown();toast('⚠️ Not-Aus unbestätigt – Bybit prüfen! '+e.message);return}out()};
  out();if(lvTokOK()&&(!BXS||Date.now()-BXS.t>20000))r.onclick()}
 
 /* ---------- ☁️ Bots auf dem Server: Karte im Live-Konto ---------- */
@@ -4183,7 +4198,7 @@ function ldSpec(c){return (kind,k)=>({key:c.key+':'+kind+(k!=null?k:''),c,kind,k
 function ldInfo(c,kind,k,v){const q=+c.qty,e=kind==='e'?v:+c.entry,d=c.dir,pc=(v-c.entry)/c.entry*100*d,qk=fin(q)&&q>0;
  if(kind==='sl'){const r=qk&&fin(e)?(v-e)*d*q:null;return `Stop ${fmt(v)}${r!=null?' · Risiko '+money(r):' · '+ff(((v-e)/e*100*d).toFixed(2))+' %'}`}
  if(kind==='t'){const t=(c.tps||[])[k]||{},g=qk&&fin(e)?(v-e)*d*q*((t.pct!=null?t.pct:100)/100):null;return `Ziel ${k+1} ${fmt(v)}${g!=null?' · '+(g>=0?'+':'')+money(g):' · '+ff(((v-e)/e*100*d).toFixed(2))+' %'}`}
- const r=qk&&fin(c.sl)?(v-c.sl)*d*q:null;return `Einstieg ${fmt(v)} · ${pc>=0?'+':''}${ff(pc.toFixed(2))} %${r!=null?' · Risiko '+money(-Math.abs(r)):''}${ldCross(c,v)?' · ⚡ wird sofort ausgeführt':''}`}
+ const r=qk&&fin(c.sl)?(v-c.sl)*d*q:null;return `Einstieg ${fmt(v)} · ${pc>=0?'+':''}${ff(pc.toFixed(2))} %${r!=null?' · Risiko '+money(-Math.abs(r)):''}${ldCross(c,v)?(c.src==='o'?' · ⚡ wird sofort ausgeführt':' · ⛔ keine Ersatzorder'):''}`}
 function ldCross(c,v){const ref=lastP();return c.typ==='limit'&&fin(ref)&&c.dir*(v-ref)>=0}
 /* ⚡ Schnellknöpfe: Positionslinie (Einstieg) antippen → Break-even / ½ schließen / schließen */
 function ehHit(x,y){if(S.tab==='heat'||y>PH||x>PW*.62)return null;let b=null,bd=13;EH.forEach(h=>{const d=Math.abs(h.y-y);if(d<bd){bd=d;b=h}});return b}
@@ -4204,7 +4219,7 @@ async function ldApply(h,v,undo){const c=h.c,nm=h.kind==='e'?'Einstieg':h.kind==
  else if(c.src==='o'){const o=c.o;if(h.kind==='e'&&!undo&&ldCross(c,v)){if(syRO())return false;const px=lastP();AC.ord=AC.ord.filter(x=>x!==o);o.price=v;const p=openPos(o,px);if(p){toast(`⚡ ${TYPN[o.type]} ${p.dir>0?'Long':'Short'} sofort ausgeführt @ ${fmt(px)}`);notify('trade',`📥 ${p.label}: ${TYPN[o.type]} ausgeführt`,`${p.dir>0?'Long':'Short'} @ ${fmt(px)}`,{tab:pmode(p)})}else{AC.ord.push(o);toast('Ausführung verworfen – Stop/Guthaben passt nicht')}after();return 'done'}
   if(h.kind==='e')o.price=v;else if(h.kind==='sl')o.sl=v;else if(o.tps[h.k])o.tps[h.k].p=v;after();toast(`${nm} → ${fmt(v)}`)}
  else{const x=c.x,base={id:x.id,code:x.code,mode:x.mode};
-  if(h.kind==='e'){const cr=ldCross(c,v);x.entry=v;req();await bxAct({...base,op:'amend',price:v,cross:cr});if(cr)return 'done'}
+  if(h.kind==='e'){if(ldCross(c,v)){toast('Über den Markt gezogen – keine Änderung. Order bei Bybit prüfen.');return false}return await bxAct({...base,op:'amend',price:v})?'done':false}
   else if(h.kind==='sl'){x.sl=v;const lp=(LVD.pos||[]).find(q=>q.symbol===x.code);if(lp)lp.stopLoss=String(v);req();await bxAct({...base,op:'sl',price:v})}
   else{const tps=(x.tps||[]).map((t,i)=>({p:i===h.k?v:+(t.p!=null?t.p:t),pct:t.pct!=null?+t.pct:100,hit:!!t.hit}));if(x.tps[h.k])x.tps[h.k].p=v;req();await bxAct({...base,op:'tp',tps:tps.filter(t=>!t.hit).map(t=>({p:t.p,pct:t.pct}))})}}
  return true}
