@@ -12,7 +12,7 @@
 //   ANTHROPIC_API_KEY  (Secret)  für die Claude-Analyse in der App (console.anthropic.com)
 //   ALLOWED_ORIGIN     (Text)    https://w4cf2z7k76-ai.github.io
 
-const VERSION = '4.69';
+const VERSION = '4.70';
 const LTF = { '15m': '5m', '1h': '15m', '4h': '1h', '1D': '4h' }; // feiner Einstieg: kleinere Zeiteinheit
 const HOSTS = { demo: 'https://api-demo.bybit.com', live: 'https://api.bybit.com' };
 const RECV = '10000';
@@ -1286,6 +1286,15 @@ async function bxAmendSafe(env, cat, p, body) {
     throw e;
   }
 }
+// Nur den tatsächlich gemeldeten offenen Einstieg übernehmen, nicht das Amend-ACK.
+function bxReadEntry(p, o) {
+  if (!o || !p.oid || o.orderId !== p.oid || o.orderLinkId !== 'wh' + p.id || o.symbol !== p.code ||
+      o.orderStatus !== (p.type === 'stop' ? 'Untriggered' : 'New')) return false;
+  const px = Number(p.type === 'stop' ? o.triggerPrice : o.price);
+  if (!(Number.isFinite(px) && px > 0)) return false;
+  p.entry = px;
+  return true;
+}
 async function bxOrderStatus(env, cat, code, link) {
   for (const path of ['/v5/order/realtime', '/v5/order/history']) {
     try { const r = await bxCall(env, 'GET', path, { category: cat, symbol: code, orderLinkId: link }); const o = (r.list || [])[0]; if (o) return o; } catch (_) {}
@@ -1304,6 +1313,7 @@ async function bxSpotFills(env, p) {
 async function bxSpotRun(env, bx, p, now, ev, log) {
   if (!p.filled) {
     const o = await bxOrderStatus(env, 'spot', p.code, 'wh' + p.id);
+    bxReadEntry(p, o);
     const st = o && o.orderStatus;
     if (st === 'Filled' || st === 'PartiallyFilledCanceled') { const f = await bxSpotFills(env, p); if (!(f.net > 0)) return; p.filled = true; p.t0f = now; p.entry = f.bq ? f.bv / f.bq : p.entry; p.qtyNet = bxFloor(f.net, p.step); p.risk$ = Math.abs(p.entry - (p.sl || p.entry)) * p.qtyNet || p.risk$;
       ev.push({ title: `🟠 Bybit Demo: ${p.base} gekauft (Spot)`, body: `${deNum(p.qtyNet)} ${p.base} @ ${deNum(p.entry)}${p.sl ? ' · Stop ' + deNum(p.sl) + ' (Server)' : ''}`, sym: p.sym });
@@ -1393,6 +1403,50 @@ async function bxHistQ(env, b) {
 }
 
 async function bxHand(env, b, opt = {}) { const x = await withLock(env, { wait: 25, tm: opt.tm, prio: true }, () => bxHand0(env, b, opt)); if (!x) throw new Error('Server gerade beschäftigt – bitte gleich noch einmal'); return x.r; }
+async function bxCheckAmend(env, bx, p, b, cat, px, now) {
+  if (!Number.isSafeInteger(b.id) || b.id !== p.id || b.code !== p.code || b.mode !== p.mode ||
+      p.kind !== 'hand' || !p.oid || !['spot','fut'].includes(p.mode) || !['limit','stop'].includes(p.type) ||
+      ![1,-1].includes(p.dir) || (cat === 'spot' && p.dir !== 1)) throw new Error('Order-Zuordnung unklar – bitte aktualisieren');
+  const cfg = await env.WDESK.get('bxcfg', 'json') || {}, lim = liveLim(cfg);
+  if (bxLocked(cfg, now)) throw new Error('Tagesverlust-Grenze erreicht – keine Einstiegsänderung');
+  // Dieselbe Order belegt bereits einen Platz, keinen zusätzlichen.
+  if (bx.pos.filter(q => q.kind === 'hand').length > lim.pos) throw new Error('Live-Grenze: zu viele Positionen/Orders');
+  if (cat === 'linear' && !(Number.isFinite(p.levB) && p.levB >= 1 && p.levB <= lim.lev)) throw new Error('Live: Hebel unklar oder zu hoch');
+  const qty = cat === 'spot' ? p.qtyAsk : p.qty0b;
+  if (!(Number.isFinite(qty) && qty > 0)) throw new Error('Live: Menge unklar');
+  if (!(Number.isFinite(p.sl) && p.sl > 0 && p.dir * (px - p.sl) > 0)) throw new Error('Live: Stop-Loss passt nicht zum neuen Einstieg');
+  if (cat === 'linear') {
+    const pl = await bxCall(env, 'GET', '/v5/position/list', { category: cat, symbol: p.code });
+    const x = Array.isArray(pl.list) && pl.list.length === 1 && pl.list[0];
+    if (!x || x.symbol !== p.code || typeof x.size !== 'string' || !x.size.trim() || +x.size !== 0 ||
+        typeof x.leverage !== 'string' || !(+x.leverage >= 1 && +x.leverage <= lim.lev))
+      throw new Error('Bybit: Position offen oder Hebel unklar/zu hoch');
+  }
+  const query = { category: cat, symbol: p.code, orderId: p.oid };
+  if (cat === 'spot' && p.type === 'stop') query.orderFilter = 'StopOrder';
+  const orders = await bxCall(env, 'GET', '/v5/order/realtime', query);
+  const o = Array.isArray(orders.list) && orders.list.length === 1 && orders.list[0];
+  if (!o || o.orderId !== p.oid || o.orderLinkId !== 'wh' + p.id || o.symbol !== p.code ||
+      o.side !== (p.dir > 0 ? 'Buy' : 'Sell') || typeof o.qty !== 'string' || +o.qty !== qty ||
+      typeof o.cumExecQty !== 'string' || !o.cumExecQty.trim() || +o.cumExecQty !== 0 ||
+      o.orderStatus !== (p.type === 'stop' ? 'Untriggered' : 'New') || o.orderType !== (p.type === 'stop' ? 'Market' : 'Limit') ||
+      (cat === 'linear' && +o.stopLoss !== p.sl)) throw new Error('Bybit: Order nicht mehr eindeutig offen oder Schutz abweichend');
+  const ticker = await bxCall(env, 'GET', '/v5/market/tickers', { category: cat, symbol: p.code });
+  const matches = Array.isArray(ticker.list) ? ticker.list.filter(x => x?.symbol === p.code) : [];
+  const quote = matches.length === 1 ? matches[0] : null, mkt = Number(quote?.lastPrice);
+  if (!(Number.isFinite(mkt) && mkt > 0 && typeof quote.lastPrice === 'string')) throw new Error('Live: aktueller Kurs fehlt');
+  let executable = mkt;
+  if (p.type === 'limit') {
+    // Momentaufnahme: Bis zur Änderung bei Bybit kann sich das Orderbuch bewegen.
+    const bid = Number(quote.bid1Price), ask = Number(quote.ask1Price);
+    if (typeof quote.bid1Price !== 'string' || typeof quote.ask1Price !== 'string' ||
+        !Number.isFinite(bid) || !Number.isFinite(ask) || bid <= 0 || bid >= ask) throw new Error('Live: Bid/Ask unklar');
+    executable = p.dir > 0 ? ask : bid;
+    if (p.dir * (px - executable) >= 0) throw new Error('Live: Limit auf der falschen Marktseite (Bid/Ask)');
+  }
+  if (qty * Math.max(px, mkt, executable) > lim.usd) throw new Error('Live: Positionswert über der Grenze');
+  if ((p.type === 'limit' ? 1 : -1) * p.dir * (px - mkt) >= 0) throw new Error('Live: neuer Einstieg auf der falschen Marktseite');
+}
 async function bxHand0(env, b, opt = {}) {
   const KV = env.WDESK; if (!KV) throw new Error('Speicher (KV) fehlt');
   if (!(env.BYBIT_DEMO_KEY && env.BYBIT_DEMO_SECRET)) throw new Error('Kein Bybit-Demo-Schlüssel auf dem Server');
@@ -1469,23 +1523,18 @@ async function bxHand0(env, b, opt = {}) {
     if (!p) throw new Error('Position/Order nicht gefunden – evtl. schon geschlossen');
     const cat = p.mode === 'spot' ? 'spot' : 'linear';
     if (op === 'amend') { // Preis einer wartenden Einstiegs-Order ändern
+      if (env.__live && !liveOn(env)) throw new Error('Live-Handel ist auf dem Server gesperrt');
       if (p.filled) throw new Error('Order ist schon ausgeführt');
-      const tick = p.tick || (cat === 'spot' ? (await bxInstrSpot(env, p.code)).tick : (await bxInstr(env, p.code)).tick), px = bxRnd(+b.price, tick, 0); if (!(px > 0)) throw new Error('Preis fehlt');
+      const tick = p.tick || (cat === 'spot' ? (await bxInstrSpot(env, p.code)).tick : (await bxInstr(env, p.code)).tick), px = bxRnd(+b.price, tick, 0); if (!Number.isFinite(px) || !(px > 0) || !['number','string'].includes(typeof b.price)) throw new Error('Preis fehlt');
       const body = { category: cat, symbol: p.code, orderId: p.oid }; if (p.type === 'stop') body.triggerPrice = bxS(px, tick); else body.price = bxS(px, tick);
-      let amended = true;
-      if (b.cross && p.type === 'limit') { // Einstieg über/unter den Kurs gezogen → sofort ausführen: erst Market-Order, dann alte Limit-Order stornieren
-        // (kein Amend: Bybit storniert Post-Only-Orders sonst kommentarlos; schlägt die Market-Order fehl, bleibt die Limit-Order liegen)
-        amended = false; const nid = Math.max(now, p.id + 1);
-        const r2 = cat === 'linear'
-          ? await bxCall(env, 'POST', '/v5/order/create', { category: 'linear', symbol: p.code, side: p.dir > 0 ? 'Buy' : 'Sell', orderType: 'Market', qty: bxS(p.qty0b, p.step), stopLoss: bxS(p.sl, tick), slTriggerBy: p.trig || 'LastPrice', tpslMode: 'Full', positionIdx: 0, orderLinkId: 'wh' + nid })
-          : await bxCall(env, 'POST', '/v5/order/create', { category: 'spot', symbol: p.code, side: 'Buy', orderType: 'Market', qty: bxS(p.qtyAsk, p.step), marketUnit: 'baseCoin', orderLinkId: 'wh' + nid });
-        try { await bxCancelSafe(env, cat, p); } catch (e) { res.warn = ['Alte Limit-Order konnte nicht storniert werden – bitte bei Bybit prüfen']; }
-        p.id = nid; p.oid = r2.orderId; p.type = 'market';
-        if (cat === 'spot') { const log = m => res.warn = [...(res.warn || []), m]; await bxSpotRun(env, bx, p, now, ev, log); }
-      } else { await bxAmendSafe(env, cat, p, body); }
-      if (!p.filled) p.entry = px;
-      if (b.cross && cat === 'linear') { try { const pl2 = await bxCall(env, 'GET', '/v5/position/list', { category: 'linear', symbol: p.code }); const x = (pl2.list || []).find(y => bxNum(y.size, 0) > 0); if (x) { p.entry = bxNum(x.avgPrice, px); p.filled = true; p.t0 = now; res.warn = [...(res.warn || []), ...(await bxPlaceTPs(env, p, bxNum(x.size, p.qty0b)))]; } } catch (_) {} }
-      ev.push(p.filled ? { title: `🟠 Bybit Demo: ${p.label} ${p.dir > 0 ? 'Long' : 'Short'} ausgeführt`, body: `@ ${deNum(p.entry)} · Stop ${deNum(p.sl)}`, sym: p.sym } : { title: `🟠 Bybit Demo: Order ${p.label} geändert`, body: (amended ? 'neuer Preis ' : 'Market statt ') + deNum(px), sym: p.sym });
+      // Kein Market-Ersatz: Bis zur bestätigten Stornierung kann das alte Limit noch füllen.
+      if (b.cross) throw new Error('Über den Markt gezogen – keine Ersatzorder. Bestehende Order bei Bybit prüfen.');
+      if (env.__live) await bxCheckAmend(env, bx, p, b, cat, px, now);
+      const ack = await bxAmendSafe(env, cat, p, body);
+      if (!p.oid || ack?.orderId !== p.oid) throw new Error('Änderung unbestätigt – Order bei Bybit prüfen');
+      const current = await bxOrderStatus(env, cat, p.code, 'wh' + p.id);
+      if (!bxReadEntry(p, current) || p.entry !== px) res.warn = ['Preisänderung nicht bestätigt – bei Bybit prüfen'];
+      ev.push({ title: `🟠 Bybit Demo: Änderung ${p.label} angefordert`, body: 'Preis ' + deNum(px) + ' · Status bei Bybit prüfen', sym: p.sym });
     } else if (op === 'lclose') { // Position per Limit-Order (Reduce-Only) schließen
       if (!p.filled && p.kind === 'hand') throw new Error('Order ist noch nicht ausgeführt');
       const pct = Math.min(1, Math.max(.05, +b.pct || 1)); p.lcs = p.lcs || []; const n = (p.lcn = (p.lcn || 0) + 1);
@@ -1537,6 +1586,15 @@ async function bxHand0(env, b, opt = {}) {
 const bxDay = t => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Berlin' }).format(new Date(t));
 const bxLim = cfg => cfg.dayLim == null ? 3 : cfg.dayLim;
 const bxLocked = (cfg, now) => !!(cfg.lock && cfg.lock.d === bxDay(now));
+function bxClearDayLock(cfg) {
+  // Alte Tagessperren schrieben denselben Zeitstempel in lock.t und kill.
+  // Nur diesen Fall trennen; Schließaufträge für ältere Positionen gelten weiter.
+  if (cfg.dayKill == null && Number.isSafeInteger(cfg.lock.t) && cfg.lock.t > 0 && cfg.kill === cfg.lock.t) {
+    cfg.dayKill = cfg.kill;
+    delete cfg.kill;
+  }
+  cfg.lock = null;
+}
 // 🔒 Lauf-Sperre: nie zwei Bot-Läufe/Handaktionen gleichzeitig auf demselben Konto (sonst doppelte Orders oder überschriebener Stand)
 const LOCKS = {};
 // Sperre für Bot-Lauf/Hand-Order. prio (Hand-Order): ist die Sperre belegt, meldet sich die Order als „wartet“ an –
@@ -1561,6 +1619,14 @@ async function withLock(env, opt, fn) {
   if (opt.tm) opt.tm.wait = Date.now() - opt.tm.t0;
   try { return { r: await fn() }; } finally { try { await runLock(env, k, own, 'del', 0); } catch (_) {} }
 }
+async function bxStop(env, op = 'read', epoch) {
+  const stub = env.BYEU.get(env.BYEU.idFromName('eu1'), { locationHint: 'weur' });
+  const r = await stub.fetch('https://eu/bot-stop', { method: 'POST', body: JSON.stringify({ op, epoch }) });
+  const s = await r.json();
+  if (!r.ok || s.ok !== true || !Number.isSafeInteger(s.epoch) || s.epoch < 0 || typeof s.active !== 'boolean' ||
+      (op === 'kill' && !s.active) || (op === 'release' && (s.active || s.epoch !== epoch + 1))) throw new Error('Not-Aus nicht bestätigt – Status aktualisieren');
+  return s;
+}
 async function bxRun(env, opt = {}) { const x = await withLock(env, opt, () => bxRun0(env, opt)); return x ? x.r : { skip: 'busy' }; }
 // ⏱ Bot-Durchgang länger als 4 s → Aufteilung ins Fehler-Protokoll (höchstens alle 20 Min.; der längste Lauf dazwischen zählt)
 // mehrere Aufgaben gleichzeitig, höchstens n auf einmal
@@ -1577,7 +1643,11 @@ async function bxRun0(env, opt = {}) {
   if (!(env.BYBIT_DEMO_KEY && env.BYBIT_DEMO_SECRET)) return { skip: 'nokey' };
   const now = opt.now || Date.now(), t0run = Date.now();
   const [{ bx, cfg }, mp0, cp0, tf0] = await Promise.all([bxLoad(KV), env.__live ? null : KV.get('mpcfg', 'json'), env.__live ? null : KV.get('cpcfg', 'json'), env.__live ? null : KV.get('tfcfg', 'json')]); // alle Einstellungen gleichzeitig lesen
-  const run = Object.values(cfg.bots).filter(b => b.state === 'run' && b.type === 'elliott');
+  const stop = env.__live ? null : await bxStop(env).catch(() => null);
+  const blocked = !stop || stop.active;
+  // Je Lauf eigenes Objekt: keine Weitergabe zwischen parallelen Läufen oder an Live.
+  if (!blocked) env = Object.assign(Object.create(env), { __botEpoch: stop.epoch });
+  const run = blocked ? [] : Object.values(cfg.bots).filter(b => b.state === 'run' && b.type === 'elliott');
   const mpc = env.__live ? {} : (mp0 || {}), mpOn = Object.values(mpc).some(c => c && c.on);
   const cpc = env.__live ? {} : (cp0 || {}), cpOn = !!(cpc.on && (cpc.wallets || []).length);
   const tfc = env.__live ? tfCfg() : tfCfg(tf0), tfOn = tfc.on;
@@ -1606,12 +1676,12 @@ async function bxRun0(env, opt = {}) {
   // Tagesverlust-Grenze: Startguthaben je Tag (Berliner Zeit) merken, bei Überschreiten alles sperren bis Mitternacht
   { const dk = bxDay(now); let cdirty = false;
     if (!bx.day || bx.day.d !== dk) {
-      if (cfg.lock && cfg.lock.d !== dk) { cfg.lock = null; Object.values(cfg.bots).forEach(o => { o.resumeT = now; }); cdirty = true; ev.push({ title: '✅ Neuer Handelstag', body: 'Tagesverlust-Grenze zurückgesetzt · Bybit-Bots laufen wieder', sym: null }); }
+      if (cfg.lock && cfg.lock.d !== dk) { bxClearDayLock(cfg); cdirty = true; ev.push({ title: '✅ Neuer Handelstag', body: 'Tagesverlust-Grenze zurückgesetzt · andere Sperren bleiben bestehen', sym: null }); }
       bx.day = { d: dk, eq0: equity, t0: now };
     }
     const lim = bxLim(cfg), loss = bx.day.eq0 > 0 ? (bx.day.eq0 - equity) / bx.day.eq0 * 100 : 0; res.dayLoss = loss;
     if (lim > 0 && !cfg.lock && cfg.lockSkip !== dk && loss >= lim) {
-      cfg.lock = { t: now, d: dk, loss: +loss.toFixed(2), eq0: bx.day.eq0, eq: equity }; cfg.kill = now; cdirty = true;
+      cfg.lock = { t: now, d: dk, loss: +loss.toFixed(2), eq0: bx.day.eq0, eq: equity }; cfg.dayKill = now; cdirty = true;
       ev.push({ title: `🛑 Tagesverlust-Grenze erreicht (−${loss.toFixed(1).replace('.', ',')} %)`, body: `${bxMoney(equity - bx.day.eq0)} heute · Bybit-Bots gestoppt und Bot-Positionen geschlossen · keine neuen Handorders bis Mitternacht`, sym: null });
     }
     if (cdirty) await KV.put('bxcfg', JSON.stringify(cfg)); }
@@ -1631,7 +1701,7 @@ async function bxRun0(env, opt = {}) {
     try {
       if (!p.filled && hand) { // Limit-/Stop-Order von Hand: warten, bis Bybit füllt oder storniert
         if (sz > 0) { p.filled = true; p.entry = bxNum(x.avgPrice, p.entry); p.t0 = now; ev.push({ title: `🟠 Bybit Demo: ${p.label} ${p.dir > 0 ? 'Long' : 'Short'} ausgeführt`, body: `@ ${deNum(p.entry)} · Stop ${deNum(p.sl)}`, sym: p.sym }); (await bxPlaceTPs(env, p, sz)).forEach(m => log(`${p.label}: ${m}`)); }
-        else { const o = await bxOrderStatus(env, 'linear', p.code, 'wh' + p.id); const st = o && o.orderStatus; if (st === 'Cancelled' || st === 'Rejected' || st === 'Deactivated') { bx.pos = bx.pos.filter(q => q !== p); ev.push({ title: `🟠 Bybit Demo: Order ${p.label} storniert`, body: st, sym: p.sym }); } }
+        else { const o = await bxOrderStatus(env, 'linear', p.code, 'wh' + p.id); const st = o && o.orderStatus; bxReadEntry(p, o); if (st === 'Cancelled' || st === 'Rejected' || st === 'Deactivated') { bx.pos = bx.pos.filter(q => q !== p); ev.push({ title: `🟠 Bybit Demo: Order ${p.label} storniert`, body: st, sym: p.sym }); } }
         return;
       }
       if (!p.filled) {
@@ -1639,7 +1709,7 @@ async function bxRun0(env, opt = {}) {
         else { if (now - p.t0 > 3 * 60e3) { bx.pos = bx.pos.filter(q => q !== p); log(`${p.label}: Einstieg wurde bei Bybit nicht ausgeführt`); } return; }
       }
       if (sz <= 0) { p.gone = p.gone || now; if (await bxBook(env, bx, p, now, ev)) { try { await bxCall(env, 'POST', '/v5/order/cancel-all', { category: 'linear', symbol: p.code }); } catch (_) {} } return; }
-      const kill = !hand && cfg.kill && cfg.kill > p.t0, mpP = p.strat === 'mp', cpP = p.strat === 'cp', tfP = p.strat === 'tf';
+      const kill = !hand && (stop?.active || (cfg.kill && cfg.kill > p.t0) || (cfg.dayKill && cfg.dayKill > p.t0)), mpP = p.strat === 'mp', cpP = p.strat === 'cp', tfP = p.strat === 'tf';
       if (mpP && !p.close && p.texp && now >= p.texp - 15 * 60e3) p.close = 'Verfall';
       if ((!hand && (cpP ? !cpOn : mpP ? !(mpc[p.mpCur] && mpc[p.mpCur].on) : tfP ? !tfOn : (!c || c.state !== 'run'))) || kill || p.close) { await bxClose(env, p, x, p.close || (kill ? 'Not-Aus' : cpP ? 'Kopieren ausgeschaltet' : tfP ? 'Trendfolger ausgeschaltet' : 'Bot gestoppt')); return; }
       const m = await bxManage(env, p, x, now, pref);
@@ -1668,7 +1738,7 @@ async function bxRun0(env, opt = {}) {
   // 📅 Termin-Pause (★★★ USD): Bots eröffnen in diesem Fenster nichts Neues
   let calp = null; { const cc = calCfg(cfg.cal); if (cc && (cc.b > 0 || cc.a > 0) && run.length + (mpOn ? 1 : 0) + (cpOn ? 1 : 0) + (tfOn ? 1 : 0)) { try { calp = calPauseAt(await calEv(), now, cc.b, cc.a); } catch (_) {} } }
   bx.calp = calp;
-  const syms = [...new Set(run.map(b => b.key.slice(8)))];
+  const syms = cfg.lock ? [] : [...new Set(run.map(b => b.key.slice(8)))];
   const needOf = y => {
     const code = cfg.map[y]; if (!code) return null;
     const bots = run.filter(b => b.key.slice(8) === y && !bxPaused(bx, cfg, b.id) && !(cfg.kill && !(cfg.bots[b.id].resumeT > cfg.kill)));
@@ -1729,13 +1799,13 @@ async function bxRun0(env, opt = {}) {
   }
   mk('Bots: neue Trades prüfen');
   if (mpOn && calp) { ['BTC', 'ETH'].forEach(cur => { const c = mpc[cur], s = bx.bots['mp-' + cur]; if (c && c.on && s && !bx.pos.some(p => p.strat === 'mp' && p.mpCur === cur)) s.last = `⏸ Termin-Pause bis ${calHM(calp.u)} (${calp.n})`; }); }
-  if (mpOn && !cfg.lock && !dlb && !calp) { try { await mpRun(env, bx, cfg, mpc, equity, now, ev, log, bpos); } catch (e) { log('Max-Pain-Bot: ' + e.message); } }
+  if (!blocked && mpOn && !cfg.lock && !dlb && !calp) { try { await mpRun(env, bx, cfg, mpc, equity, now, ev, log, bpos); } catch (e) { log('Max-Pain-Bot: ' + e.message); } }
   mk('Max-Pain');
-  if (tfOn && !env.__live) { try { await tfRun(env, bx, cfg, tfc, equity, now, ev, log, bpos, dlb, calp, opt.tf || {}); } catch (e) { log('Trendfolger: ' + e.message); } }
+  if (!blocked && tfOn && !env.__live) { try { await tfRun(env, bx, cfg, tfc, equity, now, ev, log, bpos, dlb, calp, opt.tf || {}); } catch (e) { log('Trendfolger: ' + e.message); } }
   mk('Trendfolger');
   if (now - (bx.extT || 0) > 10 * 60e3) { try { await bxExtBook(env, bx, now, (bx.extT || now - 3 * 864e5) - 10 * 60e3); bx.extT = now; } catch (e) { log('Verlauf nachbuchen: ' + e.message); } }
   mk('Fremd-Buchungen');
-  if (cpOn && !env.__live && !cfg.lock) { try { await cpRun(env, bx, cpc, equity, now, ev, log, bpos, dlb, calp); } catch (e) { log('Wallet-Kopie: ' + e.message); } }
+  if (!blocked && cpOn && !env.__live && !cfg.lock) { try { await cpRun(env, bx, cpc, equity, now, ev, log, bpos, dlb, calp); } catch (e) { log('Wallet-Kopie: ' + e.message); } }
   mk('Wallet-Kopie');
   // Positionen, die gerade geschlossen werden sollen (Signalwechsel), sofort schließen
   for (const p of bx.pos.filter(p => p.close && !p.closing)) { try { await bxClose(env, p, bpos[p.code], p.close); } catch (e) { log(`${p.label}: Schließen fehlgeschlagen – ${e.message}`); } }
@@ -2162,6 +2232,15 @@ async function aiRun(env, b) {
 }
 
 // Bybit sperrt manche Cloudflare-Standorte (HTTP 403). Darum laufen alle
+// Not-Aus getrennt von Tageslimit und zeitverzögertem Konfigurations-KV.
+const bxIsBotEntry = (url, init) => url === HOSTS.demo + '/v5/order/create' && init.method === 'POST' &&
+  /^wd/.test(JSON.parse(init.body).orderLinkId || '') && JSON.parse(init.body).reduceOnly !== true;
+function bxStopState(kv) {
+  const s = kv.get('demo-stop');
+  if (s === undefined) return { epoch: 0, active: false };
+  if (!s || !Number.isSafeInteger(s.epoch) || s.epoch <= 0 || typeof s.active !== 'boolean') throw new Error('Not-Aus unklar');
+  return s;
+}
 // Bybit-Aufrufe über einen kleinen Baustein, der fest in Westeuropa steht.
 async function bxFetch(env, url, init, tmo) { // tmo (ms) nur bei Lese-Abfragen
   const te = () => Object.assign(new Error('keine Antwort in ' + tmo / 1000 + ' s'), { tmo: true });
@@ -2169,12 +2248,14 @@ async function bxFetch(env, url, init, tmo) { // tmo (ms) nur bei Lese-Abfragen
     let tid;
     try {
       const stub = env.BYEU.get(env.BYEU.idFromName('eu1'), { locationHint: 'weur' });
-      const go = (async () => { const r = await stub.fetch('https://eu/proxy', { method: 'POST', body: JSON.stringify({ url, init, tmo }) }); return r.json(); })();
+      const go = (async () => { const r = await stub.fetch('https://eu/proxy', { method: 'POST', body: JSON.stringify({ url, init, tmo, botEpoch: env.__botEpoch }) }); return r.json(); })();
       const j = tmo ? await Promise.race([go, new Promise((_, no) => { tid = setTimeout(() => no(te()), tmo + 1500); })]) : await go;
       if (j && j.ok) { BXVIA.eu = j.colo || 'eu'; return { status: j.status, txt: j.txt }; }
       if (tmo && j && j.tmo) throw te();
     } catch (e) { if (isTmo(e)) throw e; } finally { if (tid) clearTimeout(tid); }
   }
+  if (env.BYEU && init?.method === 'POST' && url.endsWith('/v5/order/amend')) throw new Error('Änderung unbestätigt – Order bei Bybit prüfen');
+  if (bxIsBotEntry(url, init)) throw new Error('Not-Aus oder Auftragsstatus unklar – Bybit prüfen, kein erneuter Versand');
   BXVIA.eu = null;
   const r = await fetch(url, tmo ? { ...init, signal: AbortSignal.timeout(tmo) } : init); return { status: r.status, txt: await r.text() };
 }
@@ -2188,7 +2269,25 @@ export class BybitEU {
         if (op === 'get') return Response.json({ ok: lockGet(L, k, own, now, Math.min(120e3, +ttl || 55e3), !!prio) });
         if (c && c.own === own) delete L[k]; return Response.json({ ok: true });
       }
-      const { url, init, tmo } = await req.json();
+      if (new URL(req.url).pathname === '/bot-stop') {
+        const { op, epoch } = await req.json(), kv = this.state.storage.kv;
+        let s = bxStopState(kv);
+        if (op === 'kill') {
+          s = { active: true, epoch: s.epoch + 1 };
+          kv.put('demo-stop', s);
+        } else if (op === 'release') {
+          if (!s.active || epoch !== s.epoch) return Response.json({ ok: false }, { status: 409 });
+          s = { active: false, epoch: s.epoch + 1 };
+          kv.put('demo-stop', s);
+        }
+        return Response.json({ ok: true, ...s });
+      }
+      const { url, init, tmo, botEpoch } = await req.json();
+      // Synchron bis zum Versand: keine neue Bot-Order aus einem alten Durchlauf.
+      if (bxIsBotEntry(url, init)) {
+        const s = bxStopState(this.state.storage.kv);
+        if (s.active || botEpoch !== s.epoch) return Response.json({ ok: false, error: 'Not-Aus' });
+      }
       if (!/^https:\/\/(api(-demo)?\.bybit\.com|api\.bytick\.com|data-api\.binance\.vision|api\.binance\.com|fapi\.binance\.com|www\.okx\.com|www\.deribit\.com)\//.test(url)) return Response.json({ ok: false, error: 'url' });
       let r, txt; try { r = await fetch(url, tmo ? { ...init, signal: AbortSignal.timeout(tmo) } : init); txt = await r.text(); } catch (e) { if (tmo && isTmo(e)) return Response.json({ ok: false, tmo: true, error: 'timeout' }); throw e; }
       if (!this.colo) { try { const t = await (await fetch('https://www.cloudflare.com/cdn-cgi/trace')).text(); this.colo = (t.match(/colo=(\w+)/) || [])[1] || 'eu'; } catch (_) { this.colo = 'eu'; } }
@@ -2488,6 +2587,8 @@ export default {
         const KV = env.WDESK; if (!KV) return json(h, { error: 'nokv', msg: 'Speicher (KV) fehlt' }, 400);
         const T0 = Date.now(), TM = {}, tmk = k => { TM[k] = (TM[k] || 0) + Date.now() - (TM._ || T0); TM._ = Date.now(); };
         const b = await req.json().catch(() => ({})), op = url.pathname.slice(4);
+        // Die Sperre muss zuerst greifen, auch wenn KV oder der Bot-Lauf blockiert ist.
+        const requested = op === 'kill' ? await bxStop(env, 'kill') : null;
         const cfg = (await KV.get('bxcfg', 'json')) || { bots: {}, map: {} }; tmk('Speicher'); cfg.bots = cfg.bots || {}; cfg.map = cfg.map || {};
         const saveCfg = () => KV.put('bxcfg', JSON.stringify(cfg));
         if (op === 'cfg') { // App meldet ihre Bybit-Bots (ohne Rechenstand)
@@ -2496,8 +2597,20 @@ export default {
           cfg.bots = nb; Object.assign(cfg.map, b.map || {}); if (b.dlb != null) cfg.dlb = +b.dlb || 0; if (b.rmax != null) cfg.rmax = +b.rmax || 0; if (b.dmax != null) cfg.dmax = Math.max(0, Math.min(10, parseInt(b.dmax, 10) || 0)); if (b.cal !== undefined) cfg.cal = b.cal && (+b.cal.b > 0 || +b.cal.a > 0) ? { b: Math.max(0, Math.min(240, +b.cal.b || 0)), a: Math.max(0, Math.min(240, +b.cal.a || 0)) } : null; await saveCfg();
         } else if (op === 'stop') { const o = cfg.bots[b.id]; if (o) { o.state = 'stopped'; o.uStop = true; await saveCfg(); } } // von dir gestoppt → bleibt gestoppt, auch wenn ein alter App-Stand ihn noch als laufend meldet
         else if (op === 'resume') { const o = cfg.bots[b.id]; if (o) { o.resumeT = Date.now(); await saveCfg(); } }
-        else if (op === 'kill') { cfg.kill = Date.now(); await saveCfg(); }
-        else if (op === 'unkill') { const t = Date.now(); Object.values(cfg.bots).forEach(o => { o.resumeT = t; }); if (cfg.lock) { cfg.lockSkip = cfg.lock.d; cfg.lock = null; } await saveCfg(); }
+        else if (op === 'kill') { /* Sperre liegt bereits im Durable Object. */ }
+        else if (op === 'unkill') {
+          if (b.dayOnly === true) {
+            if (cfg.lock) { cfg.lockSkip = cfg.lock.d; bxClearDayLock(cfg); await saveCfg(); }
+          } else if (b.stopEpoch !== undefined) {
+            try { await bxStop(env, 'release', b.stopEpoch); } // Tageslimit und Einzelpausen nicht verändern
+            catch (_) { return json(h, { error: 'stop', msg: 'Freigabe nicht bestätigt – Status aktualisieren' }, 409); }
+          } else {
+            if ((await bxStop(env)).active) return json(h, { error: 'stop', msg: 'Not-Aus aktiv – App aktualisieren' }, 409);
+            if (cfg.lock) return json(h, { error: 'day', msg: 'Tageslimit bleibt aktiv' }, 409);
+            const t = Date.now(); Object.values(cfg.bots).forEach(o => { o.resumeT = t; });
+            await saveCfg();
+          }
+        }
         else if (op === 'daylim') { const v = +b.pct; cfg.dayLim = isFinite(v) ? (env.__live ? Math.max(0.5, Math.min(LIVE_CAP.day, v)) : Math.max(0, Math.min(50, v))) : 3; await saveCfg(); }
         else if (op === 'lim') { if (!env.__live) return json(h, { error: 'notfound' }, 404); const L = b.lim || {}; cfg.lim = { usd: +L.usd || null, lev: +L.lev || null, pos: +L.pos || null }; await saveCfg(); }
         else if (op === 'hand') { const tm = { t0: Date.now() }; try { const r = await bxHand(env, b, { tm }); TM['Warten auf Bot-Lauf'] = tm.wait || 0; TM['Bybit-Order'] = Date.now() - tm.t0 - (tm.wait || 0); TM._ = Date.now(); bxSlow(env, ctx, op, T0, TM, b.act || b.op || ''); const { bx } = await bxLoad(KV); if (env.__live && r.events) r.events = r.events.map(lvTxt); return json(h, { ...r, hist: bx.hist.slice(0, 100), acc: env.__live ? 'live' : 'demo', srv: Date.now() - T0 }); } catch (e) { const el = Date.now() - tm.t0; TM['Warten auf Bot-Lauf'] = tm.wait == null ? el : tm.wait; TM['Bybit-Order'] = tm.wait == null ? 0 : el - tm.wait; bxSlow(env, ctx, op, T0, TM, `${b.act || b.op || ''} – nicht ausgeführt: ${e.message}`); return json(h, { error: 'bybit', msg: e.message }, 400); } }
@@ -2526,9 +2639,23 @@ export default {
           try {
             const wal = await bxCall(env, 'GET', '/v5/account/wallet-balance', { accountType: 'UNIFIED' }); const a = (wal.list || [])[0] || {}; out.equity = bxNum(a.totalEquity, null); out.avail = bxNum(a.totalAvailableBalance, null);
             const pl = await bxCall(env, 'GET', '/v5/position/list', { category: 'linear', settleCoin: 'USDT', limit: '200' }); const L = (pl.list || []).filter(x => bxNum(x.size, 0) > 0);
+            out.positionsChecked = Array.isArray(pl.list) && !pl.nextPageCursor && pl.list.every(x => x && typeof x.size === 'string' && x.size.trim() && Number.isFinite(+x.size) && +x.size >= 0);
             out.pos = L.map(x => { const p = bx.pos.find(q => q.code === x.symbol && q.mode !== 'spot'); return { code: x.symbol, sym: p ? p.sym : x.symbol, bot: p ? p.bot : null, label: p ? p.label : x.symbol + ' (nicht aus der App)', hand: !!(p && p.kind === 'hand'), manual: !!(p && p.manual), id: p ? p.id : null, dir: x.side === 'Buy' ? 1 : -1, size: bxNum(x.size, 0), entry: bxNum(x.avgPrice, 0), mark: bxNum(x.markPrice, 0), sl: bxNum(x.stopLoss, 0) || null, upnl: bxNum(x.unrealisedPnl, 0), lev: bxNum(x.leverage, 0), tps: p ? p.tps.filter(t => !t.skip).map(t => t.pb || t.p) : [], hits: p ? p.hits || 0 : 0, wave: p ? p.wave : null, tf: p ? p.btf : null, lcs: p ? p.lcs || [] : [], strat: p ? p.strat || null : null }; });
           } catch (e) { out.bybitErr = e.message; }
           tmk('Bybit');
+        }
+        if (!env.__live) {
+          const stop = await bxStop(env).catch(() => null);
+          out.stopActive = stop ? stop.active : null;
+          out.stopEpoch = stop ? stop.epoch : null;
+          out.legacyPause = !!cfgN.kill && Object.values(cfgN.bots || {}).some(o => o.state === 'run' && !(o.resumeT > cfgN.kill));
+          if (requested) {
+            // Auch nach einer Annahme durch Bybit nicht behaupten, alles sei geschlossen.
+            out.ok = !!(stop && stop.active && stop.epoch === requested.epoch && ran && !ran.err &&
+              (!ran.skip || ran.skip === 'nobots') && !out.bybitErr && out.key && out.positionsChecked &&
+              !bx.pos.some(p => p.kind !== 'hand') && !out.pos.some(p => !p.hand));
+            if (b.statusV !== 1) return json(h, { error: 'check', msg: 'Not-Aus angefordert – Positionen bei Bybit prüfen und App aktualisieren' }, 409);
+          }
         }
         bxSlow(env, ctx, op, T0, TM);
         return json(h, out);
