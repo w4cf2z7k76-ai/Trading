@@ -509,6 +509,7 @@ html.compact h4{margin:4px 0}
 </div></div>
 
 <div class="modal" id="mPE"><div class="box" style="width:min(96%,460px)"><h3 id="peT">TP/SL</h3><div id="peOut"></div><div class="row"><button id="peOk" class="on">Übernehmen</button><button data-close>Abbrechen</button></div></div></div>
+<div class="modal" id="mAD"><div class="box" style="width:min(96%,420px)"><h3 id="adT">Aufstocken</h3><div id="adOut"></div><div class="row"><button id="adOk" class="on">＋ Aufstocken</button><button data-close>Abbrechen</button></div></div></div>
 <div class="modal" id="mLC"><div class="box" style="width:min(96%,420px)"><h3 id="lcT">Limit-Schließen</h3><div id="lcOut"></div><div class="row"><button id="lcOk" class="on">Order setzen</button><button data-close>Abbrechen</button></div></div></div>
 <div class="modal" id="mMA" style="z-index:12"><div class="box" style="width:min(96%,420px)"><h3 id="maT">Alarm</h3><div id="maOut"></div><div class="row"><button id="maOk" class="on">Alarm setzen</button><button data-close>Abbrechen</button></div></div></div>
 <div class="modal" id="mAcct"><div class="box" style="width:min(96%,540px)">
@@ -2744,10 +2745,10 @@ async function setMode(m){if(m===LIVE.mode)return;
 function updMode(){const b=$('#modeBtn');if(!b)return;const m=LIVE.mode;b.className='mode-'+m;b.textContent=m==='app'?'DEMO':m==='bdemo'?'BYBIT\nDEMO':(LVU?(LIVE.trade?'LIVE ●':'LIVE 👁'):'LIVE 🔒');
  document.documentElement.classList.toggle('is-live',m==='blive');document.documentElement.classList.toggle('is-bdemo',m==='bdemo')}
 // --- Daten von Bybit (Anzeige) ---
-async function lvRefresh(force){if(LIVE.mode==='app'||!lvTokOK()||LVD.busy)return;if(LIVE.mode==='blive'&&!LVU)return;if(!force&&Date.now()-LVD.ts<8000)return;LVD.busy=true;const env=lvEnv();
+async function lvRefresh(force){if(LIVE.mode==='app'||!lvTokOK()||LVD.busy)return;if(LIVE.mode==='blive'&&!LVU)return;if(!force&&Date.now()-Math.max(LVD.ts,LVD.ft||0)<8000)return;LVD.busy=true;const env=lvEnv();
  try{const [w,p]=await Promise.all([bb('GET','/v5/account/wallet-balance',{accountType:'UNIFIED'},env),bb('GET','/v5/position/list',{category:'linear',settleCoin:'USDT'},env)]);
   if(env!==lvEnv())return;if(BYm())bxRefresh(true);LVD.w=w&&w.list&&w.list[0]||null;LVD.pos=(p&&p.list||[]).filter(x=>+x.size>0);LVD.err=null;LVD.ts=Date.now();LVD.env=env}
- catch(e){LVD.err=e.message}finally{LVD.busy=false}if(S.tab==='spot'||S.tab==='fut')renderPanel()}
+ catch(e){LVD.err=e.message;LVD.ft=Date.now()/* nach Fehler kurz warten, sonst fragt das Neuzeichnen pausenlos nach */}finally{LVD.busy=false}if(S.tab==='spot'||S.tab==='fut')renderPanel()}
 setInterval(()=>{if(S.tab==='spot'||S.tab==='fut')lvRefresh()},10000);
 function lvCard(m){if(LIVE.mode==='app')return '';const live=LIVE.mode==='blive',nm=live?'<b style="color:#ff5c7a">● BYBIT LIVE</b>':'<b style="color:#ffb347">● BYBIT-DEMO</b>';
  let h=`<div class="card" style="border-color:${live?'#ff5c7a':'#ffb347'}"><h4><span>${nm}</span><button id="lvR" style="font-size:12px">↻</button></h4>`;
@@ -3047,7 +3048,7 @@ async function bxTicket(){if(!lvTokOK()){toast('Erst im Live-Konto am Server anm
   catch(e){const msg=e.message||'';if(/schon eine Bybit-Position oder Order|schon ein Spot-Trade|schon eine Position offen/.test(msg)){try{await bxRefresh(true)}catch(_){}
     const old=((BXS&&BXS.hand)||[]).find(x=>x.code===(sp?spCode(S.sym):BIN[S.sym])&&(x.mode==='spot')===!!sp);
     if(old&&!old.filled){BX.rep=old.id;toast(`Auf ${S.sym} wartet schon eine ${sp?'Spot-Kauf-':''}Order @ ${fmt(old.entry)} – Knopf tippen: alte stornieren und diese senden`)}
-    else toast(`Auf ${S.sym} läuft schon eine ${sp?'Spot-Position':'Position'} bei Bybit${old?'':' (z. B. von einem Bot)'} – pro Paar ist nur ein Trade möglich. Erst schließen, dann neu senden.`)}
+    else toast(`Auf ${S.sym} läuft schon eine ${sp?'Spot-Position':'Position'} bei Bybit${old?'':' (z. B. von einem Bot)'} – ${old&&!sp&&!isLvT()?(old.dir===o.dir?'zum Nachkaufen auf der Positions-Karte „＋ Aufstocken“ tippen.':'für die andere Richtung erst schließen.'):'pro Paar ist nur ein Trade möglich. Erst schließen, dann neu senden.'}`)}
    else toast('Bybit: '+(e.code==='notfound'?'Server ist noch alt – worker.js einspielen':msg))}
   finally{bt.disabled=false;bt.textContent=BX.rep?'↺ Alte Order stornieren + diese senden':isLvT()?'🔴 LIVE senden (Face ID)':'🟠 An Bybit senden'}};
  $('#mBxc').classList.add('open')}
@@ -3081,13 +3082,13 @@ function pcHTML(d){const k='k'+(++pcN);PCK[k]=d;const up=d.up,mg=d.margin,roi=fi
  <div class="pl"><div><span>Unreal. G/V</span>${fin(up)?pnum((up>=0?'+':'')+money(up),up>=0?'ok':'bad'):'–'}</div><div style="text-align:right"><span>ROI</span>${roi!=null?pnum((roi>=0?'+':'')+ff(roi.toFixed(2))+' %',roi>=0?'ok':'bad'):'–'}</div></div>
  <div class="gr">${grid.map(([a,b])=>`<div><span>${a}</span>${b}</div>`).join('')}</div>
  <div class="ts">${tsl}${d.can.tpsl?`<button class="ed" data-pa="tpsl" data-pk="${k}">✏️</button>`:''}</div>${lcs}
- <div class="bb">${d.can.tpsl?bt('tpsl','TP/SL'):''}${d.can.lclose?bt('lclose','Limit-Schließen'):''}${bt('mclose',d.spot?'Market-Verkauf':'Market-Schließen','danger')}${d.can.be?(pcAtBe(d)?bt('be','Einstand ✓','beok'):bt('be','Stop → Einstand')):''}${bt('half','½ schließen')}${d.can.flip?bt('flip','⇅ Flip'):''}</div>${d.note?`<div class="nt">${d.note}</div>`:''}<div class="nt dt">👆👆 Doppelt tippen → Chart mit Einstieg, Zielen und Stop</div></div>`}
+ <div class="bb">${d.can.tpsl?bt('tpsl','TP/SL'):''}${d.can.lclose?bt('lclose','Limit-Schließen'):''}${bt('mclose',d.spot?'Market-Verkauf':'Market-Schließen','danger')}${d.can.be?(pcAtBe(d)?bt('be','Einstand ✓','beok'):bt('be','Stop → Einstand')):''}${bt('half','½ schließen')}${d.can.add?bt('add','＋ Aufstocken'):''}${d.can.flip?bt('flip','⇅ Flip'):''}</div>${d.note?`<div class="nt">${d.note}</div>`:''}<div class="nt dt">👆👆 Doppelt tippen → Chart mit Einstieg, Zielen und Stop</div></div>`}
 // Bybit-Demo: Hand-Positionen/Orders → Karte
 function pcBxHand(x){const sp=x.mode==='spot',pos=!sp&&(LVD.pos||[]).find(p=>p.symbol===x.code),cur=pos?+pos.markPrice:(x.lastPx||lastPOf(x.sym));
  if(!x.filled)return pcHTML({bx:true,pend:true,fk:'h'+x.id,entry:x.entry,id:x.id,code:x.code,mode:x.mode,sym:x.sym,spot:sp,dir:x.dir,typ:x.type==='stop'?'Conditional':'Limit',price:x.entry,qty:x.qty,sl:x.sl,tps:x.tps,canAmend:true});
  const qty=pos?+pos.size:+x.qty,entry=pos?+pos.avgPrice||x.entry:x.entry,lev=pos?+pos.leverage:x.lev||1,up=pos?+pos.unrealisedPnl:(cur?(cur-entry)*qty:null),sl=pos&&+pos.stopLoss?+pos.stopLoss:x.sl;
- return pcHTML({bx:true,fk:'h'+x.id,icon:isLvT()?'🔴':'🟠',id:x.id,code:x.code,mode:x.mode,sym:x.sym,spot:sp,base:x.base,dir:sp?1:x.dir,qty,entry,mark:cur,lev,liq:pos?+pos.liqPrice:null,margin:sp?qty*entry:qty*entry/lev,up,sl,tps:x.tps,lcs:x.lcs,can:{tpsl:true,lclose:true,be:true},
-  note:[x.be?'Einstand nach Ziel 1':'',x.trail>0?'Nachzieh-Stop '+ff(x.trail)+' %':'',sp&&sl?'Stop überwacht dein Server':''].filter(Boolean).join(' · ')})}
+ return pcHTML({bx:true,fk:'h'+x.id,icon:isLvT()?'🔴':'🟠',id:x.id,code:x.code,mode:x.mode,sym:x.sym,spot:sp,base:x.base,dir:sp?1:x.dir,qty,entry,mark:cur,lev,liq:pos?+pos.liqPrice:null,margin:sp?qty*entry:qty*entry/lev,up,sl,tps:x.tps,lcs:x.lcs,can:{tpsl:true,lclose:true,be:true,add:!sp&&!!pos&&!isLvT()},
+  note:[x.addP?'⏳ Aufstocken wird geprüft':x.adds?x.adds+'× aufgestockt':'',x.be?'Einstand nach Ziel 1':'',x.trail>0?'Nachzieh-Stop '+ff(x.trail)+' %':'',sp&&sl?'Stop überwacht dein Server':''].filter(Boolean).join(' · ')})}
 // Bybit-Demo: Bot-Positionen / direkt bei Bybit eröffnete → Karte
 // freies Guthaben: Bybit liefert totalAvailableBalance im Einheitskonto teils leer/0 – dann aus Margin-Werten bzw. USDT-Zeile berechnen
 function bxFree(W){if(!W)return 0;const a=+W.totalAvailableBalance;if(a>0)return a;const m=(+W.totalMarginBalance||+W.totalEquity||0)-(+W.totalInitialMargin||0);if(m>0)return m;const c=(W.coin||[]).find(x=>x.coin==='USDT');if(c){const v=+c.availableToWithdraw||((+c.walletBalance||0)-(+c.totalPositionIM||0)-(+c.totalOrderIM||0));if(v>0)return v}return a||0}
@@ -3103,7 +3104,7 @@ function pcAppOrd(o){return pcHTML({app:true,pend:true,o,p:o,fk:'o'+o.id,entry:o
 function pcBind(el){el.querySelectorAll('.pc[data-fk]').forEach(c=>c.addEventListener('click',e=>{if(e.target.closest('button,input,a'))return;const k=c.dataset.fk,now=Date.now();if(posTap.id===k&&now-posTap.t<400){posTap={id:null,t:0};pcGoChart(PCK[k])}else posTap={id:k,t:now}}));
  el.querySelectorAll('[data-pa]').forEach(b=>b.onclick=e=>{e.stopPropagation();const d=PCK[b.dataset.pk];if(!d)return;pcOp(d,b.dataset.pa,b)})}
 function pcOp(d,op,b){if(op==='be'&&pcAtBe(d)){toast('Stop liegt schon am Einstand ('+fmt(d.sl)+')');return}
- if(op==='tpsl')return peOpen(d);if(op==='lclose')return lcOpen(d);
+ if(op==='tpsl')return peOpen(d);if(op==='lclose')return lcOpen(d);if(op==='add')return adOpen(d);
  if(d.bx){const base={id:d.id,code:d.code,mode:d.mode};
   if(op==='mclose'){if(!confirm(`${d.sym}: ganze Position bei Bybit zum Marktpreis ${d.spot?'verkaufen':'schließen'}?`))return;return bxAct({...base,op:'close'})}
   if(op==='half')return bxAct({...base,op:'part',pct:.5});if(op==='be')return bxAct({...base,op:'be'});
@@ -3148,6 +3149,30 @@ function peOpen(d){const dir=d.dir||1,q=+d.qty,e=+d.entry,lev=d.spot?1:(+d.lev||
    if(cs)await bxAct({...base,op:'sl',price:sl});if(ct)await bxAct({...base,op:'tp',tps});return}
   const p=d.p;if(!p)return;p.sl=fin(sl)?sl:null;const hit=p.tps.filter(t=>t.hit);p.tps=hit.concat(tps.map(t=>({...t,hit:false})));after();toast('TP/SL geändert')};
  $('#mPE').classList.add('open')}
+// ＋ Aufstocken (nur Bybit-Demo, eigene Futures-Positionen): Einsatz wählen, Folgen sehen, zum Marktpreis nachkaufen
+let adTm=null;
+function adOpen(d){if(syRO())return;const gm=guardMsg();if(gm){toast(gm);return}if(!(fin(d.sl)&&d.sl>0)){toast('Erst einen Stop setzen, dann aufstocken');return}
+ const dir=d.dir||1,lev=+d.lev||1,Q=+d.qty,E=+d.entry,sl=+d.sl,aid=Date.now().toString(36)+Math.random().toString(36).slice(2,8),$m=$('#mAD');let px=+d.mark||E,busy=false;
+ $('#adT').textContent=`Aufstocken · ${d.sym} ${dir>0?'Long':'Short'}`;
+ $('#adOut').innerHTML=`<div class="fld"><label>Einsatz (USDT)</label><input id="adU" inputmode="decimal" placeholder="z. B. 500"></div><div class="row"><span class="chips" id="adC" style="margin:0">${[25,50,100].map(v=>`<button data-v="${v}">+${v} %</button>`).join('')}</span><span class="mut" style="font-size:12px">der Position</span></div><div id="adPrev" style="font-size:13px;margin-top:6px"></div>`;
+ const usd=()=>{const v=num($('#adU').value);return fin(v)&&v>0?v:0},free=()=>bxFree(LVD.w)||(BXS&&+BXS.avail)||0;
+ const upd=()=>{const u=usd(),q=u*lev/px,ok=$('#adOk'),f=free(),stop=dir*(px-sl)<=0,much=f>0&&u>f;ok.disabled=busy||!u||stop||much;
+  const q2=Q+q,e2=(E*Q+px*q)/q2,r0=dir*(sl-E)*Q,r2=dir*(sl-e2)*q2,g=dir*(px-E)*Q,rr=(a,b,c)=>`<tr><td class="mut">${a}</td><td style="text-align:right">${b}</td><td style="text-align:right"><b>${u?c:'–'}</b></td></tr>`,sm=v=>`<span class="${v>=0?'ok':'bad'}">${v>=0?'+':''}${money(v)}</span>`,nq=v=>ff(+v.toPrecision(4));
+  $('#adPrev').innerHTML=`<table style="width:100%"><tr><td></td><td class="mut" style="text-align:right">jetzt</td><td class="mut" style="text-align:right">danach ca.</td></tr>${rr('Größe',nq(Q),nq(q2))}${rr('Einstieg',fmt(E),fmt(e2))}${rr('Margin',money(Q*E/lev),money(q2*e2/lev))}${rr('Ergebnis am Stop',sm(r0),sm(r2))}</table>
+   <div class="mut" style="font-size:12px;margin-top:4px">Kurs ${fmt(px)} · ${ff(lev)}× · frei ${money(f)}<br>Stop bleibt bei ${fmt(sl)} und gilt für die ganze Position. Ziele behalten ihre Preise. Werte ohne Gebühren.</div>
+   ${g<0?`<div class="warn" style="margin-top:6px">⚠️ Die Position ist im Minus (${money(g)}). Der Einstieg wird zwar günstiger, aber ${u?`am Stop verlierst du dann ${money(Math.abs(r2))} statt ${money(Math.abs(r0))}.`:'der mögliche Verlust wächst.'}</div>`:''}
+   ${stop?'<div class="bad" style="margin-top:6px">Der Kurs liegt schon am Stop.</div>':much?'<div class="bad" style="margin-top:6px">Mehr als dein freies Guthaben.</div>':''}`};
+ const mark=()=>$('#adC').querySelectorAll('button').forEach(b=>b.classList.toggle('on',+b.dataset.v===pc));let pc=0;
+ const setPc=()=>{if(pc)$('#adU').value=ff((Q*pc/100*px/lev).toFixed(2))};
+ $('#adC').querySelectorAll('button').forEach(b=>b.onclick=()=>{pc=+b.dataset.v;setPc();mark();upd()});$('#adU').oninput=()=>{pc=0;mark();upd()};
+ const live=async()=>{if(document.hidden||busy)return;try{const j=await getJ(`https://api.bybit.com/v5/market/tickers?category=linear&symbol=${d.code}`),x=((j&&j.result&&j.result.list)||[])[0],v=x&&+x.markPrice;if(v>0&&!busy&&adTm===tm){px=v;setPc();upd()}}catch(_){}};
+ clearInterval(adTm);const tm=adTm=setInterval(()=>{if(!$m.classList.contains('open')){clearInterval(tm);if(adTm===tm)adTm=null;return}live()},5000);live();
+ $('#adOk').textContent='＋ Aufstocken';upd();
+ $('#adOk').onclick=async()=>{const u=usd();if(busy||!u)return;busy=true;upd();$('#adOk').textContent='Sende …';
+  const done=await bxAct({id:d.id,code:d.code,mode:d.mode,op:'add',qty:+(u*lev/px).toFixed(8),size:Q,ref:px,aid});busy=false;if(adTm!==tm)return;$('#adOk').textContent='＋ Aufstocken';
+  // nach jeder Antwort schließen: für einen neuen Versuch gibt es eine frische Vorschau
+  clearInterval(tm);adTm=null;$m.classList.remove('open');if(done)renderPanel()};
+ $m.classList.add('open')}
 // Limit-Schließen
 function lcOpen(d){const pcs=[25,50,75,100];let pc=100;const dir=d.dir||1;
  $('#lcT').textContent=`Limit-Schließen · ${d.sym}`;
