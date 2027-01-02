@@ -1,0 +1,40 @@
+{
+  "name": "Elliott-Bot Standard (empfohlen)",
+  "description": "Konservative Standard-Config für 1h+4h, Zone+Ausbruch, Trailing-Stop, Trend-Filter",
+  "type": "elliott",
+  "settings": {
+    "tfs": ["1h", "4h"],
+    "waves": {
+      "1": true,
+      "3": true,
+      "5": true,
+      "A": true,
+      "C": true
+    },
+    "dir": "both",
+    "riskUsd": 20,
+    "lev": 10,
+    "tp": true,
+    "tp1r": true,
+    "htf": true,
+    "tst": "now",
+    "wr": true,
+    "wre": "both",
+    "wrx": "stop",
+    "wrs": "M",
+    "fine": false,
+    "fsl": "eng",
+    "ud": false,
+    "sf": false,
+    "kelly": false,
+    "ex": "app"
+  },
+  "notes": [
+    "Risiko/Trade: $20 → an Kontostand anpassen (1-2%)",
+    "Max Hebel: 10× → bei kleinen Konten auf 5× reduzieren",
+    "Trend-Filter (htf): AN lassen — filtert Gegen-Trend-Signale",
+    "Trailing sofort (tst: 'now'): Stop zieht ab Einstieg mit",
+    "TP1 auf 1:1 (tp1r: true): 50% Teilgewinn bei Risiko-Distanz",
+    "Ausführung: erst 'app' (Demo), dann 'bybit' nach 30+ Trades testen"
+  ]
+}
