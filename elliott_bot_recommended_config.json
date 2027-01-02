@@ -1,23 +1,26 @@
 {
-  "name": "Elliott-Bot Standard (empfohlen)",
-  "description": "Konservative Standard-Config für 1h+4h, Zone+Ausbruch, Trailing-Stop, Trend-Filter",
+  "name": "Wellen-Reiter Standard",
+  "description": "Wellen-Reiter auf 1h + 4h: Einstieg Zone + Ausbruch, Stop wandert an die Wellenpunkte, Trend-Filter an",
   "type": "elliott",
   "settings": {
-    "tfs": ["1h", "4h"],
+    "tfs": [
+      "1h",
+      "4h"
+    ],
     "waves": {
       "1": true,
       "3": true,
       "5": true,
-      "A": true,
-      "C": true
+      "A": false,
+      "C": false
     },
     "dir": "both",
     "riskUsd": 20,
     "lev": 10,
     "tp": true,
-    "tp1r": true,
+    "tp1r": false,
     "htf": true,
-    "tst": "now",
+    "tst": "1r",
     "wr": true,
     "wre": "both",
     "wrx": "stop",
@@ -25,16 +28,14 @@
     "fine": false,
     "fsl": "eng",
     "ud": false,
-    "sf": false,
+    "sf": true,
     "kelly": false,
     "ex": "app"
   },
   "notes": [
-    "Risiko/Trade: $20 → an Kontostand anpassen (1-2%)",
-    "Max Hebel: 10× → bei kleinen Konten auf 5× reduzieren",
-    "Trend-Filter (htf): AN lassen — filtert Gegen-Trend-Signale",
-    "Trailing sofort (tst: 'now'): Stop zieht ab Einstieg mit",
-    "TP1 auf 1:1 (tp1r: true): 50% Teilgewinn bei Risiko-Distanz",
-    "Ausführung: erst 'app' (Demo), dann 'bybit' nach 30+ Trades testen"
+    "Risiko je Trade: 20 $ – an den Kontostand anpassen",
+    "Hebel höchstens 10×",
+    "Der Wellen-Reiter hat kein festes Ziel und keinen Nachzieh-Stop in %: Ausstieg nur über den Stop an den Wellenpunkten",
+    "Läuft nur im Demo (App-Demo oder Bybit Demo)"
   ]
 }
