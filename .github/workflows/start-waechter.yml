@@ -1,0 +1,34 @@
+name: Start-Wächter
+# Prüft nach jedem Hochladen, ob die App startet und der Server-Code lesbar ist. Kaputt → letzte gute Version kommt zurück.
+on:
+  push:
+    branches: [main]
+    paths: [index.html, sw.js, worker.js, .github/start-waechter.mjs, .github/workflows/start-waechter.yml]
+  workflow_dispatch:
+    inputs:
+      probe:
+        description: 'Nur prüfen (ändert nichts): Commit, z. B. HEAD'
+        default: HEAD
+permissions:
+  contents: write
+concurrency:
+  group: start-waechter
+  cancel-in-progress: false
+jobs:
+  pruefen:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Browser-Baustein
+        run: npm install --no-save --no-package-lock --ignore-scripts playwright-core@1 || true
+      - name: Prüfen
+        env:
+          PROBE: ${{ github.event.inputs.probe }}
+        run: if [ -n "$PROBE" ]; then node .github/start-waechter.mjs --probe "$PROBE"; else node .github/start-waechter.mjs; fi
